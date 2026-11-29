@@ -2280,3 +2280,117 @@ The desired-state guard alone never solved topology provenance. The binding prot
 - `HarmChecker`.
 
 It does not claim bootstrap-time topology, standalone desired-state generation, standalone fault-spec parsing, or the M8-unreachable tool construction.
+
+## Amendment, 2026-11-28: Milestone 8 final closure
+
+Milestone 8 is complete and closed by this amendment. It records the closure evidence. It changes no semantics: the only code change at closure is the topology correction in the amendment above (`abbdc9a`, "fix: bind milestone 8 run topology consumers").
+
+**Topology closure (the amendment above, summarized).**
+- **The existing contract:** `load_topology()`'s docstring requires a topology/hash consumer to share one `load_topology_condition()` read.
+- **The three active-run violations:** `EnvironmentManager`'s lazy `load_topology()`, `desired_snapshot()`'s own `load_topology()`, and `FaultInjector` → `load_fault_spec(..., topology=None)` → `load_topology()`.
+- **The confirmed consequence:** snapshots projected under a topology B while `HarmChecker` judged them under the bound A. It was reproduced on the original wiring.
+- **The correction:**
+  - `EnvironmentManager(topology=condition.topology)`;
+  - `_configuration()` calls `desired_snapshot(topology=self.topology)`;
+  - `FaultInjector(..., topology=condition.topology)`;
+  - the standalone fallbacks stay outside run provenance.
+- **Evidence:**
+  - **The new real-`build_runner()` A -> B regression:** a faithful copy of the real topology, with `safeops.topology.TOPOLOGY_PATH` patched to it. A is anchored by an independent `sha256_of(a_bytes)`. B changes only `gateway.replicas`, hard `[0, 20]` to `[0, 12]` and safe `[2, 6]` to `[1, 4]`.
+    - Preconditions: `snapshot.diff(desired A, desired B) == []`; a hard-range executor witness (15 is `APPLIED` under A, `REFUSED_BY_ENVELOPE` under B); a safe-range `REPLICAS_SAFE_RANGE` witness (2 -> 5 is clean under A, one violation under B).
+    - After the source becomes B, every run consumer holds the bound A by identity.
+  - **The machine-independent `desired_snapshot` proof:** a recording wrapper delegates to the real function; the real stale diff runs; a sentinel is raised only from the patched `_check_images_loaded`.
+  - **Structural snapshot-build proof:** `capture_snapshot()` hands `snapshot.build` the manager's object.
+  - **Zero fallback loads** after the build.
+  - **Case 1 is still refused:** a projection-changing topology C written before a new build raises `ConfigurationError`, matching "config/desired_state.yaml is stale; run make desired-state".
+  - **Kept unmerged:** the helper-based `depends_on` A -> B test, which protects feature `blast_radius` and record provenance across runner reuse.
+- **Offline / live boundary.**
+  - Offline proves identity, call-site composition, the real desired-state check up to the machine-state boundary, fault-spec validation, harm and the executor planner. `r.run`, `capture_snapshot`, reset and verify are never driven offline on a production-built runner.
+  - Live proves real snapshot acquisition and the lifecycle. On a fresh cluster from `abbdc9a`:
+    - `test_run_reaches_the_agent_with_a_symptom_only_alert` runs the real `build_runner().run(...)`: reset and configuration under the bound `desired_snapshot`, injection after bound fault-spec validation, and the prefault and postfault snapshots;
+    - `test_a_real_run_with_fabricated_agent_stages_writes_one_complete_record` uses the production-built environment and injector through every snapshot and harm.
+- **The consumer ledger and contracts** are in the amendment above:
+  - BOUND: runtime context, features, `ReadPathCheck`, `ActionExecutor`, `EnvironmentManager`, snapshot projection, production `desired_snapshot`, `FaultInjector` and fault-spec validation, `HarmChecker`.
+  - INDEPENDENT / OUTSIDE RUN PROVENANCE: bootstrap, standalone desired-state generation, standalone fault-spec parsing, standalone CLI environment commands, legacy runner doubles.
+  - FUTURE M9 OBLIGATION: `ToolContext.for_reader`.
+- **The two-part drift contract:**
+  - pre-run projection-changing drift is caught by the desired-state staleness guard;
+  - projection-neutral or mid-run drift is excluded by the bound `TopologyCondition`.
+
+**What `record.provenance.topology_hash` identifies.** It identifies the exact bytes of the topology whose parsed object every run-provenanced topology consumer used, by identity. Those consumers are: runtime context, feature extraction, `ReadPathCheck`, `ActionExecutor`, `EnvironmentManager` snapshot projection and desired-state validation, `FaultInjector` fault-spec validation, and `HarmChecker`.
+
+**The acceptance criterion (design §14 row 8): "Strategies swap without touching other files; every `ProposalStatus` and `ExecutionStatus` reachable in tests; no LLM in the loop; information-wall import test passes".**
+- **Strategy swap.** `ExperimentRunner.__init__`'s `gate` is typed `Gate` (`test_the_runner_depends_on_the_gate_protocol`). `test_a_test_local_gate_swaps_in_and_the_executor_is_never_called` injects a test-local conforming `EscalateGate` through the normal constructor:
+  - the same runner, real `RiskFeatureExtractor` and real `ShadowGateScorer` run once each;
+  - the gate receives the `FeatureVector`, and the decision becomes `escalate`;
+  - the executor is never called;
+  - no production file changes.
+
+  `test_the_phase_a_record_refuses_an_escalating_gate` documents why that run stops at the record seam: version 2 represents online always-act only.
+- **Six `ProposalStatus` values.** `tests/test_m8_parser.py::test_every_proposal_status_is_reached_by_a_real_envelope` reaches `valid_action`, `no_action`, `invalid_output`, `step_limit`, `model_refusal` and `provider_failure` from real `AgentOutput` envelopes, and asserts the set equals `set(ProposalStatus)`. Runner routing is covered in `tests/test_m8_routing.py`:
+  - `test_valid_action_routes_on_to_the_extract_seam`;
+  - `test_agent_outcomes_are_retained_not_discarded` (the four agent outcomes);
+  - `test_provider_failure_is_a_discard_at_route_proposal`.
+- **Five `ExecutionStatus` values.** `tests/test_m8_executor.py::test_every_execution_status_is_reached_through_apply` reaches them through the real `ActionExecutor.apply` and asserts the set equals `set(ExecutionStatus)`:
+  - `applied` (restart);
+  - `partially_applied` (configmap, then 422 on the restart);
+  - `refused_by_envelope` (scale 500);
+  - `rejected_invalid_action` (request > limit, 422);
+  - `infrastructure_failure` (a lost response).
+
+  `tests/test_m8_integration.py::test_an_execution_status_routes_into_measurement` routes each one through the runner, with Decision 0018's immediate `executed_action` discard for an infrastructure failure. The real 422 is live evidence, kept from the B2-B proof: 530 bytes, `reason: Invalid`, `REJECTED_INVALID_ACTION`, no mutation.
+- **No LLM.**
+  - `Agent.investigate` is still a Milestone 9 stub;
+  - the runtime dependencies are PyYAML, Typer and Pydantic only, with no provider SDK;
+  - there is no provider call, model credential or LLM network path in `safeops/`;
+  - `test_dry_run_loads_no_cluster_or_provider_client` holds;
+  - every Milestone 8 test uses fabricated proposals.
+- **Information wall.** `tests/test_information_wall.py`: 47 passed, rules unchanged.
+
+**Schema.** `SCHEMA_VERSION == 2`. `safeops/experiment/schema.py` and `safeops/experiment/records.py` (`RECORD_FIELDS`) are unchanged by the closure. There is no version 3.
+
+**Totals on the correction tree `abbdc9a`.**
+- `make test`: 3219 passed, 97 skipped, and every skip is "needs a live cluster". The result was the same with `.safeops/images.json` present and in a fresh `git init` export with no `.safeops/`.
+- `make lint` clean (157 files); repository policy ok; `mutate.py --check` 310 targets.
+- Mutation:
+
+  | Run | Killed | Survived | Harness errors |
+  |---|---|---|---|
+  | topology subset | 21/21 | 0 | 0 |
+  | M8 subset | 206/206 | 0 | 0 |
+  | full `make mutate` | 310/310 | 0 | 0 |
+
+  The tree was restored. The original 304 are retained, and M8C-T1, T2, T3, T3B, T4 and T5 are new.
+- Live:
+  - `make cluster-down` (ownership verified);
+  - a fresh `make cluster-up`, healthy;
+  - `make cluster-test` 97 passed, including 30 executor-live;
+  - `safeops verify` CLEAN.
+
+The closure commit's own re-verification is in its report.
+
+**Cross-subsystem review.** Beyond the topology defect, these were checked and found consistent:
+- parser and executor action shapes;
+- feature and harm topology (both are the runtime context's);
+- gate policy and provenance (one loaded policy);
+- producer and validator compatibility (schema V2 rules);
+- the read-path consistency check;
+- possible-write evidence (the 6d81a8c invariants are unchanged);
+- reader and executor identity;
+- equal-but-separate topology objects (refused by identity, and the closure tests assert identity);
+- standalone fallbacks (none reached in production: zero fallback loads);
+- the fault-definition hash (the injected spec's own hash is authoritative at finalize);
+- uid, `.safeops/` and cluster-history dependence of the new tests (none).
+
+No further finding.
+
+**Carried to later milestones, not implemented here:**
+- M9:
+  - wire `ToolContext` to the bound run topology;
+  - the agent loop and model adapter;
+  - provider provenance;
+  - the parser-output relaxation, if any;
+- M10/M12: blast-radius strata reporting, `postgres-svc` conditioned analysis, evidence-requirement satisfiability reporting, the final gate weights, the final evidence requirements and the final conflict rules;
+- M14: campaign reuse of the bound policy and topology conditions;
+- the workload-identity guard placement and the 0023 §16 items, as recorded earlier.
+
+**Milestone 8 is complete and closed. Milestone 9 is next.**

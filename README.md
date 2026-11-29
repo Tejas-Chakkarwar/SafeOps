@@ -10,7 +10,7 @@ The research question is how much autonomous remediation can be safely allowed a
 
 It's an MS Computer Science project at San José State University (CS297, Fall 2026 → CS298, Spring 2027), advised by Prof. Robert Chun.
 
-> **Status:** under active development. Milestones 1–7 of 17 are complete: a reproducible testbed, a verified environment lifecycle, the first fault with symptom-only alerts, a validated, immutable run record, the agent's bounded read-only tools, and the effectiveness and harm verifiers, tested on fabricated inputs. Milestone 8 (parser, feature extractor, gate and executor) is next. The agent and the gate are still to come, so **there are no results yet**. See [Roadmap](#roadmap).
+> **Status:** under active development. Milestones 1–8 of 17 are complete: a reproducible testbed, a verified environment lifecycle, the first fault with symptom-only alerts, a validated, immutable run record, the agent's bounded read-only tools, the effectiveness and harm verifiers, and the proposal parser, feature extractor, gate and executor, tested on fabricated inputs. Milestone 9 (model adapter and agent loop) is next. The agent and the final gate weights are still to come, so **there are no results yet**. See [Roadmap](#roadmap).
 
 ---
 
@@ -116,8 +116,8 @@ make cluster-down
 | 5 | Run record schema and writer | ✅ |
 | 6 | Read-only tools and `safeops-reader` RBAC | ✅ |
 | 7 | Effectiveness verifier and harm checker | ✅ |
-| 8 | Parser, feature extractor, gate, executor (with fabricated proposals) | next |
-| 9 | Model adapter and agent loop | |
+| 8 | Parser, feature extractor, gate, executor (with fabricated proposals) | ✅ |
+| 9 | Model adapter and agent loop | next |
 | 10–17 | Pilot, fault catalog, gate weights, replay, campaign, analysis, Helm packaging, demo | |
 
 ## License
