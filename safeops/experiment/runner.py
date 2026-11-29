@@ -637,10 +637,15 @@ def build_runner() -> ExperimentRunner:
         writer=KubernetesWriterTransport(cluster, audit),
         audit=audit,
     )
+    # Every run-provenanced topology consumer shares condition.topology by identity (decision
+    # 0025, M8 closure amendment): the environment's snapshot projection and desired-state
+    # check, and the injector's fault-spec validation, never a later read of topology.yaml.
     return ExperimentRunner(
-        environment=EnvironmentManager(),
+        environment=EnvironmentManager(topology=condition.topology),
         workload=workload,
-        injector=FaultInjector(workload=workload, faults_dir=FAULTS_DIR),
+        injector=FaultInjector(
+            workload=workload, faults_dir=FAULTS_DIR, topology=condition.topology
+        ),
         alerts=AlertGenerator(),
         agent=Agent(),
         parser=ProposalParser(),

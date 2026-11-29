@@ -4591,3 +4591,91 @@ new = '''
     except (UnicodeDecodeError, ValueError):
         return None
     if type(obj.get("kind")) is not str'''
+
+# --- Milestone 8 closure: one bound topology for every run-provenanced consumer --------------
+# (decision 0025, Milestone 8 topology-closure amendment). Each reintroduces one way a run's
+# environment, desired-state check, fault-spec validation or snapshot projection could use a
+# topology other than condition.topology.
+
+[[mutant]]
+id = "M8C-T1"
+source = "0025 M8 closure: topology binding"
+target = "safeops/environment/manager.py"
+guard = "EnvironmentManager keeps the injected topology (never a lazy reload of the file)"
+kills = [
+    "tests/test_m8_topology_closure.py::test_a_built_run_keeps_its_bound_topology_everywhere_after_a_range_only_change",
+    "tests/test_m8_topology_closure.py::test_the_snapshot_projection_call_site_uses_the_managers_topology",
+]
+old = '''
+        self._topology = topology'''
+new = '''
+        self._topology = None'''
+
+[[mutant]]
+id = "M8C-T2"
+source = "0025 M8 closure: topology binding"
+target = "safeops/experiment/runner.py"
+guard = "build_runner hands the injector condition.topology (fault-spec validation is bound)"
+kills = [
+    "tests/test_m8_topology_closure.py::test_a_built_run_keeps_its_bound_topology_everywhere_after_a_range_only_change",
+]
+old = '''
+            workload=workload, faults_dir=FAULTS_DIR, topology=condition.topology'''
+new = '''
+            workload=workload, faults_dir=FAULTS_DIR'''
+
+[[mutant]]
+id = "M8C-T3"
+source = "0025 M8 closure: topology binding"
+target = "safeops/environment/manager.py"
+guard = "the configuration check passes the manager's topology to desired_snapshot"
+kills = [
+    "tests/test_m8_topology_closure.py::test_a_built_run_keeps_its_bound_topology_everywhere_after_a_range_only_change",
+]
+old = '''
+            current = desired_snapshot(topology=self.topology)'''
+new = '''
+            current = desired_snapshot()'''
+
+[[mutant]]
+id = "M8C-T3B"
+source = "0025 M8 closure: topology binding"
+target = "safeops/environment/desired.py"
+guard = "desired_snapshot projects under the topology it is given, never a reload of the file"
+kills = [
+    "tests/test_m8_topology_closure.py::test_desired_snapshot_projects_under_the_topology_it_is_given",
+    "tests/test_m8_topology_closure.py::test_a_built_run_keeps_its_bound_topology_everywhere_after_a_range_only_change",
+]
+old = '''
+    cfg, topo = load_cluster_config(), topology'''
+new = '''
+    cfg, topo = load_cluster_config(), __import__("safeops.topology", fromlist=["x"]).load_topology()'''
+
+[[mutant]]
+id = "M8C-T4"
+source = "0025 M8 closure: topology binding"
+target = "safeops/experiment/runner.py"
+guard = "build_runner hands the environment condition.topology"
+kills = [
+    "tests/test_m8_topology_closure.py::test_a_built_run_keeps_its_bound_topology_everywhere_after_a_range_only_change",
+]
+old = '''
+        environment=EnvironmentManager(topology=condition.topology),'''
+new = '''
+        environment=EnvironmentManager(),'''
+
+[[mutant]]
+id = "M8C-T5"
+source = "0025 M8 closure: topology binding"
+target = "safeops/environment/manager.py"
+guard = "snapshot projection uses the manager's bound topology, not an independent load"
+kills = [
+    "tests/test_m8_topology_closure.py::test_the_snapshot_projection_call_site_uses_the_managers_topology",
+]
+old = '''
+        return snapshot.build(objects, slices, pods, replicasets, self.topology)'''
+new = '''
+        return snapshot.build(
+            objects, slices, pods, replicasets,
+            __import__("safeops.topology", fromlist=["x"]).load_topology(),
+        )'''

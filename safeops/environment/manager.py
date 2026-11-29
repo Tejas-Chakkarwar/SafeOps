@@ -19,6 +19,10 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from safeops.topology import ServiceTopology
 
 STABILIZATION_TIMEOUT_S = 120  # design §5
 STABILIZATION_POLL_S = 2.0
@@ -287,6 +291,7 @@ class EnvironmentManager:
         sleep: Callable[[float], None] = time.sleep,
         stabilization_timeout_s: float = STABILIZATION_TIMEOUT_S,
         settle_timeout_s: float = SETTLE_TIMEOUT_S,
+        topology: ServiceTopology | None = None,
     ) -> None:
         self._kubectl = kubectl
         self._node = node
@@ -298,7 +303,11 @@ class EnvironmentManager:
         self.stabilization_timeout_s = stabilization_timeout_s
         self.settle_timeout_s = settle_timeout_s
         self._cfg = None
-        self._topology = None
+        # build_runner injects the run's bound TopologyCondition topology (decision 0025, M8
+        # closure amendment): snapshot projection and desired-state validation then use the
+        # object whose bytes produced the record's topology_hash. None (standalone CLI commands
+        # and tests): loaded from config/topology.yaml on first use, outside run provenance.
+        self._topology = topology
 
     # --- wiring --------------------------------------------------------------------------
 
@@ -425,10 +434,11 @@ class EnvironmentManager:
 
         try:
             desired_state = load_desired_state()
-            current = desired_snapshot()  # what the current manifests + topology generate
+            # What the current manifests generate under this manager's topology: the run's
+            # bound one in production, never a second read of config/topology.yaml.
+            current = desired_snapshot(topology=self.topology)
             desired_objects = self._desired_objects()
             rbac = self._rbac_allowlist()
-            _ = self.topology
         except ConfigurationError:
             raise
         except Exception as exc:

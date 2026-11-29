@@ -293,6 +293,8 @@ def load_fault_spec(fault_id: str, faults_dir: Path = FAULTS_DIR, topology=None)
     if not path.is_file():
         raise FaultSpecError(f"no fault spec for {fault_id!r} (expected faults/{fault_id}.yaml)")
     if topology is None:
+        # Standalone parsing only. A run's FaultInjector passes the bound topology
+        # (build_runner), so production validation never reads config/topology.yaml again.
         from safeops.topology import load_topology
 
         topology = load_topology()

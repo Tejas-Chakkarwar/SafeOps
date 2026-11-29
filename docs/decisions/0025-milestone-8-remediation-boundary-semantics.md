@@ -2176,3 +2176,107 @@ The server returned these quantity forms: requests `{"cpu": "150m", "memory": "1
 - RBAC is not widened.
 
 The patch-only security ceiling is sufficient. Milestone 8B-2 is complete. Milestone 8 is not closed by this amendment: the separate closure review remains, with the topology-consumer audit and an independent acceptance review.
+
+## Amendment, 2026-11-28: Milestone 8 topology closure (three run consumers bypassed the single-read contract)
+
+This closes the topology-consumer audit carried forward by the M8A-2 topology-binding amendment above. The audit found a real defect at `f81f11c`. This amendment records the defect and its correction. It does not close Milestone 8.
+
+**The contract that already existed.** `safeops.topology.load_topology()` is documented as: "The topology alone. Its consumers that also record topology_hash must use load_topology_condition instead, so both come from one read." No new provenance policy is introduced here. Three run-provenanced consumers bypassed that already-documented single-read topology/hash contract.
+
+**The defect (at `f81f11c`).** `build_runner()` bound one `TopologyCondition` and passed `condition.topology` to `ExperimentRunner` (the runtime context, and through it features, the gate input and `HarmChecker`), to `ActionExecutor`, and to `ReadPathCheck`, and `condition.sha256` to the record's provenance. It missed three consumers that run inside the experimental unit:
+1. **`EnvironmentManager`** was built as `EnvironmentManager()`. Its lazy `topology` property called `load_topology()` at first use, during the run, and `capture_snapshot()` passes that object to `snapshot.build(...)`. So the prefault, postfault and postaction snapshots were projected under an independently loaded topology.
+2. **`desired_snapshot()`**, called by `EnvironmentManager._configuration()` (the pre-run reset and verify), ran its own unconditional `load_topology()`. Binding only the manager's property would not have fixed this path.
+3. **`FaultInjector`** was built without `topology`, so `load(fault_id)` called `load_fault_spec(..., topology=None)`, which falls back to `load_topology()`. Fault-spec validation decides whether a production fault is accepted and injected.
+
+`load_topology()` has no cache: every call re-reads `config/topology.yaml` through `read_policy_file`. So the defect is reachable inside one process and one run.
+
+**The strongest consequence: snapshots under B, harm under A.** If the file changed from A to B after `build_runner()`, the environment's first topology use resolved B, and every snapshot was projected under B. `HarmChecker` evaluated those snapshots with the runtime context's topology, which is the bound A. One experimental unit could therefore hold evidence projected under one topology and a harm judgment made under another. That is an internal contradiction between measurement and evaluation, independent of what `topology_hash` says. It was reproduced on the original wiring: after the change, the environment saw gateway replicas hard `[0, 12]` and safe `[1, 4]`, while the runtime context saw hard `[0, 20]` and safe `[2, 6]`, and the injector held no topology at all.
+
+**The existing guard is a partial mitigation only.** `_configuration()` compares the committed `config/desired_state.yaml` with `desired_snapshot()` and raises `ConfigurationError` ("config/desired_state.yaml is stale; run make desired-state") on any difference.
+- **What it catches:** topology changes that alter the desired projection. `snapshot.build` and `desired_snapshot` take exactly two inputs from the topology: `resource.owner` (projected Service owners) and `resource.approved_keys` (projected ConfigMap state, safe ranges included, since the rules are passed wholesale).
+- **What it cannot catch:** a projection-neutral change. Deployment projection is `deployment(obj)`, with no topology argument. So with the owner unchanged, a Deployment's `hard_range` and `safe_range` (and `depends_on`, `persistence_affecting`, `stateful`) are invisible to it, although `hard_range` drives the executor envelope and `safe_range` drives `HarmChecker`'s `REPLICAS_SAFE_RANGE`.
+
+**The correction.** These are narrow seams; standalone behaviour is unchanged.
+- `EnvironmentManager(..., topology: ServiceTopology | None = None)`. With a topology injected, the property returns that object. Without one (standalone CLI commands and tests), it keeps the lazy current-file load.
+- `desired_snapshot(topology: ServiceTopology | None = None)`. `_configuration()` now calls `desired_snapshot(topology=self.topology)`. `None` keeps the current-file load for `make desired-state` and standalone checks.
+- `build_runner()` passes `EnvironmentManager(topology=condition.topology)` and `FaultInjector(..., topology=condition.topology)`. `FaultInjector` already had the seam.
+- `load_fault_spec(..., topology=None)` keeps its fallback for standalone parsing, outside any run's provenance.
+- `config/topology.yaml`, the desired-state artifact, manifests, RBAC, action semantics, gate policy, schema, the executor transport and the reader are unchanged.
+
+**The two-part drift contract.**
+- **Case 1, pre-run projection-changing drift.** The topology changes before a new run is built, in a way that changes the desired projection (an owner, or approved keys). The new run binds the new topology; the committed `desired_state.yaml` is stale; configuration validation refuses with `ConfigurationError` until `make desired-state` regenerates the reviewed artifact.
+- **Case 2, projection-neutral or mid-run drift.** A run already bound to topology A sees the source change to B. The built run keeps using A everywhere, and B reaches no run-provenanced consumer.
+
+The desired-state guard alone never solved topology provenance. The binding protects Case 2; the guard protects Case 1.
+
+**Tests (`tests/test_m8_topology_closure.py`).**
+- **The new A -> B regression through the real `build_runner()`** (`test_a_built_run_keeps_its_bound_topology_everywhere_after_a_range_only_change`):
+  - A is a faithful copy of the real `config/topology.yaml` (`shutil.copy`), so the committed desired state still matches it, and the test asserts that it does. Its bytes are captured, and `a_sha256 = safeops.policy.sha256_of(a_bytes)` (with the `sha256:` prefix) is computed before B exists. It is never derived from `condition.sha256`.
+  - B changes only `gateway.replicas`: hard `[0, 20]` to `[0, 12]`, safe `[2, 6]` to `[1, 4]`. Both load as valid topologies, B's safe range sits inside its hard range, and every owner, approved-key set, edge and other resource is unchanged.
+  - **Preconditions:**
+    - projection-neutral: `snapshot.diff(desired_snapshot(topology=A), desired_snapshot(topology=B)) == []`;
+    - executor witness: `scale_deployment` gateway to 15 is `APPLIED` under A and `REFUSED_BY_ENVELOPE` under B;
+    - harm witness: gateway 2 -> 5 replicas has no `REPLICAS_SAFE_RANGE` violation under A and one under B.
+  - `safeops.topology.TOPOLOGY_PATH` is patched to the copy. The file's bytes equal `a_bytes` immediately before the real `build_runner()`. The runner bound A: `condition.sha256 == a_sha256`, with one read of the file. Only then is the source replaced with B, and the runner is not rebuilt.
+  - **After the swap:**
+    - `r.environment.topology is condition.topology`;
+    - `_configuration()` runs with `desired_snapshot` replaced by a recording wrapper that delegates to the real function, and with this manager's `_check_images_loaded` replaced by a test-local `_Captured` raise. The real `desired_snapshot`, the real `load_desired_state` and the real stale diff run; the call exits through `_Captured` only; the wrapper saw `topology is condition.topology`;
+    - `r.injector._topology is condition.topology`, and `r.injector.load("bad-deployment-config")` validated under that very object (recorded at `parse_fault_spec`);
+    - the runner's own `_runtime_context(...)` holds `condition.topology`, and `HarmChecker` on it still sees no `REPLICAS_SAFE_RANGE` violation for 2 -> 5 (A's safe range);
+    - `r.executor.topology is condition.topology`, and its pure scale planner still permits 15 (A's hard range);
+    - `capture_provenance(UNIT)["topology_hash"] == condition.sha256 == a_sha256`;
+    - `safeops.topology.load_topology` was called zero times (one patch point covers all three fallback sites, since each imports it function-locally), and the file was read zero times after the build.
+  - **Offline scope:** `r.run`, `capture_snapshot`, reset and verify are never called, and `_configuration()` is not required to complete normally. These need real kubectl and execute live (`make cluster-test`).
+- `test_the_snapshot_projection_call_site_uses_the_managers_topology`: `capture_snapshot()` over an empty fake cluster hands `snapshot.build` the manager's injected object, with zero fallback loads. This is the structural offline proof that projection uses the bound topology. The real acquisition is live.
+- `test_desired_snapshot_projects_under_the_topology_it_is_given`: an explicit topology C (another owner) projects differently from the file's A and is never replaced by a read. The no-argument form reads the current file.
+- `test_a_projection_changing_topology_before_a_new_run_is_refused_as_stale` (Case 1): C (gateway's owner moved to orders) is written before the build. The real `build_runner()` binds C (`condition.sha256 == sha256_of(C bytes)`), and `_configuration()` raises `ConfigurationError` matching "config/desired_state.yaml is stale; run make desired-state". That is before the `_check_images_loaded` sentinel, so `.safeops/images.json` plays no part.
+- `test_standalone_consumers_keep_their_current_file_fallback`: `EnvironmentManager()`, `load_fault_spec(...)` and `FaultInjector().load(...)` each still load the current file.
+- **Machine independence:** every new test gives the same result with `.safeops/` absent (checked in a scratch export with no `.safeops/`) and present after `make cluster-up`. None of them depends on the uid.
+- **Kept as they are, because they protect different paths:**
+  - `test_build_runner_reads_one_topology_condition_and_shares_it`: the construction invariant;
+  - `test_a_reused_runner_keeps_one_condition_across_a_file_change`: a helper-built runner (`_runner(...)`), a `depends_on` change, feature `blast_radius` and record provenance across runner reuse. It never exercised the `build_runner` wiring, which is why it could not see this defect, and the two A -> B tests are not merged.
+
+**Mutants (source "0025 M8 closure: topology binding").** All are killed by named semantic assertions.
+- `M8C-T1`: `EnvironmentManager` drops the injected topology (lazy reload).
+- `M8C-T2`: `build_runner` builds `FaultInjector` without `condition.topology`.
+- `M8C-T3`: `_configuration()` calls `desired_snapshot()` without the manager's topology.
+- `M8C-T3B`: `desired_snapshot` ignores its argument and reloads the file.
+- `M8C-T4`: `build_runner` builds `EnvironmentManager()` without `condition.topology`.
+- `M8C-T5`: `capture_snapshot` projects under an independent `load_topology()`.
+
+**Topology consumer ledger.**
+
+| Consumer | Source | In `RUN_SEQUENCE` | Influences | `topology_hash` covers it | Contract |
+|---|---|---|---|---|---|
+| `ExperimentRunner._runtime_context` | `condition.topology` (identity) | yes | `IncidentRuntimeContext` for features, gate input, harm | yes | BOUND |
+| `RiskFeatureExtractor` / `blast_radius` / `scope_outside_target` | the runtime context's topology | yes | the feature vector | yes | BOUND |
+| `ReadPathCheck` | `condition` itself; identity check on the runtime context | yes (at write) | write-time recomputation, the hash check | yes | BOUND |
+| `ActionExecutor` | `condition.topology` (identity) | yes | E3 whitelist, hard ranges, approved keys | yes | BOUND |
+| `EnvironmentManager.topology` | `condition.topology` (identity; was a lazy reload) | yes | reset and verify configuration, snapshot projection | yes | BOUND |
+| `snapshot.build` (in `capture_snapshot`) | `EnvironmentManager.topology` | yes | owners and ConfigMap projection of every snapshot | yes | BOUND |
+| `desired_snapshot` in `_configuration` | `EnvironmentManager.topology` (was a reload) | yes | the desired-state staleness check | yes | BOUND |
+| `FaultInjector.load` / `load_fault_spec` / `parse_fault_spec` | `condition.topology` (was the `None` fallback) | yes | fault-spec acceptance before injection | yes | BOUND |
+| `HarmChecker` (state and action policy) | the runtime context's topology | yes | `HarmResult` | yes | BOUND |
+| `ExperimentRunner(topology=None)` lazy load | `load_topology()` | legacy test doubles only | — | no; `ReadPathCheck` refuses such a record by identity | INDEPENDENT / OUTSIDE RUN PROVENANCE |
+| `EnvironmentManager()` in CLI `snapshot`, `verify`, `quarantine-clear`, `reset` | current file (lazy) | no | operator commands | no | INDEPENDENT / OUTSIDE RUN PROVENANCE |
+| `desired_snapshot()` with no argument (`make desired-state`, `render`) | current file | no | the reviewed committed artifact | no; recorded as `desired_state_hash` | INDEPENDENT / OUTSIDE RUN PROVENANCE |
+| `load_fault_spec(...)` with no topology | current file | no | standalone parsing | no | INDEPENDENT / OUTSIDE RUN PROVENANCE |
+| `ToolContext.for_reader` (`safeops/tools/reader.py`) | `load_topology()` | no: M8 has no agent loop; only live tool tests call it | the tools' topology (metrics pod patterns) | no | FUTURE M9 OBLIGATION |
+| `bootstrap.executor_whitelist` / `executor_rbac_expectations` / `ownership_check` | `load_topology()` at bootstrap | no | the executor RBAC whitelist and checks, the ownership report | no | INDEPENDENT / OUTSIDE RUN PROVENANCE |
+
+**Consumer contracts.**
+- **Bootstrap.** It loads the repository topology at bootstrap time. That topology shapes deployment concerns: the executor's RBAC whitelist and its expectations, and the ownership report. It is outside `RUN_SEQUENCE`, and a run's `topology_hash` does not identify it.
+  - A drift between bootstrap and run can't widen what the executor writes: the bound topology's E3 whitelist refuses a name it lacks, and RBAC, bootstrapped from the earlier topology, denies a name the cluster was not bootstrapped for. That is a denied PATCH and a classified result, never an unintended write.
+  - A projection-changing change is refused by the desired-state guard (Case 1).
+- **Standalone desired state.** `make desired-state` renders the current repository topology into the reviewed, committed artifact. It is outside any run's provenance; the run validates against it under the bound topology.
+- **Standalone fault-spec parsing.** An explicit topology, or the current file, outside run provenance. Production validation is the injector's, under the bound topology.
+- **`ToolContext` (Milestone 9 obligation).** In M8 it is a standalone, test-only topology load: nothing in `RUN_SEQUENCE` builds it. When Milestone 9 wires tool execution into a run, the tools must consume the run's bound `condition.topology` and must not reload `config/topology.yaml`.
+
+**What `topology_hash` means now.** Every topology-dependent operation whose output, validation, measurement, decision or mutation is part of the experimental unit a run record represents uses the bound `TopologyCondition.topology` whose exact source bytes produced `record.provenance.topology_hash`. That covers:
+- the runtime context, feature extraction and `ReadPathCheck`;
+- `ActionExecutor`;
+- `EnvironmentManager` snapshot projection and its production desired-state validation;
+- `FaultInjector` production fault-spec validation;
+- `HarmChecker`.
+
+It does not claim bootstrap-time topology, standalone desired-state generation, standalone fault-spec parsing, or the M8-unreachable tool construction.

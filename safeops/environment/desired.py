@@ -13,8 +13,12 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from safeops.environment import snapshot as snap
+
+if TYPE_CHECKING:
+    from safeops.topology import ServiceTopology
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DESIRED_STATE_PATH = REPO_ROOT / "config" / "desired_state.yaml"
@@ -24,12 +28,21 @@ def _selects(selector: dict, labels: dict) -> bool:
     return bool(selector) and all(labels.get(k) == v for k, v in selector.items())
 
 
-def desired_snapshot() -> snap.Snapshot:
+def desired_snapshot(topology: ServiceTopology | None = None) -> snap.Snapshot:
+    """The desired testbed state under `topology`.
+
+    Production (EnvironmentManager's configuration check in a run) passes the run's bound
+    topology, so validation uses the object whose bytes produced the record's topology_hash.
+    None (`make desired-state`, standalone checks and tests): the current
+    config/topology.yaml, read here, outside any run's provenance."""
     from safeops import manifests
     from safeops.cluster import load_cluster_config
-    from safeops.topology import load_topology
 
-    cfg, topo = load_cluster_config(), load_topology()
+    if topology is None:
+        from safeops.topology import load_topology
+
+        topology = load_topology()
+    cfg, topo = load_cluster_config(), topology
     values = manifests.template_values(cfg, manifests.image_refs())
     objects = [
         o for f in manifests.manifest_files("testbed") for o in manifests.load_objects(f, values)
