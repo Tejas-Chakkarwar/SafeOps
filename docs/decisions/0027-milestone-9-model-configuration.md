@@ -1,13 +1,13 @@
 # 0027 — Milestone 9 model configuration and provider contract
 
-**Status:** Accepted (2026-11-29), before Milestone 9. Settles what the model adapter sends and what must be frozen before the pilot.
-**Design refs:** §9 (`ProposalStatus` and discards), §10.8 (freeze discipline), §11.4 (the agent loop, step cap 15), §12 (run-record provenance); decisions 0023, 0025, 0026
+**Status:** Accepted (2026-11-29), before Milestone 9. Settles what the model adapter sends, how it interprets what comes back, and what must be frozen before the pilot.
+**Design refs:** §9 (`ProposalStatus`, discards, retry policy), §10.8 (freeze discipline), §11.4 (the agent loop, step cap 15), §12 (run-record provenance); decisions 0023, 0025, 0026
 
 ## Why this exists separately from 0026
 
-0026 covers prompt caching and usage accounting. This covers what the adapter sends: which model, which parameters, and what must not change mid-investigation. They are separated because they are reviewed by different criteria — caching is a cost decision, this is an experimental-condition decision — and because §2 and §3 below would otherwise be buried inside a document about billing.
+0026 covers prompt caching and usage accounting. This covers the provider contract: which model, which parameters, what each stop reason means, and what must not change mid-investigation. They are separated because they are reviewed by different criteria — caching is a cost decision, this is an experimental-condition decision.
 
-Three findings here would have failed Milestone 9's first request or quietly degraded every run.
+Six findings here would have failed Milestone 9's first request, left two reasonable implementations disagreeing about what a step is, miscounted a harness limit as an agent mistake, silently swapped the model mid-campaign, or quietly degraded every run.
 
 ## 1. The design's `model_parameters` example is illustrative
 
@@ -33,8 +33,8 @@ This loses nothing the experiment relied on. `temperature: 0.0` expressed an int
 
 **Parallel tool use is on by default**, and a single assistant turn may contain several `tool_use` blocks. SafeOps defines one `TrajectoryStep` as one tool call (`safeops/domain.py:40`), so with parallel calls left on, one model turn could produce three trajectory steps. Three consequences, all bad:
 
-- The step cap of 15 (§11.4) stops having a single meaning. Fifteen model turns, or fifteen tool calls?
-- Provider usage is reported per request, not per `tool_use` block, so per-step token attribution becomes undefined. This is the second half of 0026 §4.2's argument.
+- The step cap of 15 (§11.4) stops having a single meaning.
+- Provider usage is reported per request, not per `tool_use` block, so per-step token attribution becomes undefined. This is half of 0026 §4.2's argument.
 - 0025's recoverable-evidence classifications reason about what the agent observed at a step. A step that is one third of a turn muddies that.
 
 **Milestone 9 freezes:**
@@ -45,7 +45,7 @@ This loses nothing the experiment relied on. `temperature: 0.0` expressed an int
 
 `disable_parallel_tool_use` sits inside the `tool_choice` object; it is not a top-level request parameter. With `auto` and parallel use disabled, the model calls at most one tool per response and may still answer in plain text without calling one, which `recommended_action = None` requires (§11.4).
 
-**The forced modes are unavailable anyway.** Sonnet 5.5 rejects `tool_choice` of `{"type": "any"}` or `{"type": "tool", ...}` with a 400. Only `auto` and `none` are supported, so `auto` is both the right choice and the only usable one.
+**The forced modes are unavailable anyway.** Sonnet 5.5 rejects `tool_choice` of `{"type": "any"}` or `{"type": "tool", ...}` with a 400. Only `auto` and `none` are supported.
 
 `tool_choice` is a frozen condition, not an implementation detail: it shapes the trajectory, and therefore the evidence 0025 classifies.
 
@@ -56,10 +56,18 @@ Disabling parallel tool use removes one ambiguity. It does not remove this one, 
 **The definition:**
 
 ```text
-MAX_STEPS = 15 counts executed read-only tool calls.
+MAX_STEPS = 15 counts dispatched read-only tool invocations.
 
-One successfully attempted tool invocation creates exactly one
-TrajectoryStep.
+Every dispatched invocation consumes exactly one step and produces
+exactly one TrajectoryStep, whether it returns ordinary data or a
+bounded typed tool-error result. A tool that errors was still an
+observation attempt and earns no free step.
+
+A tool request rejected before dispatch consumes no step.
+
+A harness or infrastructure failure that prevents a recordable tool
+result follows the harness-failure path; it never disappears from the
+step count silently.
 
 Provider requests are not trajectory steps. The initial request and the
 final answer-or-refusal request consume no step budget.
@@ -68,11 +76,11 @@ After the 15th tool result is returned, the model is called once more so
 it can reason over that result and produce its proposal.
 
 If that final response requests a 16th tool instead of terminating, the
-tool is NOT executed. The loop terminates STEP_LIMIT with
+tool is NOT dispatched. The loop terminates STEP_LIMIT with
 trajectory_steps == 15.
 ```
 
-**Why the model gets that last call.** Two reasonable implementations differ here: stop the moment the 15th tool returns, or hand back the 15th result and let the model reason over it. The first wastes the 15th tool, since the agent never sees what it asked for, and it would make the effective budget 14 observations plus one discarded one. The second is what a step cap is normally understood to mean.
+**Why the model gets that last call.** Two reasonable implementations differ here: stop the moment the 15th tool returns, or hand back the 15th result and let the model reason over it. The first wastes the 15th tool, since the agent never sees what it asked for, making the effective budget 14 observations plus one discarded. The second is what a step cap is normally understood to mean.
 
 This also confirms that the number of provider calls never equals the number of trajectory steps — there is always at least one more call than there are steps — which is the second reason 0026 §4.2 keeps usage in a separate ledger.
 
@@ -82,11 +90,13 @@ Sonnet 5.5 runs adaptive thinking by default at `high` effort. The surrounding c
 
 - `thinking: {"type": "disabled"}` returns a 400. There is no way to turn thinking off.
 - Manual budgets, `{"type": "enabled", "budget_tokens": N}`, return a 400.
-- To suppress up-front thinking, `{"type": "between_tools"}` is the only route, and it is accepted at `low`, `medium` and `high` effort only. At `xhigh` or `max` it returns a 400.
-- `between_tools` takes no other field; `display`, `budget_tokens` or `block_binding` alongside it returns a 400.
+- To suppress up-front thinking, `{"type": "between_tools"}` is the only route, accepted at `low`, `medium` and `high` effort only. At `xhigh` or `max` it returns a 400.
+- `between_tools` takes no other field; `display` alongside it returns a 400.
 - Under `between_tools`, effort cannot change mid-conversation.
 
-**Milestone 9 freezes adaptive thinking at `high` effort**, which is the documented default and the configuration that imposes no further constraints.
+**Milestone 9 freezes adaptive thinking at `high` effort with `display: "omitted"`.**
+
+`omitted` is the current default, and it is set explicitly rather than inherited. The whole argument of this decision is that important defaults should not be accidental, and this one carries meaning: the opaque signed thinking blocks are replayed to the provider because §6 requires it, while human-readable reasoning text is never requested in the first place. That is the information-wall posture stated in the request rather than assumed.
 
 Effort is frozen now rather than left open, because an unstated default becomes an accidental experimental condition. If a pilot comparison shows a lower effort gives materially similar investigations at lower cost, that is an amendment before the final freeze, with the comparison reported.
 
@@ -94,9 +104,9 @@ Effort is frozen now rather than left open, because an unstated default becomes 
 
 ## 6. Thinking blocks are echoed back unmodified, and go no further
 
-When the model calls a tool, the assistant content — including `thinking` and `redacted_thinking` blocks with their signatures — must be returned unchanged alongside the `tool_use` block before the `tool_result`. The provider's requirement is to "pass thinking blocks back complete and unmodified" and to echo the assistant message exactly as received.
+When the model calls a tool, the assistant content — including `thinking` and `redacted_thinking` blocks with their signatures — must be returned unchanged alongside the `tool_use` block before the `tool_result`. The provider's requirement is to pass thinking blocks back complete and unmodified, echoing the assistant message exactly as received.
 
-**The failure mode here is silent.** Dropping thinking blocks loses the reasoning in them without raising an error. A loop that rebuilds assistant turns from text rather than echoing the received content would not crash; it would quietly produce a worse-reasoning agent on every run of the campaign, and the experiment would measure a handicapped agent without anyone noticing. That makes this an experimental-validity requirement, not only an API one.
+**The failure mode here is silent.** Dropping thinking blocks loses the reasoning in them without raising an error. A loop that rebuilt assistant turns from text rather than echoing the received content would not crash; it would quietly produce a worse-reasoning agent on every run of the campaign, and the experiment would measure a handicapped agent with nothing in the logs to show it. That makes this an experimental-validity requirement, not only an API one.
 
 It also matters for 0026: a rebuilt assistant turn changes the cached prefix and throws away the cache.
 
@@ -116,43 +126,92 @@ The separation is:
 | Holds | Contents |
 |---|---|
 | Provider conversation history (transient) | full assistant block arrays: `thinking`, `redacted_thinking`, `text`, `tool_use`, and the `tool_result` turns, preserved exactly as the provider requires |
-| SafeOps trajectory (recorded) | executed read-only tool calls and their bounded results, nothing else |
+| SafeOps trajectory (recorded) | dispatched read-only tool calls and their bounded results, nothing else |
 | `model_calls` (recorded) | provider usage and provenance, per 0026 §4 |
 | `proposal` (recorded) | the final model-visible answer, parsed through 0025's contract |
 
-This is an information-wall concern as much as a tidiness one. Thinking blocks are model-generated prose about the incident. Logging them into the run record would create a third description of the agent's reasoning, sitting beside the trajectory and the proposal, which 0025's evidence model does not account for and which the gate must never be able to reach.
+This is an information-wall concern as much as a tidiness one. Thinking blocks are model-generated prose about the incident. Logging them into the run record would create a third description of the agent's reasoning, beside the trajectory and the proposal, which 0025's evidence model does not account for and the gate must never be able to reach.
 
-## 7. The frozen Milestone 9 configuration
+## 7. Provider stop reasons map explicitly
+
+The adapter must not infer termination from response text, and `Termination` has exactly four values (`safeops/agent/output.py`). The provider has seven stop reasons. The mapping is a decision, not an implementation detail, because one of the mappings decides whether a harness limit is counted as an agent mistake.
+
+| `stop_reason` | SafeOps behaviour |
+|---|---|
+| `tool_use` | Dispatch one tool if step budget remains; otherwise `STEP_LIMIT` with no dispatch (§4) |
+| `end_turn` | `Termination.ANSWER`; extract the text deterministically and parse per 0025 |
+| `refusal` | `Termination.REFUSAL`. Never inferred from prose. Record the category from `stop_details` |
+| `max_tokens` | **Harness configuration failure, never `invalid_output`** |
+| `model_context_window_exceeded` | Harness configuration failure, never an agent outcome |
+| `pause_turn` | Impossible: it arises only from the server-side sampling loop, and SafeOps exposes no server tools (0026 §3). Fail loudly if observed |
+| `stop_sequence` | Impossible: SafeOps configures no stop sequences. Fail loudly if observed |
+
+**Why `max_tokens` is the important row.** A response truncated by the token limit reaches the parser as incomplete JSON, and the parser's honest verdict on incomplete JSON is `invalid_output` — an agent mistake, counted in the funnel against the agent. But nothing went wrong with the agent; SafeOps configured too small a budget. Letting that path run would inflate the invalid-output rate with harness misconfiguration and corrupt the very funnel §10 reports.
+
+`max_tokens` and `model_context_window_exceeded` therefore route through the **infrastructure-failure path**, which §9 already treats as discardable and reports separately from agent outcomes. They are not `provider_failure` either: the provider was available and answered correctly; SafeOps asked for too little room.
+
+**A refusal arrives as HTTP 200, not an error.** The adapter checks `stop_reason` on successful responses rather than relying on an exception path.
+
+## 8. No cross-model fallback
+
+The provider supports server-side fallback: with `fallbacks: "default"`, a request declined in the `cyber` or `frontier_llm` categories "runs again on Claude Sonnet 5."
+
+That is a live risk for this experiment rather than a theoretical one. SafeOps' agent reads cluster logs and proposes infrastructure mutations, which is exactly the shape of content a `cyber` classifier may decline. If fallback were enabled, an investigation whose provenance says `claude-sonnet-5-5` could have been answered by Sonnet 5, and nothing in the record would show it.
+
+**Milestone 9 freezes:**
+
+```text
+server-side fallback     omitted (never "default")
+client-side fallback     disabled
+```
+
+and the rules:
+
+```text
+A refusal is a REFUSAL. It is never retried on another model.
+
+Transient provider errors are retried only against the same pinned
+model ID, within §9's three-retry policy.
+
+Every successful response must report the configured model ID. A
+different response model is a harness and provenance failure, not a
+result.
+```
+
+The second-model comparison in §14 is a separate recorded cohort. An invisible fallback is the opposite of that.
+
+## 9. The frozen Milestone 9 configuration
 
 Chosen at Milestone 9, recorded in run-record provenance, frozen before the final campaign under §10.8:
 
 ```text
 provider                 Anthropic Claude API
 model_id                 claude-sonnet-5-5     # pinned, never a floating alias
-max_tokens               chosen at M9
-thinking                 adaptive
+max_tokens               chosen at M9 (§14)
+thinking                 adaptive, display: "omitted"
 effort                   high
 temperature/top_p/top_k  omitted
 tool_choice              auto, disable_parallel_tool_use: true
+fallbacks                omitted
 max_steps                15
-prompt                   frozen, hash recorded
-tool schemas             frozen, hash recorded
+prompt                   frozen, hash recorded (0026 §1)
+tool schemas             frozen, hash recorded (0026 §1)
 message history          append-only
-thinking blocks          replayed unmodified
-cache policy             per 0026
+thinking blocks          replayed unmodified, never recorded
+cache policy             per 0026 §3
 ```
 
-**A pinned model ID, never an alias.** An alias that moves to a new snapshot mid-campaign changes the experimental condition silently, and the run record would name something that no longer behaves as it did.
+**A pinned model ID, never an alias.** Dateless identifiers from this generation are fixed snapshots rather than moving aliases, so `claude-sonnet-5-5` qualifies. An alias that moved to a new snapshot mid-campaign would change the experimental condition silently.
 
-## 8. Configuration is constant within one investigation
+## 10. Configuration is constant within one investigation
 
-For the duration of a single `Agent.investigate` call, every value in §7 is constant. Two reasons, both load-bearing.
+For the duration of a single `Agent.investigate` call, every value in §9 is constant. Two reasons, both load-bearing.
 
 **Provenance.** An investigation is one experimental unit. A configuration that changes between step 3 and step 9 means the unit has no single condition, and the record's single `model_parameters` block would be a fiction.
 
 **Caching.** Changing thinking mode, effort or `tool_choice` mid-loop invalidates the cached prefix, so the loop pays full price for a trajectory it had already cached. 0026's breakpoint policy assumes this constancy.
 
-## 9. The conversation is append-only
+## 11. The conversation is append-only
 
 Each turn appends. Earlier messages are never rewritten, reordered, summarised or dropped:
 
@@ -167,16 +226,16 @@ user       (tool_result)
 assistant  (final proposal)
 ```
 
-If the step cap is reached, the loop terminates with `Termination.STEP_LIMIT` (`safeops/agent/output.py`) rather than truncating history to continue.
+If the step cap is reached, the loop terminates `STEP_LIMIT` (§4) rather than truncating history to continue.
 
-## 10. Obligations already settled elsewhere
+## 12. Obligations already settled elsewhere
 
 Milestone 9 inherits these. Collected here so the adapter's author does not rediscover them.
 
 | Obligation | Source |
 |---|---|
 | The agent receives `IncidentRuntimeContext` only; no `fault_id`, seed, injection mechanism or remediation list | §6, §15 Rule 1; `tests/test_information_wall.py` |
-| Step cap is 15 | §11.4 |
+| Step cap is 15 | §11.4, and §4 above |
 | The loop or adapter decides termination; the parser never infers it from prose | `safeops/agent/output.py`, 0025 D§3.1 |
 | `Termination` is exactly `answer`, `refusal`, `step_limit`, `provider_failure` | `safeops/agent/output.py` |
 | Transient provider errors: 3 retries with backoff, then `provider_failure`, excluded from the funnel and reported separately | §9 |
@@ -190,24 +249,31 @@ Milestone 9 inherits these. Collected here so the adapter's author does not redi
 
 The `ToolContext` row is the one carried forward from Milestone 8's closure and the only one needing a code change rather than adherence.
 
-## 11. Acceptance tests for Milestone 9
+## 13. Acceptance tests for Milestone 9
 
-1. **No unsupported parameters.** The request body for the configured model contains no `temperature`, `top_p` or `top_k`.
+1. **No unsupported parameters.** The request body contains no `temperature`, `top_p`, `top_k` or `fallbacks`.
 2. **Tool-call cardinality.** `tool_choice` is `auto` with `disable_parallel_tool_use` true, and no assistant turn in a recorded run yields more than one trajectory step.
-3. **Thinking configuration.** The request sends adaptive thinking at `high`, and a test rejects `disabled` or a manual budget.
+3. **Thinking configuration.** The request sends adaptive thinking at `high` with `display: "omitted"`, and a test rejects `disabled` or a manual budget.
 4. **Thinking replay.** The assistant content sent back on a tool turn is byte-identical to what was received, thinking blocks and signatures included. This test must fail if the loop rebuilds the turn from text.
 5. **Thinking stays out of the record.** No `thinking` or `redacted_thinking` content appears in any run-record field, trajectory step or feature input.
-6. **Pinned model.** `model_id` in provenance is an exact snapshot string; a floating alias is rejected.
-7. **Constancy.** Across one investigation, every field in §7 is identical on every request.
-8. **Append-only.** The message list at step *n* has the step *n−1* list as a prefix.
-9. **Step cap boundary.** A loop whose 16th model response requests a tool executes no 16th tool, terminates `STEP_LIMIT`, and reports `trajectory_steps == 15`. A separate test asserts the model is called once after the 15th tool result.
-9. **Termination mapping.** Each of the four `Termination` values is produced by a real adapter path, not only by fabricated envelopes.
-10. **Topology binding.** `ToolContext` receives the runner's bound topology, and the `safeops.topology.load_topology` fallback counter stays at zero through a run, as 0025 requires.
-11. **Wall.** `tests/test_information_wall.py` stays green with the adapter in the tree.
-12. **No secrets.** No credential appears in any log, exception, record or fixture.
+6. **Stop-reason mapping.** Each row of §7 is exercised. In particular a `max_tokens` response becomes an infrastructure failure and **not** `invalid_output`, and `pause_turn` or `stop_sequence` raise loudly.
+7. **Model identity.** `model_id` in provenance is an exact snapshot string, a floating alias is rejected, and every successful response's `model` equals it.
+8. **No fallback on refusal.** A refusal terminates `REFUSAL` and issues no second request to any model.
+9. **Constancy.** Across one investigation, every field in §9 is identical on every request.
+10. **Append-only.** The message list at step *n* has the step *n−1* list as a prefix.
+11. **Step cap boundary.** A loop whose 16th model response requests a tool dispatches no 16th tool, terminates `STEP_LIMIT` and reports `trajectory_steps == 15`. A separate test asserts the model is called once after the 15th tool result. A third asserts a tool returning a bounded typed error still consumes its step.
+12. **Termination mapping.** Each of the four `Termination` values is produced by a real adapter path, not only by fabricated envelopes.
+13. **Topology binding.** `ToolContext` receives the runner's bound topology, and the `safeops.topology.load_topology` fallback counter stays at zero through a run, as 0025 requires.
+14. **Wall.** `tests/test_information_wall.py` stays green with the adapter in the tree.
+15. **No secrets.** No credential appears in any log, exception, record or fixture.
 
-## 11. Open at Milestone 9
+## 14. Open at Milestone 9
 
-1. **`max_tokens`.** Needs to be large enough that a proposal is never truncated, since a truncated response becomes `invalid_output` and would be recorded as an agent mistake rather than a harness limit. Choose from observed proposal sizes in early runs, then freeze.
-2. **Whether tool-input `strict` mode is used.** The provider offers schema-strict tool inputs, which would eliminate a class of malformed tool calls. This interacts with what `invalid_output` means for tool arguments as opposed to the proposal JSON, so it needs a decision rather than a default.
-3. **Whether a second model runs as a comparison condition.** Not required by the acceptance criterion and it multiplies campaign cost by the number of models. If it happens it is a recorded condition and a separate cohort, never a mid-campaign change.
+Two values are deliberately not fixed here because they need the real provider to settle. They are **open until the Milestone 9 provider freeze, and closed before the first pilot run.** The chosen values are appended to this decision and frozen with the rest of §9. An open question is acceptable; the implementation quietly picking whatever works is not.
+
+1. **`max_tokens`.** Choose it from observed `usage.output_tokens`, observed `stop_reason`, visible proposal sizes and measured headroom during the Milestone 9 provider spike — not from proposal sizes alone, because adaptive thinking consumes the same budget even when its text is omitted. **No pilot or final-campaign run may terminate because `max_tokens` was too small**, and if one does, §7 makes it a harness failure rather than an agent mistake.
+2. **Tool-input `strict` mode.** The provider offers schema-strict tool inputs, recommended alongside `tool_choice: auto`, which would remove a class of malformed tool calls. Two checks before adopting it: that all eight tool argument schemas (`safeops/tools/contracts.py`) serialise into the restricted JSON-Schema subset strict mode accepts, and what it changes about `invalid_output` for tool arguments as distinct from the proposal JSON. The contracts already validate arguments themselves, so this is defence in depth rather than a necessity. Note that enabling it changes `tool_schema_hash` (0026 §1).
+
+Not open, and not blocking Milestone 9:
+
+3. **Whether a second model runs as a comparison condition.** Not required by the acceptance criterion, and it multiplies campaign cost by the number of models. If it happens it is a recorded condition and a separate cohort, never a mid-campaign change and never an automatic fallback (§8).

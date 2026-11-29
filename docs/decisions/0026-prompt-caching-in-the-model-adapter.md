@@ -1,30 +1,48 @@
 # 0026 — Prompt caching and provider usage accounting
 
 **Status:** Accepted (2026-11-29), before Milestone 9. No code yet; this records the decision so the adapter is built with it rather than retrofitted.
-**Design refs:** §10.8 (freeze discipline), §11.3 (the eight read-only tools), §11.4 (the agent loop, step cap 15), §12 (the run record); decisions 0005, 0023, 0025
-**Companion:** 0027 settles the model configuration this decision assumes is fixed, including the tool-call cardinality that §4 depends on.
+**Design refs:** §9 (discards), §10.8 (freeze discipline), §11.3 (the eight read-only tools), §11.4 (the agent loop, step cap 15), §12 (the run record); decisions 0005, 0023, 0025
+**Companion:** 0027 settles the model configuration this decision assumes is fixed, including the tool-call cardinality §4 depends on and the stop-reason contract that decides which attempts produce usage at all.
 
 ## What this decides
 
 Prompt caching is a transport optimisation: the provider keeps a prefix of the request and bills reads at a fraction of base input. It changes cost and latency. It does not change what the model sees, so it is **not an experimental condition** and is not swept.
 
-Four things need settling before Milestone 9 writes the adapter: what the frozen prompt hashes cover, where the cache breakpoints go, which TTL the campaign uses, and how token usage reaches the run record. The last is the one with teeth, and it turns out to be a correctness problem that exists independently of caching.
+Four things need settling before Milestone 9 writes the adapter: what the frozen prompt hashes cover, where the cache breakpoints go, which TTL the campaign uses, and how provider usage reaches the run record. The last is the one with teeth, and most of it exists whether or not caching is enabled.
 
-## 1. Cache metadata is outside the frozen hashes
+## 1. What the frozen hashes cover
 
-§10.8 freezes prompt text and tool schemas and records a hash of each in every run record. The design shows `prompt_hash` and `tool_schema_hash` in the provenance block (§12) but does not define what they cover. That gap must close before caching exists, or the two interact badly.
+§10.8 freezes prompt text and tool schemas and records a hash of each in every run record. The design shows `prompt_hash` and `tool_schema_hash` in the provenance block (§12) but never defines what they cover. Left vague, an implementer could reasonably hash the incident alert and the conversation alongside the prompt, which would produce a different `prompt_hash` on every run and destroy the thing the hash exists for.
 
-**The definition:**
+**The definitions:**
 
-- `prompt_hash` covers the canonical model-visible prompt content. Provider cache metadata is excluded.
-- `tool_schema_hash` covers the canonical tool definitions: names, descriptions, parameter schemas. `cache_control` and any equivalent transport field are excluded.
-- The cache policy — breakpoint placement and TTL — is recorded separately as model-adapter provenance and is frozen with the rest of the experiment configuration.
+```text
+prompt_hash
+    SHA-256 of the exact frozen system and instruction prompt text,
+    UTF-8 encoded, in the repository's "sha256:" + hexdigest form.
 
-Without this, turning caching on would change `tool_schema_hash` while the tools the model sees are byte-identical, and two runs with the same experimental prompt would appear to have different prompts.
+    Excludes: incident-specific context, conversation history, tool
+    results, thinking blocks, provider cache metadata.
+
+tool_schema_hash
+    SHA-256 of canonical JSON for the model-visible tool definitions:
+    name, description, input_schema, and strict mode if enabled.
+
+    Excludes: cache_control, and nothing else.
+
+Canonical JSON
+    UTF-8, object keys sorted, compact separators, array order preserved.
+```
+
+Strict mode is inside the hash on purpose. 0027 leaves tool-input `strict` open until the Milestone 9 provider spike, and turning it on changes how the provider validates tool arguments. A configuration change that alters provider behaviour cannot leave the tool hash unchanged.
+
+The cache policy is recorded separately as model-adapter provenance (§3) and frozen with the rest of the experiment configuration.
 
 **This is a weaker claim than the topology defect 0025 fixed, and deliberately so.** Topology changed semantics the experiment measured with. Caching does not. It still needs provenance, because the cache policy is part of how the campaign was run, but it is a different class of condition and should not be described as the same kind of error.
 
 Caching is nevertheless implemented in Milestone 9 rather than later, for an engineering reason rather than a provenance one: the adapter should be built once, with its request shape settled, rather than restructured after the pilot has run against it.
+
+**Two tests pin this:** a different incident against the same frozen prompt yields the same `prompt_hash`; a one-byte semantic change to the prompt or to a tool definition yields a different hash.
 
 ## 2. Breakpoint policy
 
@@ -43,23 +61,32 @@ The provider looks back a limited number of content-block positions for a previo
 
 **Non-normative, for scale only:** on a ten-step run the accumulated trajectory dominates the input, so caching the static prefix alone would leave most of the bill untouched while the rolling cache removes a large majority of it. No figure is committed here. Milestone 10's pilot measures it from the counters in §4.
 
-## 3. One TTL for the campaign
+## 3. One TTL, recorded as structured provenance
 
-**Milestone 9 uses the 5-minute TTL**, which is refreshed at no cost on each use and comfortably covers a single investigation, whose steps are seconds apart.
+**Milestone 9 uses the 5-minute TTL.** A cache hit refreshes the entry's lifetime without an additional cache-write charge; the read itself is still billed at the cache-read rate. Five minutes comfortably covers a single investigation, whose steps are seconds apart.
 
-**The TTL is constant for the whole campaign**, and the value is recorded in provenance as `cache_policy.ttl`. This is not only a cost choice: a single recorded TTL makes `cache_creation_input_tokens` unambiguous, because every cache write in that run was billed at the same multiple of base input.
+**The TTL is constant for the whole campaign**, and the cache policy is a strict provenance model in version 3, not a free-form dictionary:
 
-If the pilot's measured inter-run gaps argue for the 1-hour TTL, that is an **amendment to this decision and a new frozen configuration value, not a schema change.** `cache_policy.ttl` already exists in version 3 and changing its value is not a structural addition. A schema change would be required only if the shape changed — for instance if mixed TTLs within one campaign ever became necessary, which would need separate 5-minute and 1-hour write counters to stay convertible to cost. That is a reason to keep one TTL, not a reason to add the fields now: `safeops/experiment/schema.py` requires that structural additions get a new version and that no field is reserved in advance.
+```text
+cache_policy:
+    enabled:   true
+    strategy:  "system-explicit-plus-automatic-v1"
+    ttl:       "5m"
+```
+
+A single recorded TTL makes `cache_creation_input_tokens` unambiguous, because every cache write in that run was billed at the same multiple of base input.
+
+If the pilot's measured inter-run gaps argue for the 1-hour TTL, that is an **amendment to this decision and a new frozen value, not a schema change.** `cache_policy.ttl` already exists in version 3 and changing its value is not a structural addition. A schema change would be required only if the shape changed — for instance if mixed TTLs ever became necessary, which would need separate 5-minute and 1-hour write counters to stay convertible to cost. That is a reason to keep one TTL, not a reason to add the fields now: `safeops/experiment/schema.py` requires that structural additions get a new version and that no field is reserved in advance.
 
 Note that the TTL clock starts when the request begins, not when generation completes.
 
 **The one-TTL argument rests on an assumption that must be stated.** When a request already carries a `cache_control` marker and the model uses an Anthropic *server* tool — web search, web fetch, code execution — the API places its own automatic cache breakpoint on the server tool result, and "this automatic breakpoint always uses the default 5-minute TTL, independent of any TTL you set on your own `cache_control` markers." Those writes land in `cache_creation.ephemeral_5m_input_tokens`, so a campaign configured for 1 hour could silently accumulate 5-minute writes alongside, and a single write counter would no longer be convertible to cost.
 
-SafeOps is unaffected because its agent uses only the eight client-side read-only tools of §11.3. **Milestone 9's adapter exposes no Anthropic server tool.** Introducing one would be a new provider and experimental condition requiring its own decision and a schema review, because the mixed-TTL writes it creates are exactly the shape this section relies on not existing.
+SafeOps is unaffected because its agent uses only the eight client-side read-only tools of §11.3. **Milestone 9's adapter exposes no Anthropic server tool.** Introducing one would be a new tool capability and a new experimental condition, requiring its own decision and a schema review, because the mixed-TTL writes it creates are exactly the shape this section relies on not existing.
 
 ## 4. Provider usage accounting
 
-This section is broader than caching. Caching surfaced two defects in how Milestone 9 would have recorded usage, and the second exists whether or not caching is enabled.
+This section is broader than caching. Caching surfaced three defects in how Milestone 9 would have recorded usage, and two of them exist whether or not caching is enabled.
 
 ### 4.1 Total input is not `usage.input_tokens`
 
@@ -87,7 +114,7 @@ for key in ("tokens_in", "tokens_out"):
 
 That rule cannot survive Milestone 9, for two independent reasons.
 
-**A trajectory step is not a provider call.** `TrajectoryStep` means "one read-only tool call the agent made" (`safeops/domain.py:40`). The request producing the final proposal, a refusal, or a provider failure makes no tool call at all, so its tokens have nowhere to go and the totals would silently omit them.
+**A trajectory step is not a provider call.** `TrajectoryStep` means "one read-only tool call the agent made" (`safeops/domain.py:40`). The request producing the final proposal, a refusal, or a provider failure makes no tool call at all, so its tokens have nowhere to go and the totals would silently omit them. 0027 §4 makes this structural: there is always at least one more provider call than there are trajectory steps.
 
 **One provider call can produce several trajectory steps.** Parallel tool use is on by default, and a single assistant turn may contain several `tool_use` blocks. Usage is reported per request, not per block, so per-step attribution is not merely missing, it is undefined. 0027 disables parallel tool use, which restores a one-to-one mapping for tool turns, but the final call still has no step, so the mapping is never total.
 
@@ -96,11 +123,8 @@ That rule cannot survive Milestone 9, for two independent reasons.
 ```text
 model_calls is the authoritative provider-usage evidence.
 
-Every provider request produces exactly one entry, including the
-final proposal, refusal and provider-failure requests.
-
-totals.tokens_in  == sum(model_calls[*].tokens_in)
-totals.tokens_out == sum(model_calls[*].tokens_out)
+totals.tokens_in  == known-total over model_calls (see 4.4)
+totals.tokens_out == known-total over model_calls
 
 TrajectoryStep.tokens_in and .tokens_out are null in version 3.
 ```
@@ -109,47 +133,82 @@ The per-step token fields stay in the model for versions 1 and 2, which remain s
 
 **Do not create synthetic trajectory steps to account for model usage.** Evidence indices in `Proposal.evidence` are positions in the trajectory, and 0025's recoverable-evidence classifications depend on a step meaning an observation the agent actually made. Padding the trajectory with non-observations would corrupt both.
 
-### 4.3 The ledger entry
+### 4.3 `model_calls` lives inside the run record
 
-One entry per provider request:
+It is a top-level field of the version-3 record, written and validated with everything else before the record is admitted to `data/runs/`.
 
-```text
-call_index
-tokens_in                     # total, per 4.1
-tokens_out
-cache_read_input_tokens
-cache_creation_input_tokens
-latency_ms
+The alternative, a sidecar file, was considered and rejected. `safeops/experiment/records.py` is built around one immutable self-contained JSON document validated before admission, and the cross-field rules in §4.2 and §4.4 would be awkward or impossible to enforce across two artifacts that can drift apart.
+
+Being inside the record does not make it reachable. `model_calls` is harness and provider provenance, not agent evidence: nothing in the agent, the extractor, the gate, the effectiveness verifier or the harm checker may read it, and it takes no part in any feature.
+
+### 4.4 One entry per attempt, and unknown counts stay unknown
+
+§9 allows three retries with backoff before `provider_failure`. An attempt that fails before the provider returns a response carries no `usage` at all, so a ledger of mandatory integers cannot represent it, and substituting zero would quietly understate the campaign's cost.
+
+The repository already settled this question once. `_known_total` (`records.py:75-83`) exists because of it:
+
+```python
+def _known_total(steps: list[dict] | None, key: str) -> int | None:
+    """The sum over steps, or None if any step's count is unknown: a partial sum would
+    pass for a complete one and undercount cost (M5 review, item 6). Zero stays zero."""
 ```
 
-### 4.4 Schema version 3
+**Version 3 follows the same rule.** The ledger holds one entry per actual provider API attempt, retries included:
 
-These are structural additions, so by `schema.py`'s own rule they require `SCHEMA_VERSION = 3`, with `SCHEMA_VERSIONS` extended and versions 1 and 2 left strict and readable. The evidence-consistency rules extend to the new fields, replacing the trajectory-derived totals check in §4.2 with the `model_calls` one, and the negative tests the invariant has always required come with them.
+```text
+ModelCallUsage:
+    call_index
+    outcome:                      response | provider_error
+    tokens_in:                    int | null
+    tokens_out:                   int | null
+    cache_read_input_tokens:      int | null
+    cache_creation_input_tokens:  int | null
+    latency_ms
 
-### 4.5 These counters are provenance, not evidence
+When the provider returns usage, record it exactly.
+When an attempt fails without usage, every token counter for that
+attempt is null. Never substitute zero.
 
-Token and cache counters describe the harness's own API usage. They are not observations of the incident. Nothing in the agent, the extractor, the gate, the effectiveness verifier or the harm checker may read them, and they take no part in any feature.
+For each total:
+    all values known  -> total = sum(values)
+    any value unknown -> total = null
 
-No `cost_usd` field, per §12: store tokens, derive cost at analysis time from versioned pricing. No `cache_hit` boolean either; it is exactly `cache_read_input_tokens > 0`, and 0023's evidence-consistency rule is to validate relationships already in the record model rather than add redundant derived fields.
+A partial sum is never presented as a complete run total.
+```
+
+Recording failed attempts rather than omitting them keeps `call_index` an honest count of what was sent, which matters for latency analysis and for noticing a run that succeeded only after two retries.
+
+### 4.5 Schema version 3
+
+These are structural additions, so by `schema.py`'s own rule they require `SCHEMA_VERSION = 3`, with `SCHEMA_VERSIONS` extended and versions 1 and 2 left strict and readable. The trajectory-derived totals check quoted in §4.2 is replaced by the `model_calls` one, and the negative tests the evidence-consistency invariant has always required come with it.
+
+### 4.6 No derived cost or redundant flags
+
+No `cost_usd` field, per §12: store tokens, derive cost at analysis time from versioned pricing. No `cache_hit` boolean; it is exactly `cache_read_input_tokens > 0`, and 0023's evidence-consistency rule is to validate relationships already in the record model rather than add redundant derived fields.
 
 ## 5. Acceptance tests for Milestone 9
 
-1. **Hash invariance.** Enabling or disabling caching changes neither `prompt_hash` nor `tool_schema_hash`.
+**Offline:**
+
+1. **Hash scope.** A different incident against the same frozen prompt gives the same `prompt_hash`; a one-byte semantic change to the prompt or a tool definition changes the respective hash; enabling or disabling caching changes neither.
 2. **Request shape.** The explicit system-prefix breakpoint and top-level automatic caching are present and placed as decided.
-3. **Usage arithmetic.** For every ledger entry, `tokens_in == usage.input_tokens + cache_creation + cache_read`.
-4. **Totals.** `totals.tokens_in` and `totals.tokens_out` equal the sums over `model_calls`, and a record whose totals disagree is rejected.
-5. **Final-call accounting.** The proposal, refusal and provider-failure requests each appear in the ledger despite producing no trajectory step.
-6. **Version 3 trajectory.** A version-3 record with a non-null `TrajectoryStep.tokens_in` is rejected; versions 1 and 2 still validate unchanged.
-7. **No leakage.** Cache and token counters reach no feature, no gate decision, and neither verdict. The information wall stays green.
-8. **Live cache read.** Under the live-cluster gate, two consecutive requests sharing a prefix produce `cache_read_input_tokens > 0`.
-9. **TTL.** The configured TTL is the campaign's single value and is recorded in `cache_policy.ttl`.
-10. **Failure accounting.** A provider failure fabricates no token counts. Retry policy is unchanged: three retries with backoff, then `provider_failure` (§9).
-11. **No secrets.** The API key and authorization headers appear in no log, exception, record or fixture.
+3. **Usage arithmetic.** For every ledger entry with `outcome: response`, `tokens_in == usage.input_tokens + cache_creation + cache_read`.
+4. **Totals.** `totals.tokens_in` and `totals.tokens_out` equal the known-total over `model_calls`, and a record whose totals disagree is rejected.
+5. **Unknown counts.** A failed attempt records null counters, never zeros. A run containing one such attempt has null totals. A failed attempt followed by a success, and a run where all three retries are exhausted, both validate.
+6. **Final-call accounting.** The proposal, refusal and provider-failure requests each appear in the ledger despite producing no trajectory step.
+7. **Version 3 trajectory.** A version-3 record with a non-null `TrajectoryStep.tokens_in` is rejected; versions 1 and 2 still validate unchanged.
+8. **Record integrity.** `model_calls` is present in the record and the record validates as one document before admission.
+9. **No leakage.** Cache and token counters reach no feature, no gate decision, and neither verdict. The information wall stays green.
+10. **No secrets.** The API key and authorization headers appear in no log, exception, record or fixture.
+
+**Provider-gated**, requiring a credential but no cluster. Caching has nothing to do with Kubernetes and must not be coupled to the cluster lifecycle:
+
+11. **Live cache read.** Two consecutive requests sharing a prefix produce `cache_read_input_tokens > 0`.
+12. **TTL.** The configured TTL is the campaign's single value and appears in `cache_policy.ttl`.
 
 ## 6. Open at Milestone 9
 
-1. **Re-verify the provider's caching parameters before the prompt is frozen.** Minimum cacheable prefix length is the one that would silently disable caching if the chosen model has a higher threshold than the prefix is long; a prompt below the minimum is processed uncached with no error. Detection is that both cache counters come back zero.
-2. **Whether `model_calls` belongs inside the run record or beside it.** It is harness provenance rather than evidence, and §12's record is evidence-shaped. Settle before the version 3 change lands.
+**Re-verify the provider's caching parameters before the prompt is frozen.** The minimum cacheable prefix length is the one that would silently disable caching if the chosen model has a higher threshold than the prefix is long; a prompt below the minimum is processed uncached with no error. Detection is that both cache counters come back zero.
 
 ## Appendix: provider facts observed 2026-11-29
 
@@ -158,7 +217,7 @@ Informative, not normative. Re-verify before the pilot and record the pricing sn
 | Property | Value |
 |---|---|
 | Minimum cacheable prefix | 512 tokens (Sonnet 5.5, Haiku 5.5, Opus 5.5); 1,024 (Sonnet 5, Sonnet 4.x, Opus 4.x); 4,096 (Haiku 4.5) |
-| Default TTL | 5 minutes, refreshed at no cost on use; clock starts at request start |
+| Default TTL | 5 minutes; lifetime refreshed on a hit with no extra write charge; clock starts at request start |
 | Alternative TTL | 1 hour |
 | Cache write | 1.25x base input (5 minute), 2x (1 hour) |
 | Cache read | 0.1x base input; 0.05x on Sonnet 5.5 and Opus 5.5 |
