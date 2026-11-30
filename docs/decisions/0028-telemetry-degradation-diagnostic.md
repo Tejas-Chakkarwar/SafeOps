@@ -168,12 +168,13 @@ The work is mechanical rather than inventive. The values are already computed an
 - Which recovery window the rule reads for an ineffective run, where no window passed. The last measured window is the obvious choice and is recorded as the default, to be confirmed against pilot data.
 - Whether `recovery_windows` needs a cap. The recovery budget and window size bound it already; a cap is added only if the pilot shows records growing awkwardly.
 
-## Amendment, 2026-11-30: Milestone 9A — what version 3 can re-validate, and one gap in §3
+## Amendment, 2026-11-30: Milestone 9A — what version 3 can re-validate, §3 narrowed to the recovery loop, and a residual producer-lifecycle gap
 
-Milestone 9A implemented §3, §4 and §8 in `RunRecordV3`. This records two things implementation made precise; no shape changed. The acceptance tests are the numbered list in §10 (§11 is the open items).
+Milestone 9A implemented §3, §4 and §8 in `RunRecordV3`. This records what implementation made precise; no shape changed. The acceptance tests are the numbered list in §10 (§11 is the open items).
 
-- Part 1 is a clarification.
-- Part 2 is a **gap between §3 and §8 that needs the project owner's decision**. It is recorded here, not waived.
+- **Part 1** is a clarification of what version 3 can re-validate.
+- **Part 2** narrows §3's evidence-survival sentence to the recovery loop, by owner decision on 2026-11-30, and reconciles §10 test 15 with that scope. §3 and §10 keep their original text; this amendment governs how they are read.
+- **Part 3** records a residual producer-lifecycle gap that predates version 3. It is deliberately not fixed.
 
 ### 1. Record-checkable rules versus producer guarantees
 
@@ -202,10 +203,68 @@ Milestone 9A implemented §3, §4 and §8 in `RunRecordV3`. This records two thi
 
 **Producer-guaranteed, not re-validatable from version 3.** Each completed window closed by the recovery deadline (`close_time > deadline` raises). Each was measured under the configured attempt deadline, and its counts summed to its size (`_inconsistency`). These are enforced by the verifier's raise-before-return control flow and tested there. A late window is a `RecoveryMeasurementError` and an `infrastructure_failure` discard, never `effective = false`. Adding the missing inputs to the record so they could be re-checked would be a new shape, and needs its own decision.
 
-### 2. Detection windows before a `FaultVerificationFailed` have no destination
+### 2. §3's evidence survival applies to the recovery loop; the two fault-verification failure paths differ
 
-§3 says windows survive a failed stage, naming both `FaultVerificationFailed` and `RecoveryMeasurementError`. For recovery, Milestone 9A does exactly that: the runner owns the list, the verifier appends each window before judging it, and a discard at `effectiveness` keeps them (§10 test 15).
+§3 says "The windows survive a failed stage" and names both `FaultVerificationFailed` and `RecoveryMeasurementError`. The two fault-verification failure paths behave differently, and neither leaves measured window evidence behind that version 3 needs a new place for.
 
-For fault verification, §8's own presence rule leaves no place to put them. `fault_verification_window` exists only when `fault_verification.present` is true. A run that raises `FaultVerificationFailed` has no `fault_verification` at all: it is discarded at `verify_fault_present`, as in versions 1 and 2. Its earlier, measured, not-held detection windows are therefore still lost, exactly as before version 3. Keeping them would need a new field, or a `fault_verification` on that discard, which changes version 1's stage semantics. Neither is in §8, so neither was invented here. Such runs are `detection_unmeasurable` discards outside every reported population, so the diagnostic of §1 loses nothing.
+**A. The symptom was measured and never held: `FaultNotPresent`.** `verify_fault_present` returns normally, with `present = false` and every window it measured as an observation. The runner assigns the returned verification to the record before it checks it (`safeops/experiment/runner.py:230-232`):
 
-**Status: open, for the owner.** Milestone 9A implements §10 test 15 for the recovery loop, the case that test names. The `FaultVerificationFailed` half of §3 is not implemented. Either §3 is narrowed to the recovery loop, or a later decision adds a place for those windows (a new field, so a new schema version). Until the owner decides, this amendment is a recorded deviation, not an accepted change to §3.
+```python
+verification = data["fault_verification"] = self.injector.verify_fault_present(fault)
+stage = RunStage.FAULT_PRESENT
+self._require_fault_present(verification)
+```
+
+`_require_fault_present` then raises `FaultNotPresent`. That is the silent-non-injection discard, at stage `fault_present`, with the verification already in the record. Each observation keeps its `window_id`, `attempts`, `server_error_responses`, `value` (the 5xx rate) and `held`, which is the degradation signal that says why the symptom did not hold. `tests/fixtures/records_v2/silent_non_injection.json` is a stored record of this path: `fault_verification.present: false`, `reason: "absent"`, one non-held observation with `attempts: 300`, `server_error_responses: 0` and `value: 0.0`, discarded at `fault_present` with cause `silent_non_injection`. Version 3 keeps exactly this.
+
+What version 3 does not keep for these non-held windows is the rest of each `WindowMeasurement`: its success count, its scheduled count and its p95 latency. That would help forensic analysis, but §1's diagnostic doesn't need it. §1 compares runs in cohort G, and a silent non-injection never reaches the agent.
+
+**B. A detection window could not be measured: `FaultVerificationFailed`.** `verify_fault_present` raises before returning when the window it just requested is not measured (`safeops/faults/injector.py:307-311`):
+
+```python
+m = workload.measure_window(attempts)
+if not m.measured:
+    raise FaultVerificationFailed(
+        f"detection window {m.window_id} not measured ({m.state}): {m.failure}"
+    )
+```
+
+No `FaultVerification` is returned, so the runner's assignment at `runner.py:230` never completes, and that invocation leaves no `fault_verification` in the record. The run is a `detection_unmeasurable` discard at stage `verify_fault_present`. The window that failed has no measured workload result to preserve: it is unmeasured by definition.
+
+**The contrast with the recovery loop.** §3's premise is that a stage measures valid windows, and a later measurement in the same stage then raises and takes them with it. That is exactly the recovery loop. `EffectivenessVerifier.verify` may have measured one or more complete windows before a later one is invalid or late and raises `RecoveryMeasurementError`. Without explicit preservation, those earlier valid measurements would be lost. Version 3 therefore keeps them: the runner owns `recovery_windows`, the verifier appends each window before judging it, and the discard at `effectiveness` carries them (Part 1).
+
+On the fault-verification side, the premise does not hold:
+
+- path A already stores the returned observations, which carry the principal degradation signal;
+- path B's failing window is unmeasured, so it has nothing complete to preserve.
+
+That runs ending either way also sit outside every reported population is true, but secondary.
+
+**Decision (owner, 2026-11-30).**
+
+- **§3 is narrowed by this amendment.** Its evidence-survival guarantee applies to `recovery_windows`: if a later recovery measurement fails, the recovery windows already produced remain on the run record.
+- **The fault-verification contract is unchanged.**
+  - `fault_verification_window` is the complete workload window of the one fault-verification observation with `held == true` (§4, §8).
+  - On a `FaultNotPresent` run, the returned `fault_verification` observations are the authoritative evidence for the stage that failed to hold.
+  - On a `FaultVerificationFailed` run, the failing window was unmeasured and there is no complete `WindowMeasurement` to keep.
+- **No further version-3 field is added.** There is no collection of non-held or failed detection windows (no `fault_verification_windows` or `failed_detection_windows`), and no version 4.
+
+**§10 test 15, read in this scope.** Its first sentence is broad: "A verification stage that raises still yields a record holding every window measured before the failure, mirroring 0026 §4.5." Its second sentence names the test: "A test that makes the recovery loop raise mid-measurement asserts the earlier windows are present on the discarded record." §10 is not rewritten. The first sentence is read in the scope this amendment gives §3: evidence survival applies where windows were measured and a later recovery measurement raises. Test 15 is satisfied by the recovery-loop tests its second sentence describes, for both an invalid and a late later window (`tests/test_m9a_records.py`, `test_windows_measured_before_a_verifier_failure_reach_the_discard_record` and `test_an_invalid_later_window_raises_and_the_earlier_window_survives`).
+
+**Status: decided and closed, 2026-11-30.** §3 is narrowed to the recovery loop by this amendment. Recovery-window survival stays as implemented. No fault-detection window field is added. Nothing in Part 2 remains open.
+
+### 3. Residual: observations measured before a later `FaultVerificationFailed` (producer lifecycle, pre-existing)
+
+This is a separate, narrower item, recorded so it is not rediscovered later. Verification can measure up to `VERIFY_MAX_WINDOWS` windows. Suppose:
+
+1. an earlier detection window is measured but does not hold, so an observation is appended inside `verify_fault_present`;
+2. a later detection window in the same call cannot be measured.
+
+The function then raises `FaultVerificationFailed` before returning (path B). The runner's assignment at `runner.py:230` completes only on a normal return, so the earlier non-held observations from that call are never attached to the record.
+
+**Classification:**
+
+- It is a producer-lifecycle gap that predates version 3: versions 1 and 2 behave the same way. It is not a gap in version 3's shape, and this decision does not require Milestone 9A to fix it.
+- It is low value for the current experiment. The ordinary `FaultNotPresent` path (A) already keeps every returned observation, and this case is a `detection_unmeasurable` discard that never reaches the agent.
+
+**Out of scope for Milestones 9A and 9B, deliberately.** It would be revisited only if a future research or debugging need specifically requires partial fault-verification attempts to be kept. That would mean changing when the runner receives observations, which is a producer-lifecycle change needing its own decision. No runner, injector, schema, test or fixture was changed for it.
