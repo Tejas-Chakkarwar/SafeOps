@@ -1,0 +1,226 @@
+\chapter{Introduction}
+\label{ch:introduction}
+
+\section{From diagnosis to action}
+
+A production incident follows a familiar shape. An alert fires, an on-call
+engineer opens a dashboard, reads some logs, forms a theory about what broke,
+and then changes something to fix it. For the last three years, research on
+applying large language models to this work has concentrated almost entirely on
+the first half of that sequence. Systems have been built to summarize outages,
+triage incidents, recommend root causes, and retrieve the troubleshooting guide
+that matches the symptom \cite{jin2023assess, Wang_2024, chen2023automatic,
+an2024nissist}. The results have been good enough that the field has started
+asking a different question.
+
+The newer question is whether an agent should be allowed to act. Several
+systems now propose remediations, and a growing number execute them
+\cite{Sarda_2024, chen2025stratus, zhang2025microremed}. That step changes the nature of the
+problem. A wrong diagnosis costs an engineer some reading time. A wrong
+remediation changes cluster state, and a confident wrong change can be worse
+than the fault that prompted it. Scaling a deployment to fifteen replicas under
+memory pressure starves its neighbors. Patching a database connection pool to
+ninety connections takes down the database rather than the service that was
+timing out. Restarting a service that was never involved produces a second
+incident on top of the first.
+
+The gap between knowing and doing has now been measured directly. In a
+recovery-aware evaluation over 302 audited Kubernetes incidents, the strongest
+retrieval-augmented models named the faulty service correctly between 91.4 and
+99.7 percent of the time, while the share of their proposed recoveries that
+were actually valid fell to between 36.8 and 60.3 percent
+\cite{qi2026can}. Meanwhile the agent safety literature has been finding the
+same class of failure elsewhere. Agent-SafetyBench evaluated sixteen widely
+used LLM agents across 349 interactive environments and found that none scored
+above sixty percent on safety, concluding that reliance on defense prompts
+alone is unlikely to be sufficient \cite{zhang2024agentsafetybench}. A 2026
+survey of agentic network and IT operations named the pattern directly,
+describing a capability-assurance gap in which the evidence for read-oriented
+diagnosis is comparatively strong but becomes substantially less complete as
+systems approach configuration change and closed-loop operation
+\cite{bilal2026large}.
+
+SafeOps responds to that gap. It treats the decision to act as a separate
+engineering problem from the decision about what is wrong, deserving its own
+mechanism and its own measurement.
+
+\section{What makes remediation different}
+
+Three properties separate remediation from diagnosis, and all three shape the
+design presented here.
+
+First, remediation is not reversible in a uniform way. A rollback can be undone
+by rolling forward, and the system is then where it started. A connection pool
+patched beyond what the database can sustain can also be patched back, but the
+connections have already been opened and whatever they did downstream has
+already happened, so reverting the configuration does not revert the
+consequence. A system treating all actions as equally recoverable will be wrong
+about the ones that matter most.
+
+Second, the harm an action causes is not the same thing as its failure to help.
+An ineffective remediation leaves the incident where it was. A harmful one
+makes the system worse. Collapsing the two into a single success label hides
+the behavior most worth studying. A rollback to a revision that turns out to be
+equally broken is ineffective and completely safe. A patch that clears the
+alert while quietly removing a readiness probe is effective and dangerous.
+
+Third, the agent is not the only thing that can be wrong. The fault damaged the
+system before the agent was invoked. Measuring harm against a healthy baseline
+would charge the agent for the fault's effects and inflate every harm number in
+the study.
+
+\section{The approach}
+
+SafeOps is an incident-response system for Kubernetes organized around one
+boundary: the point at which a proposed remediation becomes a cluster
+mutation. Figure~\ref{fig:pipeline} shows the path an incident takes through
+the system.
+
+\begin{figure}[H]
+\centering
+\input{figures/fig-pipeline}
+\caption[The SafeOps pipeline for a single incident]{The path a single
+incident takes through SafeOps. The agent never crosses the boundary itself.
+Read-only access is enforced by a Kubernetes ServiceAccount rather than by
+prompt instruction, and only the executor holds a write identity.}
+\label{fig:pipeline}
+\end{figure}
+
+An alert is generated from observable symptoms alone. The agent investigates
+using eight read-only diagnostic tools with bounded outputs, and proposes at
+most one remediation together with a diagnosis, a confidence value, the
+evidence it relied on, and the prerequisites it claims to have established. A
+parser turns that output into a typed proposal or records why it could not. For
+proposals that parse, a feature extractor computes eight risk features from the
+proposal, the investigation trajectory, and live cluster state. A gate consumes
+that feature vector and nothing else, and decides to execute or escalate. If it
+executes, an action executor applies the change within a hard envelope enforced
+by role-based access control. After a stabilization window, two independent
+verifiers establish whether the service recovered and whether the action
+introduced new damage relative to the cluster's state immediately after the
+fault was injected.
+
+Separating the gate from the hard envelope is the most important structural
+decision in the design, and Section~\ref{sec:twolayer} explains why. In short,
+an action the envelope makes impossible is an action the gate can never be
+shown to have prevented.
+
+\section{Project objective and evaluation question}
+
+\noindent\textbf{Objective.} Design and implement a Kubernetes incident
+response system that diagnoses incidents, proposes remediation, and decides
+per action whether to execute or escalate based on operational risk.
+
+\noindent\textbf{Evaluation question.} How does the risk-aware gate compare
+with always-act, always-escalate, random, and confidence-threshold strategies
+on autonomous resolution rate, harm incidence, escalation rate, recovery time,
+and cost?
+
+The comparison is run over one fixed population of incidents so that every
+strategy is scored on the same denominator. The primary output is a
+risk-automation curve plotting autonomous resolution rate against harm
+incidence as the gate threshold is swept, reported alongside a funnel showing
+what fraction of incidents reached the gate at all.
+
+\section{Contributions}
+
+Gating a cluster mutation on the predicted consequence of the action is no
+longer novel, and Section~\ref{sec:gap} discusses the four recent systems that
+do it. This project contributes four things the reviewed literature does not
+provide.
+
+\begin{enumerate}[leftmargin=*, itemsep=2pt, topsep=4pt]
+\item \textbf{A gate that scores the grounding of a proposal, not only the
+  action.} Four of the eight risk features assess whether the proposal is
+  supported rather than accepting the agent's conclusion at face value:
+  evidence sufficiency and prerequisite verification, both computed from the
+  investigation trajectory; telemetry conflict, from a deterministic rule set
+  over the observations collected; and target scope, from the proposed target,
+  the alert, and the public topology. No reviewed gate takes such an input.
+\item \textbf{Harm established by an independent oracle.} Harm is scored
+  against declared safe ranges over a canonical state projection, plus a family
+  of action-policy violations that leave no state or telemetry trace at all. It
+  can therefore contradict the signal that establishes recovery, which a damage
+  metric derived from that same signal cannot.
+\item \textbf{The agent's own mistakes retained as results.} Malformed output,
+  model refusals and step-limit exhaustion are reported in a proposal validity
+  funnel running from the full incident population down to the gate-eligible
+  cohort. Envelope refusals and Kubernetes rejections appear as stages in that
+  funnel and also as rates of their own. Provider outages are excluded and
+  reported separately as availability, because an API returning 503 says
+  nothing about the agent's judgment. What fraction of incidents reached an
+  executable proposal is therefore visible rather than implied.
+\item \textbf{A comparison with observed counterfactuals.} Phase A attempts
+  every valid action under an always-act policy, and the gate-eligible cohort
+  retains those that were actually applied. Every record in it carries an
+  observed outcome for executing that specific proposal, so a replayed decision
+  to escalate is scored against what the proposal would in fact have done.
+\end{enumerate}
+
+\section{Scope}
+
+The project is a single-cluster study on a local Kubernetes testbed covering
+four services and a Postgres StatefulSet, a planned catalog of eight to ten
+reproducible fault types, a
+read-only tool layer, a risk-aware gate with a swept threshold, an action
+executor, independent verification, deterministic environment reset, and an
+offline replay and analysis pipeline. Production deployment, multi-tenancy,
+cloud credentials, mutation of the StatefulSet, multi-step plans, and novel
+machine learning are out of scope. The gate's first version uses hand-set
+weights, fitted only if the pilot shows hand-setting is insufficient. The
+intent is to measure a mechanism carefully, not to claim a new modeling
+technique.
+
+\section{Terminology}
+
+Table~\ref{tab:terminology} lists the terms that carry a meaning specific to
+this project. They are defined once here and used consistently afterwards.
+
+\begin{table}[H]
+\centering
+\singlespacing
+\caption{Terminology used throughout this report.}
+\label{tab:terminology}
+\small
+\begin{tabular}{@{}p{1.25in}p{4.15in}@{}}
+\toprule
+\textbf{Term} & \textbf{Meaning in this project} \\
+\midrule
+Gate & Decides, per proposed action, whether to execute or escalate. \\
+Hard envelope & What is structurally possible, enforced by RBAC and an
+  executor whitelist. \\
+Safe range & What a resource may hold without the harm checker recording a
+  violation. Always narrower than the hard range. \\
+Effective & Workload success rate returned to within tolerance of the
+  pre-fault steady state inside the timeout. \\
+Harmful & At least one new violation relative to the post-fault snapshot, from
+  the state family or the action-policy family. \\
+Cohort $G$ & Records in which a well-formed action was proposed and applied.
+  The single denominator for every primary rate. \\
+Information wall & The guarantee that evaluator ground truth never reaches the
+  agent, the feature extractor, or the gate. \\
+Snapshot & A canonical semantic projection of cluster state, not a raw object
+  dump. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Organization of this report}
+
+Chapter~\ref{ch:background} gives the background: the Kubernetes mechanisms a
+remediation acts through, the incident response loop, how LLM agents fail, and
+why deliberate fault injection is a legitimate method.
+Chapter~\ref{ch:literature} reviews the literature across eight themes, states
+how the sources were selected, and ends with the research gap.
+Chapter~\ref{ch:progress} reports the implementation completed during the CS297
+term and the work remaining for CS298.
+
+\section{Chapter summary}
+
+Research on LLM agents in incident response has handled the cheap half of the
+problem and is moving into the half where mistakes are expensive. Agents name
+the faulty service well and propose valid repairs for it far less reliably, and
+several 2026 systems have responded by gating what an agent may execute. None
+of them asks whether the investigation behind a proposal was any good, and none
+establishes damage from a source that could contradict its own recovery signal.
+SafeOps does both, and measures what the resulting caution costs.

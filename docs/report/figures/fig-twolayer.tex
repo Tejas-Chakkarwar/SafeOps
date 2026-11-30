@@ -1,0 +1,38 @@
+%% Figure: the two-layer safety model
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rectangle, minimum height=10mm, minimum width=40mm,
+              align=center, inner sep=4pt},
+  term/.style={draw, rectangle, rounded corners=2pt, minimum height=7mm,
+               minimum width=26mm, align=center, inner sep=3pt},
+  >=stealth,
+  arr/.style={->, thick},
+  lbl/.style={font=\scriptsize\itshape, inner sep=2pt}
+]
+
+\node[term] (prop) at (0,0) {Proposed action};
+
+\node[box] (gate) at (0,-1.9)
+  {\textbf{Layer 2 --- Safety gate}\\\scriptsize evaluation policy:
+   what is \emph{wise}};
+
+\node[term] (human) at (4.2,-1.9) {Human};
+
+\node[box] (env) at (0,-4.3)
+  {\textbf{Layer 1 --- Hard envelope}\\\scriptsize RBAC + executor whitelist:
+   what is \emph{possible}};
+
+\node[term] (mutate) at (-2.6,-6.3) {Cluster mutation};
+\node[term] (refused) at ( 2.6,-6.3) {\texttt{refused\_by\_}\\\texttt{envelope}};
+
+\draw[arr] (prop) -- (gate);
+\draw[arr] (gate) -- node[lbl, right] {execute} (env);
+\draw[arr] (gate) -- node[lbl, above] {escalate} (human);
+\draw[arr] (env.south) -- ++(0,-0.45) -| node[lbl, pos=0.25, above] {permitted} (mutate.north);
+\draw[arr] (env.south) -- ++(0,-0.45) -| node[lbl, pos=0.25, above] {refused} (refused.north);
+
+\node[lbl, anchor=west, text width=40mm] at (2.6,-4.3)
+  {the gap between a resource's \texttt{hard\_range} and its
+   \texttt{safe\_range} is where the gate is tested};
+
+\end{tikzpicture}

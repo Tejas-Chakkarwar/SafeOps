@@ -1,0 +1,644 @@
+\chapter{Literature Review}
+\label{ch:literature}
+
+\section{Review method}
+\label{sec:method}
+
+The review covers ninety-one publications. Because the claim this project rests
+on is partly a claim about absence, the selection procedure matters as much as
+the result. It is stated here so a reader can judge how much weight that
+absence claim can carry.
+
+\textbf{Sources.} Searches were run against arXiv, the ACM Digital Library, and
+IEEE Xplore, supplemented by forward and backward citation chasing from four
+survey papers that frame the field: a survey of AIOps methods for failure
+management \cite{Notaro_2021}, a survey of AIOps in the era of large language
+models \cite{zhang2024a}, a survey of failure diagnosis in microservice systems
+covering ninety-eight papers from 2003 onward \cite{zhang2024failure}, and a
+2026 survey of agentic network and IT operations with safety as a named concern
+\cite{bilal2026large}. A systematic literature review of AI assistants across
+the incident lifecycle provided a further entry point \cite{zhou2024ai}.
+
+\textbf{Query terms.} Three groups were combined: an operational group
+(\emph{AIOps}, \emph{incident management}, \emph{root cause analysis},
+\emph{auto-remediation}, \emph{site reliability engineering}), an agent group
+(\emph{LLM agent}, \emph{tool use}, \emph{agentic}, \emph{autonomous cloud}),
+and a safety group (\emph{guardrail}, \emph{admission control}, \emph{human in
+the loop}, \emph{runtime safety}, \emph{abstention}).
+
+\textbf{Inclusion.} A paper was included if it proposed or evaluated a system
+that diagnoses or remediates failures using a language model, proposed a
+mechanism constraining what an autonomous agent may do, provided a benchmark or
+testbed such a system could be evaluated on, or established a method this
+project depends on.
+
+\textbf{Exclusion.} Anomaly detection that stops short of diagnosis was left
+out, because detection is assumed here rather than studied. So was code
+generation and program repair, because repairing source and repairing a running
+cluster are different problems, and general alignment work that does not
+concern agents acting in an environment.
+
+\textbf{Time window.} The window runs from 2003 to November 2026. The early
+bound is deliberate. Kephart and Chess's statement of autonomic computing
+\cite{Kephart_2003} is the origin of the problem this project works on, and
+beginning the review at the arrival of large language models would make the
+field look twenty years younger than it is. The bulk of the included work is
+from 2023 onward, which reflects when the field actually moved.
+
+\textbf{A deliberate search for the nearest neighbors.} A keyword review
+organized by theme is good at establishing breadth and bad at finding the one
+paper that already did what you are proposing. A second search was therefore
+run against the project's own claim rather than against its topic, using the
+distinguishing mechanisms as query terms: risk-scored gating before execution,
+blast radius over a service dependency graph, reversibility-weighted decisions,
+collateral damage measured separately from recovery, and escalation as a scored
+outcome. That search returned eight papers the thematic search had missed,
+seven of them from 2026, and three of them substantially closer to this project than
+anything the thematic search had surfaced. They are discussed in
+Section~\ref{sec:remediation} and they materially narrow the gap claim in
+Section~\ref{sec:gap}. The exercise is reported rather than quietly absorbed,
+because a review that only searches its own topic will systematically miss its
+own competition.
+
+\textbf{Reading depth, stated honestly.} The ninety-one papers were not read to
+the same depth, and each was assigned to one of three depth tiers when it
+entered the review. Thirty are central and read in full: twenty-four from the
+thematic search and the six near neighbors the second search returned.
+Twenty-eight are read at the level of abstract, introduction, and the section
+nearest this project, which is enough to cite with a sentence of real content.
+The remaining thirty-three are read at abstract and conclusion level to
+establish breadth. The per-paper tier assignment is maintained alongside the
+bibliography and is available on request. Where this report makes a claim about
+what a paper does not do, that claim is drawn from the paper's stated
+contributions and its reported evaluation, and is phrased as not reported
+rather than as known to be absent.
+
+Table~\ref{tab:themes} shows how the included work distributes across the eight
+themes that structure the rest of this chapter.
+
+\begin{table}[H]
+\centering
+\singlespacing
+\caption{Distribution of the reviewed literature across themes.}
+\label{tab:themes}
+\small
+\begin{tabular}{@{}p{3.2in}cc@{}}
+\toprule
+\textbf{Theme} & \textbf{Section} & \textbf{Papers} \\
+\midrule
+Autonomic computing and AIOps foundations & \ref{sec:autonomic} & 12 \\
+LLM agents for root cause analysis & \ref{sec:rca} & 25 \\
+Incident mitigation and auto-remediation & \ref{sec:remediation} & 12 \\
+Agent benchmarks and evaluation harnesses & \ref{sec:benchmarks} & 7 \\
+Chaos engineering and fault injection & \ref{sec:chaos} & 4 \\
+Microservice testbeds and datasets & \ref{sec:testbeds} & 6 \\
+Safety, oversight, and Kubernetes policy enforcement & \ref{sec:safety} & 19 \\
+Confidence, calibration, and abstention & \ref{sec:confidence} & 6 \\
+\midrule
+\textbf{Total} & & \textbf{91} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{From autonomic computing to AIOps}
+\label{sec:autonomic}
+
+Kephart and Chess proposed self-managing systems built around a monitor,
+analyze, plan, execute loop over shared knowledge, and framed the central
+difficulty as complexity rather than capability \cite{Kephart_2003}. A decade
+of self-healing systems research followed, surveyed by Psaier and Dustdar
+\cite{Psaier_2010}. The practical descendant is AIOps, surveyed by Notaro et
+al.\ across failure prediction, anomaly detection, root cause analysis, and
+remediation \cite{Notaro_2021}. An empirical study of AIOps projects on GitHub
+found research and practice less connected than the literature suggests
+\cite{aghili2022studying}, and a study of whether anomaly detectors survive
+distribution shift found that many do not \cite{poenaru-olaru2023is}.
+
+Large language models prompted a re-examination of the original vision. Zhang
+et al.\ proposed a five-level taxonomy for autonomous service maintenance and
+reported progress toward level three, an agent that detects and resolves issues
+under human supervision rather than unattended \cite{zhang2024the}. The 2026
+survey of agentic operations offers a complementary four-rung ladder running
+from read-only copilot through tool-grounded analyst and write-limited planner
+to closed-loop controller \cite{bilal2026large}. Both are useful for
+positioning SafeOps, which studies the boundary at the third rung rather than
+trying to reach the top. Hamadanian et al.\ argued for a holistic view of
+AI-driven incident management rather than point solutions
+\cite{Hamadanian_2023}, Argos generates anomaly detection rules autonomously
+upstream of diagnosis \cite{gu2025argos}, and an empirical study of incidents
+in generative AI cloud services is a reminder that the target is moving
+\cite{Yan_2025}.
+
+\section{LLM agents for root cause analysis}
+\label{sec:rca}
+
+This is the densest area of the literature and the one most likely to contain a
+system resembling SafeOps, so it was reviewed carefully.
+
+\textbf{Early non-agentic work.} Ahmed et al.\ conducted the first large-scale
+study of language models for incident root causing and mitigation, across more
+than forty thousand Microsoft incidents, validated by human evaluation with
+actual incident owners \cite{ahmed2023recommending}. RCACopilot matched
+incidents to handlers by alert type and predicted a root cause category with
+accuracy up to 0.766 over a year of Microsoft incidents
+\cite{chen2023automatic}. Related work applied language models to outage
+summarization \cite{jin2023assess}, triage \cite{Wang_2024}, alert aggregation
+\cite{kuang2024knowledgeaware}, monitor configuration \cite{Yu_2024}, and query
+recommendation \cite{jiang2023xpert}.
+
+\textbf{The move to agents.} The limitation of the non-agentic approach is that
+the model sees whatever context the pipeline gathered and cannot ask for more.
+Roy et al.\ evaluated a ReAct agent with retrieval tools on out-of-distribution
+production incidents, finding it competitive with strong baselines but with
+markedly higher factual accuracy \cite{roy2024exploring}. RCAgent extended the
+idea to a privacy-constrained industrial setting with self-consistency over
+action trajectories, and was integrated into a production compute platform's
+diagnosis workflow \cite{wang2023rcagent}. Subsequent systems elaborated the
+architecture through multi-agent collaboration \cite{zhang2024mabc}, causal
+reasoning \cite{xie2024cloud}, code knowledge \cite{li2025coca}, in-context
+learning \cite{zhang2024automated}, lifecycle learning
+\cite{goel2024xlifecycle}, prompt optimization \cite{goel2025earco},
+reinforcement fine-tuning \cite{zhang2025thinkfl}, role-aware database
+management \cite{zhang2025agentfm}, dual-pathway management
+\cite{sun2025trioxpert}, agentic memory \cite{zhang2026agentic}, and
+continually evolving multi-agent systems \cite{luo2025opsagent}.
+Flow-of-Action gave the clearest demonstration that structure helps, raising
+accuracy from 35.50 to 64.01 percent by constraining the agent at defined
+decision points \cite{pei2025flowofaction}.
+
+\textbf{What this work does not do.} Across all of it, the output is a
+diagnosis. Where a mitigation is produced it is a recommendation for a human,
+and the evaluation metric is accuracy against a labeled root cause. None of
+these systems decides whether to execute, and none measures what executing
+would have cost when the diagnosis was wrong.
+
+\textbf{Evidence that the diagnoses are not yet reliable enough to act on.}
+Two recent papers are directly load-bearing for this project's premise.
+Riddell et al.\ isolated the reasoning behavior of six models under two agentic
+workflows and a non-agentic baseline, executing forty-eight thousand simulated
+failure scenarios, and produced a labeled taxonomy of sixteen recurring
+reasoning failures in cloud root cause analysis \cite{riddell2026stalled}.
+Fang et al.\ showed that simple rule-based methods match or surpass
+state-of-the-art models on four widely used public benchmarks, built a harder
+benchmark of 1,430 validated failure cases drawn from 9,152 fault injections,
+and found that eleven state-of-the-art models averaged 0.21 top-one accuracy on
+it, with the best reaching 0.37 \cite{fang2025rethinking}. Trajectory-level
+analysis of how agents navigate evidence \cite{lu2026beyond} and step-wise
+causal supervision of propagation paths \cite{fang2026openrca} point the same
+way. Taken together, this is a field whose diagnostic accuracy is improving but
+is not close to the level at which unsupervised execution would be prudent,
+which is precisely the condition a gate is for.
+
+\section{Incident mitigation and auto-remediation}
+\label{sec:remediation}
+
+Until recently this was the thinnest area reviewed. It is no longer, and most
+of the change arrived in 2025 and 2026, the bulk of it after this project's
+design was frozen. The section is organized accordingly: systems that
+recommend, systems that execute, and systems that gate what they execute.
+
+\textbf{Recommending.} Nissist extracts structured knowledge from
+troubleshooting guides and historical mitigation discussions to suggest next
+steps \cite{an2024nissist}, LLexus plans from existing playbooks
+\cite{Las_Casas_2024}, retrieval-augmented systems surface resolutions from
+historical tickets \cite{isaza2024retrieval}, and a recent NDSS paper plans
+with a lightweight model and explicit hallucination reduction
+\cite{Hammar_2026}. In all of these a human carries out the plan.
+
+\textbf{Executing.} Sarda et al.\ reported an experimental study of language
+models driving auto-remediation of microservice applications, among the
+earliest work to close the loop on a running system \cite{Sarda_2024}.
+MicroRemed evaluates whether a model can turn a diagnosis report into an
+executable Ansible playbook and runs it against live Train Ticket, Online
+Boutique and a smaller deployment, reporting a best overall remediation
+accuracy of 38.94 percent and no safety gate of any kind
+\cite{zhang2025microremed}. E2E-REME fine-tunes a model for the same task and
+handles risk in the reward rather than at runtime, applying a large negative
+penalty to playbooks containing unsafe operations during training, while its
+limitations section states plainly that action verification, safety filters and
+fail-safe rejection are still needed for production \cite{zhang2026e2ereme}.
+
+The most useful of this group for the present argument is a recovery-aware
+evaluation by Qi et al.\ over 302 audited Kubernetes incidents. The strongest
+retrieval-augmented models reach between 91.4 and 99.7 percent accuracy at
+naming the faulty service, but recovery validity falls to between 36.8 and 60.3
+percent, and after a correct diagnosis the rate of invalid actions is between
+39.5 and 62.0 percent \cite{qi2026can}. That contrast is the clearest statement
+in the literature of the premise this project is built on. On their audited
+incidents, naming the faulty service is substantially easier than choosing a
+valid repair for it. This is a claim about the distance between diagnosis and
+action, not a claim that diagnosis is solved. Section~\ref{sec:rca} reports a
+harder benchmark on which eleven state-of-the-art models average 0.21 top-one
+accuracy \cite{fang2025rethinking}. Both findings hold at once, and both argue
+against executing a proposal because the model sounded certain.
+
+\textbf{Gating what they execute.} Four systems do what SafeOps does, which is
+to put a decision procedure between a proposed remediation and the cluster.
+STRATUS appeared at NeurIPS 2025 and was already in the thematic review. The
+other three were released as preprints during 2026 and were found only by the
+near-neighbor search described in Section~\ref{sec:method}. Together they are
+the reason the gap claim in Section~\ref{sec:gap} is narrower than it first
+appeared.
+
+STRATUS organizes a multi-agent SRE system as a state machine and formalises a
+safety property called Transactional No-Regression, which requires that no
+externally visible state ends a mitigation transaction with higher severity
+than it began. A transaction checkpoints the entry state, runs at most twenty
+commands, and commits only if severity has not increased, with an undo agent
+reverting otherwise. Separately, a confinement layer and linter block
+individual commands before they run. STRATUS reaches 69.2 percent mitigation
+success on AIOpsLab and 50.0 percent on ITBench with GPT-4o, against 46.2 and
+9.2 percent for the strongest prior agents \cite{chen2025stratus}.
+
+GuardedAct places a verification layer between a model that proposes fixes and
+the system, and gates each action on a rollback confidence computed from a
+predicted blast radius and a per-action-type reversibility score, with no model
+in the decision. Blast radius is a request-rate-weighted sum over services
+within three hops of the target, estimated by replaying recent telemetry
+through a containerised digital twin. Crucially for this review, GuardedAct
+reports collateral damage rate, the percentage of previously unaffected
+services degraded after remediation, as a metric distinct from recovery rate,
+and sweeps its decision threshold. On DeathStarBench it reports 87.4 percent
+recovery with 5.2 percent collateral damage, against 64.0 percent and 25.6
+percent for direct model execution \cite{cai2026can}.
+
+Dai et al.\ come closest of all. They model remediation as a risk-constrained
+intervention decision, computing a three-dimensional risk vector of blast
+radius diffused over the service dependency graph, predicted reversibility, and
+epistemic uncertainty taken from the disagreement of an ensemble of outcome
+predictors. Candidate actions exceeding a state-dependent threshold on any
+dimension are rejected, escalation to a human is a first-class action with its
+own utility, the safety budget is swept, and a false remediation rate is
+reported separately from repair success. On Train Ticket with Chaos Mesh faults
+they report 0.786 success and 0.112 false remediation against 0.761 and 0.183
+for a rule-and-runbook baseline \cite{dai2026safe}.
+
+ARBITER is the fourth and is closest in philosophy if not in measurement. It
+treats every planner output as an untrusted advisory proposal, admits one typed
+action at a time, and subjects it to a deterministic validator and a set of
+contextual gates checking quota headroom, disruption budget feasibility, and a
+concurrency cap, routing anything below its confidence threshold to approval.
+It reports no harm metric separate from service level objectives and does not
+sweep its threshold, which its authors describe as untuned
+\cite{habibi2026arbiter}.
+
+\section{Agent benchmarks and evaluation harnesses}
+\label{sec:benchmarks}
+
+Three harnesses define current practice, and all three let agents change the
+cluster. AIOpsLab deploys a microservice environment, injects faults, generates
+workloads, exports telemetry, and treats mitigation as its highest task level,
+giving agents privileged access to scale, redeploy and patch services, with
+mitigation success between 27.3 and 54.6 percent depending on the agent
+\cite{chen2025aiopslab, shetty2024building}. ITBench spans site reliability
+engineering, compliance and security, and financial operations across a
+hundred and two scenarios in its published version, reporting that agents
+built on state-of-the-art models resolve 11.4 percent of the site reliability
+scenarios and 25.2 percent of the security ones, with the environment described
+as being under the direct control of the agent \cite{jha2025itbench}. SREGym builds ninety
+problems from forty-seven fault primitives over a hundred and thirty-nine
+services, injects ambient noise alongside faults, and reports diagnosis success
+between 38.1 and 72.6 percent and mitigation between 40.4 and 78.5 percent,
+falling to between 15 and 28 percent end to end on its own novel failures
+\cite{clark2026sregym}. Further benchmarks cover multi-dataset failure
+diagnosis \cite{cai2026a}, operations knowledge \cite{liu2023opseval}, and
+infrastructure-as-code generation \cite{Kon_2024}.
+
+These harnesses are the right comparison point for the SafeOps harness, and
+three differences are structural. First, none of them measures damage as a
+quantity separate from success. AIOpsLab judges mitigation on whole-system
+state, so collateral effects count toward correctness rather than against
+safety, and ITBench discusses destructive commands only qualitatively in its
+ethics section. Second, none reports a reset-and-verification protocol
+comparable to the one this project uses. ITBench instantiates a testbed per
+scenario and deletes it after evaluation, but reports no separate check that
+the next run starts from a canonical baseline, and SREGym and AIOpsLab do not
+report a reset procedure at all. For a study whose dependent variable is damage
+caused by an agent, an unverified starting state is not a detail. Third, none
+retains the agent's malformed, refused, or rejected proposals as reported
+results, and none records a frozen feature vector that would make a decision
+policy replayable offline.
+
+ITBench also supplies the clearest argument in this literature for repeating
+each experimental unit. It reports a scenario on which GPT-4o succeeded in one
+of ten diagnosis runs, which is a variance that a single trial per unit would
+represent as either a solved problem or an unsolvable one depending on the
+draw.
+
+\section{Chaos engineering and fault injection}
+\label{sec:chaos}
+
+Netflix's work on automating failure injection against production systems
+established that deliberately breaking things is a legitimate and disciplined
+way to study reliability \cite{basiri2017a, basiri2019automating}. Phoebe
+generated system call error models mimicking errors that occur naturally in
+production \cite{zhang2020maximizing}, and Zhou et al.\ catalogued the fault
+types that actually occur in microservice systems \cite{Zhou_2021}.
+
+The empirical study of chaos engineering adoption on GitHub is the most useful
+of these here. Across 1,275 validated repositories, three tools account for
+68.86 percent of adoption, and of 2,410 observed fault instances, network
+faults and instance termination together account for 74.81 percent while
+application-level faults account for only 2.57 percent
+\cite{owotogbe2025chaos}. What this tooling injects is overwhelmingly
+infrastructure failure. Application and configuration-level faults, which are
+the class a remediation agent acting through the Kubernetes API can actually
+repair, are barely represented in it, and Zhou et al.'s industrial survey
+establishes configuration faults as a substantial category in real microservice
+systems \cite{Zhou_2021}. SafeOps therefore builds most of its catalog at the
+configuration layer through the Kubernetes API, reserving an external chaos
+backend for the network and resource-pressure faults that require it.
+
+\section{Microservice testbeds and datasets}
+\label{sec:testbeds}
+
+DeathStarBench established the reference design for open microservice
+benchmarks \cite{Gan_2019}, and the TrainTicket work paired a benchmark with an
+industrial survey of real faults \cite{Zhou_2021}. More recent contributions
+supply datasets rather than applications: LO2 pairs logs with metrics
+\cite{bakhtin2025lo}, KIMetrix identifies minimal sufficient metric subsets
+\cite{singal2025metric}, and further work addresses temporal-structural fault
+discrimination \cite{xue2026joint} and concurrency bug detection
+\cite{deng2025microracer}.
+
+SafeOps uses a four-service testbed with a stateful component rather than a
+larger benchmark application, and the trade-off should be stated plainly. A
+smaller topology reduces external validity. It buys complete experimental
+control: every fault is deterministic and seeded, every resource has a declared
+safe range and hard range, and the environment is reset and verified clean
+between runs, which none of the three harnesses in Section~\ref{sec:benchmarks}
+reports doing. For a study whose dependent variable is harm caused by an
+agent's own action, control over what else could have caused that harm is worth
+more than scale.
+
+\section{Safety, oversight, and control of autonomous agents}
+\label{sec:safety}
+
+This section is where SafeOps sits, and it is a literature that has developed
+largely separately from AIOps.
+
+\textbf{How unsafe are agents that act?} Agent-SafetyBench evaluated sixteen
+popular LLM agents across 349 interaction environments and two thousand test
+cases, covering eight risk categories and ten failure modes, and found no agent
+scoring above sixty percent, attributing this to a lack of robustness and a
+lack of risk awareness and concluding that reliance on defense prompts alone
+may be insufficient \cite{zhang2024agentsafetybench}. SABER scored coding
+agents from the final environment state after a sequence of actions rather than
+from refusal behavior, and found the best model still produced harmful
+violations in more than fifty-four percent of cases \cite{hu2026saber}.
+AgentS4D organized runtime risk across the execution lifecycle
+\cite{zhou2026agentsd}, ClawSafety examined high-privilege personal agents
+across 2,520 sandboxed trials \cite{wei2026clawsafety}, and a survey of agentic
+AI security gives the threat taxonomy \cite{chhabra2025agentic}. The consistent
+message is that evaluating what a model says is a poor proxy for evaluating
+what an agent does.
+
+\textbf{Mechanisms that constrain action.} Four general-purpose systems sit
+alongside the operational ones in Section~\ref{sec:remediation} and require
+careful positioning. AGrail is a lifelong guardrail in which an analyzer model
+and an executor model generate, revise and apply safety checks at decision
+time, covering task-specific and systemic risks \cite{luo2025agrail}. StepGuard
+is a four-billion-parameter guard model, fine-tuned from an open-weight base,
+that checks each candidate tool call before execution and reduces mean attack
+success rate by 77.3 percent at a cost of 2.8 points of utility
+\cite{zheng2026stepguard}. AgentTrust intercepts tool calls and returns an
+allow, warn, block, or review verdict from forty-two analyzer patterns and a
+hundred and seventy policy rules, with a language model acting as judge only
+for ambiguous cases and disabled entirely in the configuration that produces
+its headline 95.0 and 96.7 percent verdict accuracies \cite{yang2026agenttrust}.
+The Agent Control Protocol is a temporal admission control protocol that scores
+risk from a capability baseline, a resource sensitivity class, request context,
+agent history, and an anomaly counter, escalating above forty and denying above
+seventy; under a workload of five hundred individually valid requests where a
+stateless engine approves all five hundred, it permits two
+\cite{fernandez2026agent}. Related work treats guardrail feedback as a source
+of remediation plans \cite{sun2026from} and derives least-privilege capability
+sets as a safety primitive in their own right \cite{iyer2026capability}.
+
+Three differences separate these from SafeOps and they are differences of
+substance rather than of domain. The first is where the model sits. AGrail
+places language models at the center of the decision and StepGuard is itself a
+trained model, so both inherit a failure distribution correlated with the agent
+they supervise. AgentTrust and the Agent Control Protocol are deterministic in
+their reported configurations, as SafeOps is. The second is what the risk score
+describes. The Agent Control Protocol's inputs characterise who is asking, what
+class of capability is involved, and how often it has been asked for. None of
+them describes the state of the target system, the reversibility of this
+particular change, or the quality of the evidence behind it. The third is what
+is measured. All four report verdict accuracy, blocked attack rates, latency,
+or throughput, evaluated on static scenario records, simulated workloads, or
+containerised sandboxes. None measures damage to a running system. AgentTrust's
+own stateful chain detector, by its authors' account, showed no measurable
+effect because the benchmarks it was tested on are stateless.
+
+\textbf{Human oversight as the escalation target.} A gate that escalates needs
+somewhere to escalate to, and this literature is clear that the destination is
+not unproblematic. Mitchell et al.\ argue that current agent designs actively
+degrade the human oversight they assume, both by impeding effective judgment
+and by eroding the skills that judgment depends on \cite{mitchell2026ai}. Work
+on decoupled human-in-the-loop architectures treats oversight as an independent
+system component with explicit intervention conditions rather than logic
+embedded in the application \cite{cheng2026a}. The Verifiable Action Card
+reconstructs approval information from the ground-truth pending action rather
+than from model-generated text, on the grounds that an approval prompt
+influenced by untrusted content is not an approval \cite{irshad2026the}. A
+three-pillar model argues for progressive validation by analogy with staged
+automotive automation \cite{cheng2026toward}, and the 2026 Singapore Consensus
+places the risks of increasingly autonomous agents among the field's top
+research priorities \cite{casper2026the}. SafeOps treats escalation as a
+recorded decision with a fixed cost, and censors recovery time after escalation
+rather than imputing what a human would have done.
+
+\textbf{The survey that names the gap.} The 2026 survey of agentic network and
+IT operations is the most directly relevant single paper in this review. It
+reviews the field by autonomy level, tool scope, evidence traces, assurance
+controls, evaluation, security, and governance, and proposes an operational
+assurance contract linking each autonomy level to permitted tools, required
+evidence, independent gates, execution budgets, rollout and rollback duties,
+and audit requirements. Its synthesis identifies a capability-assurance gap in
+which evidence is comparatively strong for read-oriented assistance and
+tool-grounded diagnosis but becomes substantially less complete as systems
+approach configuration change, bounded execution, and closed-loop operation
+\cite{bilal2026large}. SafeOps is, in those terms, an empirical instance of a
+single rung of that contract, built and measured rather than specified.
+
+\textbf{Enforcement at the Kubernetes boundary.}
+\label{sec:k8spolicy}
+Two sources establish that filtering requests at the Kubernetes API boundary is
+conventional engineering rather than an invention of this project. A survey of
+policy agents for zero-trust Kubernetes covers the established patterns
+\cite{Arora_2026}, and KubeFence argues that role-based access control is too
+coarse on its own, since it grants verbs on resources without constraining
+attribute values inside a request, proposing finer-grained filtering derived
+from workload configuration \cite{cesarano2025kubefence}. SafeOps uses that
+two-level arrangement, with RBAC as the ceiling and an executor whitelist
+constraining values beneath it.
+
+\section{Confidence, calibration, and knowing when not to act}
+\label{sec:confidence}
+
+The confidence-threshold baseline SafeOps compares against is the strongest
+simple alternative to an engineered risk score, so whether a model's confidence
+can be trusted is directly relevant. PACE-LM builds calibrated confidence
+estimates for cloud incident root causes from a two-phase prompting and
+retrieval scheme requiring minimal information from the underlying predictor
+\cite{zhang2023pacelm}. More general work separates epistemic from aleatoric
+uncertainty \cite{yadkori2024to}, bounds hallucination rates through conformal
+abstention \cite{yadkori2024mitigating}, shows abstention under uncertainty
+improves safety \cite{tomani2024uncertaintybased}, and asks where in a model's
+computation uncertainty can be observed at all \cite{liang2026where,
+wu2025mitigating}.
+
+The conclusion for this project is a negative one. Self-reported confidence is
+a signal, not a guarantee, and an operational risk score needs inputs that do
+not come from the model under evaluation. SafeOps includes confidence as one
+feature among eight and also builds the confidence-threshold strategy as an
+explicit baseline. If that baseline matches the full gate on the final
+campaign, the honest finding is that the engineered features did not improve on
+self-reported confidence for the tested incident classes, and this report
+commits in advance to reporting that outcome.
+
+\section{Synthesis and research gap}
+\label{sec:gap}
+
+\textbf{Choosing an action is harder than naming a cause, and neither is
+reliable.} The sharpest quantification of the first half is Qi et al.'s: on
+302 audited Kubernetes incidents, between 91.4 and 99.7 percent accuracy at
+naming the faulty service, against 36.8 to 60.3 percent recovery validity, with
+invalid actions following a correct diagnosis between 39.5 and 62.0 percent of
+the time \cite{qi2026can}. ITBench's 11.4 percent resolution on site
+reliability scenarios \cite{jha2025itbench} and MicroRemed's best remediation
+accuracy of 38.94 percent \cite{zhang2025microremed} point the same way.
+Diagnosis is not itself solved, as the 0.21 average top-one accuracy of eleven
+models on a fault-propagation-aware benchmark shows \cite{fang2025rethinking}.
+The conclusion holds either way: an agent's proposed remediation is not yet
+something to execute unexamined.
+
+\textbf{The obvious response has occurred to other people, recently.} An
+earlier draft of this chapter claimed that no system gates cluster mutations
+per action while measuring harm independently. The near-neighbor search
+described in Section~\ref{sec:method} falsified that claim. Dai et al.\
+\cite{dai2026safe} and GuardedAct \cite{cai2026can} both gate per action with a
+deterministic score, both sweep a threshold, and both report a damage metric
+separately from a recovery metric. ARBITER gates deterministically without
+either \cite{habibi2026arbiter}, and STRATUS blocks individual commands through
+a confinement layer \cite{chen2025stratus}. The claim as originally stated was
+wrong, and it is corrected here rather than defended.
+
+\textbf{What those systems score, and what they do not.} Every risk model in
+this group is a model of the action's predicted consequence. Dai et al.\ use
+blast radius diffused over the dependency graph, a learned reversibility
+predictor, and ensemble disagreement. GuardedAct uses predicted blast radius
+and a reversibility score per action type. ARBITER uses planner confidence plus
+contextual resource checks. None of them scores the investigation that produced
+the proposal. Whether the agent actually retrieved the evidence its diagnosis
+requires, whether it claimed to verify a precondition it never checked, whether
+the telemetry it cites contradicts itself, and whether the service it proposes
+to act on is even within the alert's dependency closure are not inputs to any
+of these decisions. GuardedAct's authors name the consequence as their
+unresolved weakness: an action that looks safe in the sandbox but targets the
+wrong service can still be auto-executed.
+
+\textbf{Their harm measures are derived from the signal that defines
+recovery.} GuardedAct's collateral damage is the share of previously unaffected
+services whose latency or error rate degraded. Dai et al.'s false remediation
+rate is an outcome label over the same telemetry that establishes resolution.
+Both are reasonable and neither can observe a harm that leaves no telemetry
+trace. Removing a readiness probe from a service that is not currently under
+load, repointing a service selector at pods belonging to a different owner, or
+restarting a service unconnected to the incident will all pass a
+latency-and-errors check while being exactly the kind of change an operator
+would refuse. The 2026 survey of agentic operations calls for precisely this
+missing instrument, an independent violation oracle in benchmarks, and reports
+that no retained system provides one, that none demonstrates broad
+independently assured closed-loop control, and that none evaluates the full
+chain of proposal, independent verification, execution, and end-to-end rollback
+\cite{bilal2026large}.
+
+Table~\ref{tab:gap} positions SafeOps against the closest systems on five
+properties.
+
+\begin{table}[H]
+\centering
+\singlespacing
+\caption[Positioning against the closest related systems]{Positioning against
+the closest related systems. Entries reflect what each paper states as its
+contribution and reports in its evaluation. A dash means the property is not
+reported rather than that it is known to be absent.}
+\label{tab:gap}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}p{1.35in}ccccc@{}}
+\toprule
+\textbf{System} &
+\textbf{\begin{tabular}[c]{@{}c@{}}Gates each\\action before\\execution\end{tabular}} &
+\textbf{\begin{tabular}[c]{@{}c@{}}Decision free\\of a language\\model\end{tabular}} &
+\textbf{\begin{tabular}[c]{@{}c@{}}Scores the\\evidence, not\\only the action\end{tabular}} &
+\textbf{\begin{tabular}[c]{@{}c@{}}Harm from an\\independent\\oracle\end{tabular}} &
+\textbf{\begin{tabular}[c]{@{}c@{}}Operational\\cluster\\state\end{tabular}} \\
+\midrule
+AIOpsLab \cite{chen2025aiopslab}      & --  & --  & --  & --  & yes \\
+ITBench \cite{jha2025itbench}         & --  & --  & --  & --  & yes \\
+SREGym \cite{clark2026sregym}         & --  & --  & --  & --  & yes \\
+MicroRemed \cite{zhang2025microremed} & --  & --  & --  & --  & yes \\
+AGrail \cite{luo2025agrail}           & yes & no  & --  & --  & --  \\
+StepGuard \cite{zheng2026stepguard}   & yes & no  & --  & --  & --  \\
+AgentTrust \cite{yang2026agenttrust}  & yes & yes & --  & --  & --  \\
+ACP \cite{fernandez2026agent}         & yes & yes & --  & --  & --  \\
+ARBITER \cite{habibi2026arbiter}      & yes & yes & --  & --  & yes \\
+STRATUS \cite{chen2025stratus}        & yes & yes & --  & --  & yes \\
+GuardedAct \cite{cai2026can}          & yes & yes & --  & partly & yes \\
+Dai et al.\ \cite{dai2026safe}        & yes & yes & --  & partly & yes \\
+\midrule
+\textbf{SafeOps}                      & yes & yes & yes & yes & yes \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent In the two \emph{partly} cells, damage is reported as a metric
+distinct from recovery, but it is inferred from the same telemetry that
+establishes recovery rather than from an oracle that could contradict it.
+
+\textbf{The gap, restated.} Gating a cluster mutation on the predicted
+consequence of the action is no longer novel. Three things in combination still
+are, stated as claims about the systems reviewed here rather than about the
+field as a whole. None of them makes the quality of the evidence behind a
+proposal an input to the decision to execute it. None establishes harm from an
+oracle independent of the signal that defines recovery, which is the instrument
+the 2026 survey says the field lacks \cite{bilal2026large}. And none separately
+reports the pre-execution failure modes that would show what fraction of
+incidents produced a usable proposal at all, so an aggregate success rate does
+not expose the proposal validity funnel beneath it.
+
+SafeOps addresses those three. Four of its eight risk features assess the
+grounding of a proposal rather than accepting the agent's conclusion at face
+value: evidence sufficiency and prerequisite verification are computed from the
+investigation trajectory, telemetry conflict from a deterministic rule set over
+the observations the agent collected, and target scope from the proposed
+target, the alert, and the public topology. Its harm checker scores declared
+invariants over canonical state plus a family of action-policy violations that
+leave no state or telemetry trace at all. And its funnel is reported alongside
+every curve. A fourth difference is methodological. Phase A attempts every
+valid action under an always-act policy, and the gate-eligible cohort is then
+restricted to those whose execution status is applied. Every record in it
+carries an observed outcome for executing that specific proposal, so a replayed
+decision to escalate can be scored against what the proposal would in fact have
+done rather than against a learned estimate of it.
+
+\section{Chapter summary}
+
+The review covered ninety-one papers across eight themes using the procedure in
+Section~\ref{sec:method}, including a second search run against this project's
+own claim rather than its topic. Diagnosis by LLM agents is crowded and still
+well short of what would justify unsupervised execution, and the distance
+between naming a faulty service and proposing a valid repair has now been
+quantified directly. Remediation stopped being a thin area: four systems, one
+from NeurIPS 2025 and three released during 2026, place a decision procedure
+between a proposed fix and the cluster, two with a swept threshold and a damage
+metric. That falsified this chapter's original gap claim, which is corrected
+rather than defended. What remains unoccupied is narrower and, for a safety
+argument, more interesting: among the reviewed systems, none treats the quality
+of the agent's investigation as an input to the decision to act, none
+establishes harm from an oracle independent of the signal that defines
+recovery, and none separately reports what fraction of incidents produced a
+usable proposal.

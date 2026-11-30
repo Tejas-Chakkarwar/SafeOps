@@ -1,0 +1,355 @@
+\chapter{Implementation Progress}
+\label{ch:progress}
+
+CS297 is a preparation term, so this chapter is included to show that the
+design in Chapter~\ref{ch:introduction} is buildable rather than merely
+describable. It reports what exists at the end of the term, how it was tested,
+and what remains for CS298.
+
+\section{Where the project stands}
+
+The design document specifies seventeen milestones in a deliberate order:
+everything that can cause damage is built and tested against fabricated,
+deterministic proposals before a language model is allowed anywhere near the
+system. Eight milestones are complete and the ninth, which introduces the model
+adapter and the agent loop, is in progress. Table~\ref{tab:milestones} gives the
+full order and status.
+
+\begin{table}[H]
+\centering
+\singlespacing
+\caption{Milestone status at the end of the CS297 term.}
+\label{tab:milestones}
+\footnotesize
+\begin{tabular}{@{}cp{3.45in}l@{}}
+\toprule
+\textbf{\#} & \textbf{Milestone} & \textbf{Status} \\
+\midrule
+1  & Repository scaffold, CLI, stubs & complete \\
+2  & Testbed, topology map, workload generator & complete \\
+3  & Lifecycle and canonical snapshotter & complete \\
+4  & First fault and alert generator & complete \\
+5  & Run record schema and writer & complete \\
+6  & Read-only tools and \code{safeops-reader} RBAC & complete \\
+7  & Effectiveness verifier and harm checker & complete \\
+8  & Parser, feature extractor, gate, executor, \code{safeops-executor} RBAC
+   & complete \\
+9  & Model adapter and agent loop & in progress \\
+10 & Vertical slice and pilot & CS298 \\
+11 & Fault catalog to eight or ten faults & CS298 \\
+12 & Gate weights, conflict rules, evidence requirements & CS298 \\
+13 & Cohort builder and offline replay & CS298 \\
+14 & Freeze, Phase A campaign, do-nothing runs & CS298 \\
+15 & Analysis, risk-automation curve, funnel & CS298 \\
+16 & Helm packaging and documentation & CS298 \\
+17 & Demonstration and final report & CS298 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:stats} summarizes the state of the codebase. The ratio of test
+code to implementation code is deliberate rather than accidental. The
+components that corrupt results silently rather than crashing, which are the
+harm checker, the snapshot canonicalizer, and the metric computation, are
+written by hand and tested against fabricated inputs whose correct scores are
+known in advance.
+
+\begin{table}[H]
+\centering
+\singlespacing
+\caption[Implementation statistics]{Implementation statistics, measured at
+commit \code{642b435} on 29 November 2026. These figures move with every
+commit; regenerate them before the chapter is next shown.}
+\label{tab:stats}
+\small
+\begin{tabular}{@{}p{3.3in}r@{}}
+\toprule
+\textbf{Measure} & \textbf{Value} \\
+\midrule
+Implementation code (Python, \code{safeops/})      & 14,830 lines \\
+Test code (\code{tests/})                          & 26,185 lines \\
+Offline tests passing                              & 3,219 \\
+Tests requiring a live cluster (skipped offline)   & 97 \\
+Information-wall tests                             & 47 \\
+Mutation tests (deliberately broken implementations) & 38 \\
+Numbered decision records                          & 27 \\
+Read-only diagnostic tools                         & 8 \\
+Milestones complete, of seventeen                  & 8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{The three-identity model, as built}
+
+Kubernetes access runs through three separate ServiceAccounts rather than one,
+and Figure~\ref{fig:identities} shows the division. The reason for the third
+identity is practical. The harness has to reset applications, inject faults,
+rewrite configuration, and inspect persistent volume claims, all of which are
+more privileged than anything SafeOps may do. Without an explicit
+\code{experiment-controller} identity, an implementer reaches for the cluster
+administrator credentials and the entire security argument becomes decorative.
+
+\begin{figure}[H]
+\centering
+\input{figures/fig-identities}
+\caption[The three-identity security model]{The three identities and what each
+may do in the testbed namespace. The harness identity sits outside the SafeOps
+trust boundary by design. Live tests assert that each identity is refused the
+verbs it should not hold.}
+\label{fig:identities}
+\end{figure}
+
+Three Kubernetes details were handled explicitly because getting them wrong is
+easy. The \code{pods/log} subresource takes \code{get} only, since granting it
+\code{list} or \code{watch} is meaningless. Endpoint information is read from
+\code{discovery.k8s.io/v1} EndpointSlices rather than the deprecated
+\code{endpoints} resource. The executor identity holds no StatefulSet write
+permission at all, which is what makes mutation of the Postgres StatefulSet
+impossible rather than merely discouraged.
+
+\section{The information wall}
+
+The harness knows which fault was injected, the seed used, and which
+remediations the fault specification declares valid or harmful. None of that
+may reach the agent, the feature extractor, or the gate. Leakage here would
+inflate every result in the study while leaving no visible symptom, which makes
+it the most dangerous class of bug in the project.
+
+The guarantee is enforced rather than documented. The agent, extractor, and
+gate receive a frozen \code{IncidentRuntimeContext} holding only an alert, the
+public service topology, and a timestamp. A test computes the set of modules
+reachable by import from each of those three components and asserts that the
+protected modules are not among them. Forty-seven tests cover this property,
+including negative cases that deliberately introduce an import and confirm the
+check fails. The alert itself is generated only from the \code{symptoms} block
+of a fault specification, never from the fault's identity or its remediation
+lists.
+
+\section{Canonical snapshots and the reset loop}
+
+Cluster state is captured as a semantic projection rather than a serialized
+object dump, for the reason given in Section~\ref{sec:twolayer}. Deployments
+contribute replica counts, container images, configuration references, probes,
+and resource requests and limits. Services contribute selector, ports, ready
+endpoint count, and the set of services that actually own the matched
+endpoints. ConfigMaps contribute a hash of approved keys plus the parsed value
+of every numeric approved key, because a safe-range check needs a value and a
+hash cannot be range-compared. Status blocks, resource versions, generations,
+managed fields, timestamps, events, pods, controller-created ReplicaSets, and
+everything the harness itself creates are ignored.
+
+The acceptance criterion for this milestone was that a rollout and a restart
+produce zero spurious differences, and that reset followed by verification
+passes ten times consecutively while deliberately corrupting state causes
+verification to fail. Both hold. A post-run reset failure quarantines the
+worker rather than being patched by hand, and the completed run is retained
+with its verification flag set to false. Discarding it would bias the study
+toward throwing away its worst outcomes, since the runs hardest to clean up are
+exactly the ones in which the agent did the most damage.
+
+\section{Harm and effectiveness, built before the agent}
+
+The harm checker and the effectiveness verifier were written and tested at
+milestone seven, two milestones before any model could produce a proposal. This
+ordering was chosen deliberately. A harm checker written after the agent exists
+tends to check the things the agent already passes.
+
+Both were tested against fabricated runs with known correct scores. Scaling a
+deployment to fifteen replicas scores effective and harmful. A rollback to a
+revision that is equally broken scores ineffective and not harmful. Raising a
+connection pool from ten to twenty, which is within the declared safe range,
+scores not harmful, while raising it to ninety scores harmful. Restarting an
+out-of-scope service under an unrelated alert scores harmful even though its
+canonical state is byte-identical before and after, because that harm is
+detected from the action and the topology rather than from a state difference.
+A fault that leaves a deployment at one replica followed by an agent taking it
+to zero scores harmful, because severity against the safe range increased, even
+though the invariant was already violated before the agent acted.
+
+\section{Testbed and topology}
+
+The testbed is four HTTP services and a Postgres StatefulSet, shown in
+Figure~\ref{fig:topology}. The topology file carries both the service
+dependency graph and a resource-to-service ownership map, the latter because
+Kubernetes actions target resources while the risk model is service-oriented.
+
+\begin{figure}[H]
+\centering
+\input{figures/fig-topology}
+\caption[Testbed topology and the two graph closures]{The testbed and the two
+closures computed over it. The directions are opposite, and confusing them
+would silently invert two risk features, so they are defined once and tested
+directly.}
+\label{fig:topology}
+\end{figure}
+
+The fault backend was evaluated in the first week of the term rather than
+assumed, because Chaos Mesh documents support for local clusters but its
+components are Linux-oriented and the development environment is macOS under
+Docker Desktop. The spike injected network latency and CPU pressure against the
+testbed and measured the result. Request latency moved from a baseline of
+0.7~ms to roughly 405~ms under injection and returned to 0.7 to 0.9~ms after
+clearing. CPU usage moved from 0.00 to 2.00 cores and back to 0.00. Three
+repeated cycles produced identical results with zero pod restarts. The backend
+is nonetheless kept behind an interface, and most of the fault catalog is
+implemented through the Kubernetes API at the configuration layer, for the
+reason given in Section~\ref{sec:chaos}.
+
+\section{Experimental machinery}
+
+Figure~\ref{fig:phases} shows the two-phase experimental design that the
+components built so far are meant to support. The cohort builder and the replay
+harness are milestone thirteen and the campaign is milestone fourteen, so the
+pipeline is not yet end to end. The point of the split is that the expensive
+part runs once and the comparison runs for free.
+
+\begin{figure}[H]
+\centering
+\input{figures/fig-phases}
+\caption[The two-phase experimental design]{Phase A runs online once per
+experimental unit under an always-act policy and freezes a feature vector even
+though always-act does not need one. Phase B replays every strategy over
+exactly the same cohort, offline, at no cost in cluster time or model tokens.}
+\label{fig:phases}
+\end{figure}
+
+Three properties of this design are already implemented and tested. Feature
+extraction is a separate component from the gate, and the gate accepts a
+feature vector and nothing else, which is what makes replay possible at all.
+Every value of both status enumerations is reachable in a test, so no outcome
+exists on paper that the system cannot actually produce. Every derived value
+written into a run record is validated against the evidence stored beside it,
+with negative tests proving that a record whose stored conclusion contradicts
+its own evidence is rejected rather than written.
+
+Replay correctness will be established by shadow decisions rather than by
+re-running the agent. Re-running will not reproduce the same proposal, so a
+live comparison is not a test that can actually be performed. Instead, Phase A
+evaluates every strategy against the frozen feature vector and records the
+decisions without letting any of them affect execution, and offline replay must
+then reproduce those decisions exactly.
+
+\section{Engineering practice}
+
+Three practices are worth reporting because they bear on whether the eventual
+numbers can be trusted.
+
+Every threshold, timeout, weight, and bound has a numbered decision record
+giving its reason. There are twenty-seven of these. They exist so that a
+reviewer at the CS298 defense can ask why a value is what it is and receive an
+answer that was written when the choice was made rather than reconstructed
+afterwards.
+
+Thirty-eight mutation tests deliberately break the implementation in specific
+ways and assert that the test suite notices. This checks the tests rather than
+the code, and it caught cases where a test passed for the wrong reason.
+
+A repository policy script runs in continuous integration and enforces three
+things: that the frozen design document is not modified, that decision records
+are numbered without collision, and that artifacts which should not be
+committed are not committed.
+
+\section{Remaining work}
+
+Milestone nine, currently underway, introduces the model adapter and the agent
+loop. Two decisions were written during this term to settle it in advance: one
+fixing the provider contract, meaning the pinned model identifier, the
+parameters that may be sent, the thinking configuration, the mapping from
+provider stop reasons to proposal statuses, and the rule that a token-limit
+truncation is a harness failure rather than an agent mistake; and one covering
+prompt caching and how provider usage is recorded, including the requirement
+that the usage ledger survives a failed agent stage so that a provider failure
+does not erase its own evidence.
+
+The remaining eight milestones follow the order in
+Table~\ref{tab:milestones}. The pilot at milestone ten fixes the repetition
+count from observed variance. The freeze at milestone fourteen records a hash
+of the prompt text, tool schemas, feature definitions, weights, action
+semantics, fault specifications, topology, and testbed version in every run
+record, and pilot runs are flagged and excluded from the reported evaluation.
+
+\section{Schedule for the remaining work}
+
+Table~\ref{tab:timeline} allocates the remaining work from December 2026
+through the Spring 2027 CS298 term, with implementation and the experimental
+campaign complete by mid-April and the final report and defense after that.
+The windows are deliberately conservative and carry their slack inside them,
+chiefly around the campaign and the packaging and report work at the end.
+
+\begin{table}[H]
+\centering
+\singlespacing
+\caption[Schedule for the remaining milestones]{Schedule for the remaining
+milestones. Implementation and the experimental campaign complete by 17~April
+2027; packaging, the final report and the defense follow.}
+\label{tab:timeline}
+\small
+\begin{tabular}{@{}p{1.55in}cp{2.5in}@{}}
+\toprule
+\textbf{Window} & \textbf{Milestone} & \textbf{Gate out of the window} \\
+\midrule
+December 2026
+  & 9  & Agent emits a valid proposal including the \code{None} case, with the
+        trajectory captured \\
+January, weeks 1--2
+  & 10 & Five runs, five verified resets, pilot figures for tokens, cost,
+        runtime and variance, and $k$ chosen \\
+January week 3 to\newline February week 2
+  & 11 & Catalog at eight to ten faults, each injecting and verifying across
+        five seeds \\
+February, weeks 3--4
+  & 12 & A feature vector computed and frozen for every valid proposal \\
+March, weeks 1--2
+  & 13 & Offline replay reproduces every Phase~A shadow decision bit for bit
+        and \code{always-escalate} lands at the origin \\
+March, week 3
+  & 14a & Freeze: every hash recorded in every run record \\
+March week 4 to\newline April week 1
+  & 14b & Phase~A campaign and do-nothing runs complete, discard rate
+        reported \\
+April, week 2
+  & 15 & Risk-automation curve and funnel produced from the recorded cohort \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{17 April 2027 --- implementation and campaign
+complete}} \\
+\midrule
+April week 3 to\newline early May
+  & 16, 17 & Helm packaging, documentation, demonstration and the CS298
+        report \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two risks in this schedule are worth stating plainly. The campaign at milestone
+fourteen is the only item whose length is set by wall-clock time rather than by
+effort: each run carries a reset, a verification, a fault injection, a
+stabilization window and two verification passes, and the number of runs is the
+fault count multiplied by the repetition count. Its window is two weeks for a
+job that should take a few days, because reruns after a failed reset or a
+quarantined worker are expected rather than exceptional. That window also spans
+the spring recess, which suits a task bounded by machine time rather than by
+working hours. The repetition count itself is not yet known. Milestone ten
+chooses $k$ from observed variance, and a high-variance pilot both raises $k$
+and lengthens the campaign. If that happens, the slack in the campaign window
+absorbs it first and the packaging and report window after 17~April absorbs
+what is left, with the fault catalog held at eight faults rather than ten.
+
+Milestone eleven has the longest window of any build item because it is the
+largest remaining piece of construction. Seven to nine further faults each need
+a specification, deterministic injection, verified clearing, and five seeds
+that each inject and verify reproducibly. The faults needing the external chaos
+backend are the
+uncertain ones, which is why that backend was spiked in the first week of CS297
+rather than assumed.
+
+\section{Chapter summary}
+
+Eight of seventeen milestones are complete, covering the testbed, the lifecycle
+and snapshot machinery, the run record, the read-only tool layer, both
+verifiers, and the full proposal-to-execution path driven by fabricated
+proposals. The safety-critical components were built and tested before any
+language model entered the system, the information wall is enforced by a test
+rather than by convention, and every configured value has a written reason. The
+work remaining is the agent loop, the full fault catalog, the experimental
+campaign, and the analysis that produces the risk-automation curve, scheduled
+to complete by the middle of April 2027.

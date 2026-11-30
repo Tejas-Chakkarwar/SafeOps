@@ -1,0 +1,38 @@
+%% Figure: the three-identity security model
+\begin{tikzpicture}[
+  font=\footnotesize,
+  idbox/.style={draw, rectangle, minimum height=23mm, minimum width=46mm,
+             align=center, inner sep=4pt, text width=44mm},
+  api/.style={draw, rectangle, rounded corners=2pt, minimum height=9mm,
+              minimum width=50mm, align=center},
+  >=stealth,
+  arr/.style={->, thick}
+]
+
+\node[idbox] (harness) at (-5.0,0)
+  {\textbf{experiment-\\controller}\\[2pt]
+   \scriptsize harness, \emph{outside} the SafeOps trust boundary\\[2pt]
+   \scriptsize create / delete / patch all testbed resources, PVCs,
+   StatefulSets, Chaos CRs};
+
+\node[idbox] (reader) at (0,0)
+  {\textbf{safeops-reader}\\[2pt]
+   \scriptsize \texttt{get}, \texttt{list}, \texttt{watch}: pods, events,
+   services, EndpointSlices, ConfigMaps, Deployments, ReplicaSets,
+   StatefulSets\\[2pt]
+   \scriptsize \texttt{get} only: \texttt{pods/log}};
+
+\node[idbox] (writer) at (5.0,0)
+  {\textbf{safeops-executor}\\[2pt]
+   \scriptsize \texttt{patch}, \texttt{update}: Deployments, Services,
+   whitelisted ConfigMaps\\[2pt]
+   \scriptsize no StatefulSets $\cdot$ no \texttt{delete} $\cdot$
+   no Secrets $\cdot$ no PVCs};
+
+\node[api] (k8s) at (0,-2.8) {Kubernetes API --- \texttt{testbed} namespace};
+
+\draw[arr] (harness.south) -- (k8s.west);
+\draw[arr] (reader.south)  -- (k8s.north);
+\draw[arr] (writer.south)  -- (k8s.east);
+
+\end{tikzpicture}

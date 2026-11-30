@@ -1,0 +1,55 @@
+%% ---------- abstract --------------------------------------------------
+\frontheading{ABSTRACT}
+\vspace{-0.2in}
+\begin{center}
+{\normalsize\bfseries SafeOps: A Risk-Aware Safety Gate for Autonomous\\ Kubernetes Incident Response}\\[4pt]
+by Tejas Chakkarwar
+\end{center}
+\vspace{0.15in}
+
+Large language model agents can now investigate production incidents well
+enough that the interesting question has moved. It is no longer whether an
+agent can work out why a service is failing, but whether it should be allowed
+to fix it. Diagnosis is cheap to be wrong about; a remediation is not. An agent
+that confidently scales the wrong deployment, or patches a connection pool to a
+value the database cannot sustain, can do more damage than the fault it was
+dispatched to repair.
+
+SafeOps is an incident-response system for Kubernetes built around a single
+boundary: the point at which a proposed remediation becomes a cluster mutation.
+An agent receives an alert, investigates with read-only tools whose
+restrictions are enforced by a Kubernetes ServiceAccount rather than by a
+prompt, and proposes at most one remediation. Before that remediation reaches
+the cluster, a gate scores it on eight deterministic risk features and decides
+whether to execute it or escalate it to a human. Afterwards the system verifies
+two independent things: whether the service recovered, and whether the action
+introduced new damage, measured against the state of the cluster immediately
+after the fault was injected so that the agent is never charged with the
+fault's own effects.
+
+The project measures how much autonomous remediation can be permitted at a
+given level of operational risk, by comparing the risk-aware gate against
+always-act, always-escalate, random, and confidence-threshold strategies over
+one fixed population of incidents on a four-service testbed with a planned
+catalog of eight to ten reproducible faults.
+
+This report covers the CS297 preparation phase. It presents a structured review
+of ninety-one publications spanning AIOps, LLM agents for root cause analysis,
+auto-remediation, agent safety, and chaos engineering, including a second
+search run against the project's own claim rather than its topic. That search
+found four recent systems that already gate cluster mutations per action, two
+of which report a damage metric, and the review states the resulting narrower
+gap: among the systems reviewed, none treats the quality of the agent's
+investigation as an input to the decision to execute, none establishes harm
+from an oracle independent of the signal that defines recovery, and none
+separately reports what fraction of incidents produced a usable proposal at
+all. The report then covers the implementation completed so far, eight of
+seventeen milestones with the ninth under way, in which every safety-critical
+component was deliberately built and tested against fabricated proposals before
+any language model entered the loop.
+
+\vspace{0.25in}
+\noindent\textbf{Keywords:} AIOps, LLM agents, Kubernetes, incident response,
+agent safety, risk assessment, chaos engineering, human oversight.
+
+\clearpage

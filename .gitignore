@@ -27,3 +27,17 @@ __pycache__/
 # artifacts: anything here that earns a place in the project becomes a numbered
 # decision record instead.
 docs/literature/
+
+# LaTeX build artifacts from docs/report. The .tex sources and the built PDF
+# are tracked; everything latexmk generates on the way is not.
+docs/report/*.aux
+docs/report/*.bbl
+docs/report/*.blg
+docs/report/*.fdb_latexmk
+docs/report/*.fls
+docs/report/*.lof
+docs/report/*.log
+docs/report/*.lot
+docs/report/*.out
+docs/report/*.toc
+docs/report/*.synctex.gz

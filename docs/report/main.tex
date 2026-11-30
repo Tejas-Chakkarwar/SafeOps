@@ -1,0 +1,145 @@
+%% ===================================================================
+%%  SafeOps -- CS297 Project Report
+%%  Tejas Chakkarwar, MS Computer Science, San Jose State University
+%%  Advisor: Prof. Robert Chun
+%%
+%%  Build:  latexmk -pdf main.tex
+%%  (or)    pdflatex main && bibtex main && pdflatex main && pdflatex main
+%% ===================================================================
+
+\documentclass[12pt,letterpaper,oneside]{report}
+
+% ---------- page geometry -------------------------------------------
+\usepackage[letterpaper,left=1.5in,right=1in,top=1in,bottom=1in]{geometry}
+
+% ---------- fonts and encoding --------------------------------------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{mathptmx}          % Times text and math
+\usepackage{microtype}
+
+% ---------- spacing --------------------------------------------------
+\usepackage{setspace}
+\doublespacing
+
+% ---------- tables, figures, lists -----------------------------------
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{longtable}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf,skip=6pt]{caption}
+\usepackage{float}
+
+% ---------- code and inline literals ---------------------------------
+\usepackage{listings}
+\usepackage{xcolor}
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  framerule=0.4pt,
+  rulecolor=\color{black!40},
+  numbers=none,
+  showstringspaces=false,
+  xleftmargin=0.25in,
+  xrightmargin=0.1in,
+  captionpos=b,
+}
+\newcommand{\code}[1]{\texttt{\small #1}}
+
+% ---------- drawing --------------------------------------------------
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows,shapes.geometric,fit,calc,backgrounds}
+
+% ---------- headings -------------------------------------------------
+\usepackage{titlesec}
+\titleformat{\chapter}[display]
+  {\normalfont\large\bfseries\centering}
+  {CHAPTER \thechapter}{10pt}{\large}
+\titlespacing*{\chapter}{0pt}{-20pt}{24pt}
+\titleformat{name=\chapter,numberless}[display]
+  {\normalfont\large\bfseries\centering}{}{0pt}{\large}
+\titlespacing*{name=\chapter,numberless}{0pt}{-20pt}{24pt}
+\titleformat{\section}{\normalfont\normalsize\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalfont\normalsize\itshape}{\thesubsection}{1em}{}
+
+% ---------- table of contents ---------------------------------------
+\usepackage{tocloft}
+\renewcommand{\contentsname}{TABLE OF CONTENTS}
+\renewcommand{\listfigurename}{LIST OF FIGURES}
+\renewcommand{\listtablename}{LIST OF TABLES}
+\renewcommand{\cfttoctitlefont}{\hfill\normalsize\bfseries}
+\renewcommand{\cftaftertoctitle}{\hfill\mbox{}}
+\renewcommand{\cftloftitlefont}{\hfill\normalsize\bfseries}
+\renewcommand{\cftafterloftitle}{\hfill\mbox{}}
+\renewcommand{\cftlottitlefont}{\hfill\normalsize\bfseries}
+\renewcommand{\cftafterlottitle}{\hfill\mbox{}}
+\setlength{\cftbeforetoctitleskip}{0pt}
+\setlength{\cftaftertoctitleskip}{18pt}
+\setlength{\cftbeforeloftitleskip}{0pt}
+\setlength{\cftafterloftitleskip}{18pt}
+\setlength{\cftbeforelottitleskip}{0pt}
+\setlength{\cftafterlottitleskip}{18pt}
+\renewcommand{\cftchapfont}{\normalsize}
+\renewcommand{\cftchappagefont}{\normalsize}
+\setlength{\cftbeforechapskip}{6pt}
+\renewcommand{\cftchapleader}{\cftdotfill{\cftdotsep}}
+
+% ---------- citations ------------------------------------------------
+\usepackage{cite}
+\renewcommand{\bibname}{REFERENCES}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\urlstyle{same}
+
+% ---------- front-matter helpers -------------------------------------
+\newcommand{\frontheading}[1]{%
+  \chapter*{#1}%
+  \addcontentsline{toc}{chapter}{#1}%
+}
+
+\begin{document}
+
+% =====================================================================
+%  FRONT MATTER
+% =====================================================================
+\pagenumbering{roman}
+\setcounter{page}{1}
+
+\input{chapters/00-titlepage}
+\input{chapters/00-abstract}
+\input{chapters/00-acknowledgments}
+
+\singlespacing
+\tableofcontents
+\clearpage
+\addcontentsline{toc}{chapter}{LIST OF FIGURES}
+\listoffigures
+\clearpage
+\addcontentsline{toc}{chapter}{LIST OF TABLES}
+\listoftables
+\clearpage
+\doublespacing
+
+% =====================================================================
+%  BODY
+% =====================================================================
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+\input{chapters/01-introduction}
+\input{chapters/02-background}
+\input{chapters/03-literature}
+\input{chapters/04-progress}
+
+% =====================================================================
+%  BIBLIOGRAPHY
+% =====================================================================
+\singlespacing
+\bibliographystyle{ieeetr}
+\addcontentsline{toc}{chapter}{References}
+\bibliography{safeops}
+
+\end{document}

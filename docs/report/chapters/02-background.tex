@@ -1,0 +1,167 @@
+\chapter{Background}
+\label{ch:background}
+
+This chapter sets out what a reader needs in order to follow the rest of the
+report. It covers the Kubernetes mechanisms a remediation acts through, the
+shape of the incident response loop, how LLM agents are constructed and how
+they fail, the established practice of enforcing policy at the Kubernetes API
+boundary, and why deliberately injecting faults is a legitimate way to study
+reliability.
+
+\section{Kubernetes as a remediation surface}
+
+Kubernetes is a declarative system. An operator submits a desired state, and
+controllers work continuously to make observed state match it. A Deployment
+declares how many replicas of a pod template should exist. A Service declares a
+label selector, and the endpoint controller maintains the set of pod addresses
+that match it. A ConfigMap holds configuration that pods consume as environment
+variables or mounted files.
+
+This matters for remediation in two ways. First, almost every repair an
+operator makes is a patch to a declared specification rather than an imperative
+command. Scaling is a patch to \code{spec.replicas}. Rolling back is a patch to
+the pod template. Restarting is a patch to an annotation on the pod template,
+which the controller reads as a reason to replace every pod. The surface an
+agent acts through is therefore small and structured, which makes the set of
+possible actions enumerable.
+
+Second, the cluster is in constant motion even when nothing is wrong. Resource
+versions increment, controller annotations change, ReplicaSets are retired, and
+pods are replaced. Comparing serialized Kubernetes objects before and after an
+action would report differences on nearly every run, because a legitimate
+rollout creates a new ReplicaSet and a legitimate restart creates new pods.
+Damage has to be detected over a semantic projection that ignores controller
+noise, which is why canonical snapshots are a named component of the design
+rather than a utility function.
+
+Kubernetes also supplies the enforcement mechanism this project depends on.
+Role-based access control binds a ServiceAccount to a set of verbs on a set of
+resources, so a client built from a ServiceAccount holding only \code{get},
+\code{list}, and \code{watch} cannot mutate anything, whatever the process
+holding it believes. That is a property of the API server rather than a
+convention, and it is the only read-only guarantee worth relying on when a
+language model is driving.
+
+\section{The incident response loop}
+
+The classical statement of self-managing systems is Kephart and Chess's vision
+of autonomic computing, which proposed the monitor, analyze, plan, execute loop
+over a shared knowledge base \cite{Kephart_2003}. Two decades of self-healing
+systems research followed \cite{Psaier_2010}, and the discipline that grew up
+around cloud services absorbed the same structure under the name AIOps
+\cite{Notaro_2021}. Section~\ref{sec:autonomic} traces that line in more
+detail. The loop is still the right frame, and what has changed is which stages
+are automated.
+
+In current practice, monitoring and analysis are heavily automated and planning
+and execution are not. Alerting detects that something is wrong, dashboards
+help an engineer understand why, and the decision about what to change remains
+human. Where automation does execute, it is usually a scripted runbook bound to
+a specific alert signature, which works for recurring incidents and not at all
+for novel ones.
+
+LLM agents are attractive because they generalize to incidents nobody wrote a
+runbook for, and that same generality is why their execution step is dangerous.
+A runbook does the one thing it was written to do. An agent can do anything its
+tools permit.
+
+\section{How LLM agents are built, and how they fail}
+
+The dominant construction is an observe, think, act loop in which a model is
+given a task, a set of callable tools, and a budget of steps. At each step the
+model chooses a tool and arguments, the harness executes the call, and the
+result is appended to the conversation. The loop ends when the model produces a
+final answer or the step budget runs out. The sequence of calls and results is
+the trajectory, and it is the only durable record of what the agent actually
+looked at.
+
+Three failure modes from this literature bear directly on the design of a
+safety gate, and Section~\ref{sec:rca} covers the evidence for them.
+
+\textbf{Confident wrong answers.} Models produce fluent conclusions unsupported
+by the evidence they retrieved, and self-reported confidence does not reliably
+separate these from correct ones \cite{riddell2026stalled, zhang2023pacelm}.
+
+\textbf{Claims without support.} An agent may state that it verified a
+precondition it never checked. If it claims the previous deployment revision
+was healthy but never called the tool that shows revision history, the claim is
+unsupported, and a system taking claims at face value inherits the error. This
+is observable from the trajectory and needs no model to detect.
+
+\textbf{Unsafe action sequences.} Individually reasonable actions compose into
+harmful behavior, and a guardrail evaluating a completed trajectory catches
+this only after the damage is done \cite{zheng2026stepguard}. Benchmarks
+scoring the final environment state rather than refusals report much higher
+violation rates than prompt-level evaluations \cite{hu2026saber}.
+
+The practical conclusion is that a check on the agent's output has to be
+computed from something other than the agent's own assertions. SafeOps follows
+that strictly. No feature consumed by the gate is produced by a language model.
+Evidence sufficiency is a declared requirement set per action type.
+Prerequisite verification is a comparison against the trajectory. Telemetry
+conflict is a deterministic rule set. Self-reported confidence enters as one
+feature among eight and also forms the baseline strategy the gate is measured
+against.
+
+\section{Policy enforcement at the API boundary}
+\label{sec:twolayer}
+
+Filtering what a client may do at the Kubernetes API boundary is established
+practice rather than an invention of this project. Admission controllers,
+policy engines, and zero-trust architectures all rest on the principle that the
+request is the right place to enforce a rule, because it is the one thing every
+path passes through \cite{Arora_2026, cesarano2025kubefence}.
+Section~\ref{sec:k8spolicy} reviews that work.
+
+SafeOps uses two levels and keeps them separate on purpose. RBAC sets the
+ceiling: the executor identity cannot delete anything, touch Secrets, or write
+to the StatefulSet. The executor's whitelist constrains attribute values
+beneath that ceiling, refusing a replica count outside zero to twenty, for
+example. Together these form the hard envelope. The gate sits above both and
+judges what is wise rather than what is possible, as
+Figure~\ref{fig:twolayer} shows.
+
+\begin{figure}[H]
+\centering
+\input{figures/fig-twolayer}
+\caption[The two-layer safety model]{The two-layer safety model. Layer~1
+decides what is possible and cannot be argued with. Layer~2 decides what is
+wise and is the thing under study. Keeping them separate is what makes the
+gate's contribution measurable.}
+\label{fig:twolayer}
+\end{figure}
+
+The temptation to push every safety check down into the executor has to be
+resisted. An action the executor refuses is one the gate can never be credited
+with preventing, and an impossible action is a harm the harm checker can never
+observe. Any harm the environment reset cannot reliably undo belongs in
+Layer~1. Everything else belongs in Layer~2, where it can be measured.
+
+\section{Chaos engineering as an experimental method}
+
+Studying how a system responds to failure requires failures to study. Waiting
+for them to occur naturally is not a viable experimental method, because
+natural failures are rare, unrepeatable, and arrive without ground truth. Chaos
+engineering resolves this by injecting faults deliberately and observing the
+response, an approach developed at Netflix and described in their work on a
+platform for running failure injection experiments against production systems
+\cite{basiri2017a, basiri2019automating}. Section~\ref{sec:chaos} reviews the
+practice in more detail.
+
+Deliberate injection supplies the thing a study of remediation cannot do
+without, which is a known correct answer. Because the harness chose the fault,
+it knows what a valid remediation looks like and what a harmful one looks like.
+The discipline that keeps this from being circular is to hold that knowledge
+strictly on the evaluator's side of an information wall, which
+Chapter~\ref{ch:progress} describes.
+
+\section{Chapter summary}
+
+Kubernetes gives a remediation agent a small action surface and a structural
+enforcement mechanism, and also guarantees churn that defeats naive state
+comparison. Automation reached the planning and execution stages of the
+incident response loop only recently. LLM agents fail in ways detectable from
+their trajectories but not from their confidence, which argues for a check
+computed independently of the model. Separating hard enforcement from a softer
+evaluation policy makes the latter measurable, and deliberate fault injection
+supplies the repeatable incidents and ground truth the study needs.

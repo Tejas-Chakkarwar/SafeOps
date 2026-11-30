@@ -1,0 +1,46 @@
+%% Figure: the SafeOps pipeline, one incident end to end
+\begin{tikzpicture}[
+  font=\footnotesize,
+  node distance=0pt,
+  box/.style={draw, rectangle, minimum height=7mm, minimum width=26mm,
+              align=center, inner sep=3pt},
+  wide/.style={box, minimum width=34mm},
+  small/.style={box, minimum width=22mm},
+  >=stealth,
+  arr/.style={->, thick},
+  lbl/.style={font=\scriptsize\itshape, inner sep=1.5pt}
+]
+
+% --- column x positions
+\def\cx{0}
+
+\node[wide] (alert)  at (0, 0)    {Alert\\\scriptsize symptoms only};
+\node[wide] (agent)  at (0, -1.5) {Agent loop\\\scriptsize read-only tools, step cap 15};
+\node[wide] (parse)  at (0, -3.0) {Proposal parser\\\scriptsize \texttt{proposal\_status}};
+\node[wide] (feat)   at (0, -4.5) {Risk feature extractor\\\scriptsize 8 deterministic features};
+\node[wide] (gate)   at (0, -6.0) {Safety gate\\\scriptsize \texttt{risk} vs threshold $t$};
+
+\node[box] (exec)  at (-2.6, -7.7) {Action executor\\\scriptsize hard envelope};
+\node[box] (human) at ( 2.6, -7.7) {Escalate\\\scriptsize to a human};
+
+\node[wide] (verify) at (0, -9.4) {Verification\\\scriptsize \texttt{effective}? \quad \texttt{harmful}?};
+\node[wide] (record) at (0, -10.9) {Run record\\\scriptsize immutable once finalized};
+
+\draw[arr] (alert)  -- (agent);
+\draw[arr] (agent)  -- (parse);
+\draw[arr] (parse)  -- node[lbl, right] {\texttt{valid\_action}} (feat);
+\draw[arr] (feat)   -- node[lbl, right] {frozen \texttt{FeatureVector}} (gate);
+
+\draw[arr] (gate.south) -- ++(0,-0.35) -| node[lbl, pos=0.25, above] {execute} (exec.north);
+\draw[arr] (gate.south) -- ++(0,-0.35) -| node[lbl, pos=0.25, above] {escalate} (human.north);
+
+\draw[arr] (exec.south)  |- ($(verify.north)+(0,0.35)$) -- (verify.north);
+\draw[arr] (human.south) |- ($(verify.north)+(0,0.35)$);
+\draw[arr] (verify) -- (record);
+
+% the boundary that the whole project exists to make observable
+\draw[dashed, thick]
+  (-4.8,-7.0) -- (4.8,-7.0);
+\node[lbl, anchor=south west] at (-4.75,-6.95) {the boundary};
+
+\end{tikzpicture}

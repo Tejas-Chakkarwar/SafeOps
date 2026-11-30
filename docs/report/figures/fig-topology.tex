@@ -1,0 +1,41 @@
+%% Figure: the testbed and the two graph closures
+\begin{tikzpicture}[
+  font=\footnotesize,
+  svc/.style={draw, rectangle, rounded corners=2pt, minimum height=8mm,
+              minimum width=20mm, align=center},
+  db/.style={draw, cylinder, shape border rotate=90, aspect=0.25,
+             minimum height=12mm, minimum width=18mm, align=center,
+             inner sep=2pt},
+  >=stealth,
+  arr/.style={->, thick},
+  lbl/.style={font=\scriptsize\itshape}
+]
+
+\node[svc] (load) at (-5.2,0)  {Workload\\generator};
+\node[svc] (gw)   at (-2.6,0)  {gateway};
+\node[svc] (ord)  at (0,0)     {orders};
+\node[svc] (inv)  at (2.8,1.0)  {inventory};
+\node[svc] (pay)  at (2.8,0.0)  {payment};
+\node[db]  (pg)   at (2.8,-1.3) {Postgres\\\scriptsize StatefulSet};
+
+\draw[arr] (load) -- (gw);
+\draw[arr] (gw)   -- (ord);
+\draw[arr] (ord)  -- (inv);
+\draw[arr] (ord)  -- (pay);
+\draw[arr] (ord)  -- (pg);
+
+\node[lbl, anchor=north] at (0,-2.2)
+  {\texttt{depends\_on} edges point from caller to callee};
+
+\node[anchor=north west, text width=112mm, font=\scriptsize] at (-5.4,-2.7)
+  {$\mathit{incident\_scope}(t) = \{t\} \cup \mathit{dependencies}(t)$ ---
+   what an action may legitimately touch. An \texttt{orders} alert may be
+   caused by anything \texttt{orders} calls, so acting on \texttt{inventory},
+   \texttt{payment}, or \texttt{postgres} is in scope; acting on
+   \texttt{gateway} is not.\\[3pt]
+   $\mathit{blast\_radius\_set}(t) = \{t\} \cup \mathit{dependents}(t)$ ---
+   what an action can break. Changing \texttt{inventory} can break
+   \texttt{orders}, which can break \texttt{gateway}, so all three sit in the
+   blast radius of an action on \texttt{inventory}.};
+
+\end{tikzpicture}
