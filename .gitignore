@@ -21,3 +21,9 @@ __pycache__/
 
 # Local cluster credentials and rendered bootstrap files (decision 0006). Never commit.
 .safeops/
+
+# CS297 literature working notes. Reading records and candidate design ideas
+# drawn from the papers, kept beside the code for convenience. Not project
+# artifacts: anything here that earns a place in the project becomes a numbered
+# decision record instead.
+docs/literature/
