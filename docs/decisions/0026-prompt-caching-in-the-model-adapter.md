@@ -102,7 +102,7 @@ tokens_in = usage.input_tokens
 
 ### 4.2 `model_calls` is the authoritative usage evidence in version 3
 
-Today `schema._evidence_problems` derives run totals from the trajectory (`safeops/experiment/schema.py:662-669`):
+Today `schema._evidence_problems` derives run totals from the trajectory:
 
 ```python
 for key in ("tokens_in", "tokens_out"):
@@ -114,7 +114,7 @@ for key in ("tokens_in", "tokens_out"):
 
 That rule cannot survive Milestone 9, for two independent reasons.
 
-**A trajectory step is not a provider call.** `TrajectoryStep` means "one read-only tool call the agent made" (`safeops/domain.py:40`). The request producing the final proposal, a refusal, or a provider failure makes no tool call at all, so its tokens have nowhere to go and the totals would silently omit them. 0027 §4 makes this structural: there is always at least one more provider call than there are trajectory steps.
+**A trajectory step is not a provider call.** `TrajectoryStep` means "one read-only tool call the agent made" (`domain.TrajectoryStep`). The request producing the final proposal, a refusal, or a provider failure makes no tool call at all, so its tokens have nowhere to go and the totals would silently omit them. 0027 §4 makes this structural: there is always at least one more provider call than there are trajectory steps.
 
 **One provider call can produce several trajectory steps.** Parallel tool use is on by default, and a single assistant turn may contain several `tool_use` blocks. Usage is reported per request, not per block, so per-step attribution is not merely missing, it is undefined. 0027 disables parallel tool use, which restores a one-to-one mapping for tool turns, but the final call still has no step, so the mapping is never total.
 
@@ -145,7 +145,7 @@ Being inside the record does not make it reachable. `model_calls` is harness and
 
 §9 allows three retries with backoff before `provider_failure`. An attempt that fails before the provider returns a response carries no `usage` at all, so a ledger of mandatory integers cannot represent it, and substituting zero would quietly understate the campaign's cost.
 
-The repository already settled this question once. `_known_total` (`records.py:75-83`) exists because of it:
+The repository already settled this question once. `records._known_total` exists because of it:
 
 ```python
 def _known_total(steps: list[dict] | None, key: str) -> int | None:
@@ -182,7 +182,7 @@ Recording failed attempts rather than omitting them keeps `call_index` an honest
 
 §4.4 requires an entry for every attempt, including the ones that fail. The current Milestone 9 boundary cannot deliver that.
 
-`Agent.investigate()` returns `(raw_model_output, trajectory)` (`safeops/agent/loop.py`), and the runner receives it only on a normal return (`safeops/experiment/runner.py:242`). The line after it is the one that matters:
+`Agent.investigate()` returns `(raw_model_output, trajectory)` (`safeops/agent/loop.py`), and the runner receives it only on a normal return (`ExperimentRunner.run`, at the agent stage). The line after it is the one that matters:
 
 ```python
 raw_output, trajectory = self.agent.investigate(context)
@@ -243,7 +243,7 @@ No `cost_usd` field, per §12: store tokens, derive cost at analysis time from v
 
 1. **Re-verify the provider's caching parameters before the prompt is frozen.** The minimum cacheable prefix length is the one that would silently disable caching if the chosen model has a higher threshold than the prefix is long; a prompt below the minimum is processed uncached with no error. Detection is that both cache counters come back zero.
 
-2. **What `totals.agent_seconds` measures.** The field exists (`safeops/experiment/schema.py:304`) and the writer leaves it `None` (`records.py:435`). Milestone 9 populates it, so its definition has to be settled before Milestone 10 reports runtime.
+2. **What `totals.agent_seconds` measures.** The field exists (`schema.Totals`) and the writer leaves it `None` (`records`' writer). Milestone 9 populates it, so its definition has to be settled before Milestone 10 reports runtime.
 
    The intended meaning is **wall-clock duration of `Agent.investigate`**, covering provider calls, tool execution, and retry backoff. Summing `model_calls[*].latency_ms` would be the tempting alternative and is the wrong one: it omits the time spent running the eight read-only tools against the cluster and the backoff between retries, both of which are part of how long an investigation actually takes. Confirm and record before the pilot freeze.
 

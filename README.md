@@ -85,7 +85,7 @@ make cluster-down
 
 | Path | Contents |
 |---|---|
-| `safeops/` | The system: CLI, environment lifecycle, snapshots, faults, run records, the effectiveness and harm verifiers, and later the agent, gate and executor |
+| `safeops/` | The system: CLI, environment lifecycle, snapshots, faults, run records, the effectiveness and harm verifiers, the risk gate and the executor, and later the agent |
 | `testbed/` | The testbed services and load generator (Python), built into reproducible images |
 | `manifests/`, `kind/` | Kubernetes manifests, Helm values, the kind cluster definition |
 | `config/` | Topology, desired state, workload and cluster configuration; changing these changes the experimental condition |

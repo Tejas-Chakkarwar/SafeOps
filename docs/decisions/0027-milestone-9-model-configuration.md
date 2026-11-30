@@ -31,7 +31,7 @@ This loses nothing the experiment relied on. `temperature: 0.0` expressed an int
 
 ## 3. Tool-call cardinality is frozen, not left to implementation
 
-**Parallel tool use is on by default**, and a single assistant turn may contain several `tool_use` blocks. SafeOps defines one `TrajectoryStep` as one tool call (`safeops/domain.py:40`), so with parallel calls left on, one model turn could produce three trajectory steps. Three consequences, all bad:
+**Parallel tool use is on by default**, and a single assistant turn may contain several `tool_use` blocks. SafeOps defines one `TrajectoryStep` as one tool call (`domain.TrajectoryStep`), so with parallel calls left on, one model turn could produce three trajectory steps. Three consequences, all bad:
 
 - The step cap of 15 (§11.4) stops having a single meaning.
 - Provider usage is reported per request, not per `tool_use` block, so per-step token attribution becomes undefined. This is half of 0026 §4.2's argument.
@@ -51,7 +51,7 @@ This loses nothing the experiment relied on. `temperature: 0.0` expressed an int
 
 ## 4. What the 15-step cap counts
 
-Disabling parallel tool use removes one ambiguity. It does not remove this one, and the count is load-bearing: `safeops/experiment/runner.py:248` rejects a run whose declared `trajectory_steps` disagrees with the recorded trajectory length, and `safeops/agent/parser.py:134` passes the same count into proposal validation, where it bounds which evidence indices are acceptable. An unsettled definition therefore propagates into what counts as valid evidence.
+Disabling parallel tool use removes one ambiguity. It does not remove this one, and the count is load-bearing: `ExperimentRunner.run`'s trajectory-count check rejects a run whose declared `trajectory_steps` disagrees with the recorded trajectory length, and `parser.parse` passes the same count into proposal validation, where it bounds which evidence indices are acceptable. An unsettled definition therefore propagates into what counts as valid evidence.
 
 **The definition:**
 
@@ -189,9 +189,10 @@ provider                 Anthropic Claude API
 model_id                 claude-sonnet-5-5     # pinned, never a floating alias
 max_tokens               chosen at M9 (§14)
 thinking                 adaptive, display: "omitted"
-effort                   high
+effort                   high, sent as output_config.effort
 temperature/top_p/top_k  omitted
 tool_choice              auto, disable_parallel_tool_use: true
+                         (disable_parallel_tool_use nests inside tool_choice)
 fallbacks                omitted
 max_steps                15
 prompt                   frozen, hash recorded (0026 §1)
@@ -203,13 +204,15 @@ cache policy             per 0026 §3
 
 **A pinned model ID, never an alias.** Dateless identifiers from this generation are fixed snapshots rather than moving aliases, so `claude-sonnet-5-5` qualifies. An alias that moved to a new snapshot mid-campaign would change the experimental condition silently.
 
+**Two serialisation traps.** Effort is `output_config.effort`, nested, not a bare top-level `effort` field. And `adaptive` is a value for `thinking.type`, never for `effort`; the two controls are separate and passing one where the other belongs is a documented mistake.
+
 ## 10. Configuration is constant within one investigation
 
 For the duration of a single `Agent.investigate` call, every value in §9 is constant. Two reasons, both load-bearing.
 
 **Provenance.** An investigation is one experimental unit. A configuration that changes between step 3 and step 9 means the unit has no single condition, and the record's single `model_parameters` block would be a fiction.
 
-**Caching.** Changing thinking mode, effort or `tool_choice` mid-loop invalidates the cached prefix, so the loop pays full price for a trajectory it had already cached. 0026's breakpoint policy assumes this constancy.
+**Caching.** Changing thinking mode, effort or `tool_choice` mid-loop invalidates the cached prefix, so the loop pays full price for a trajectory it had already cached. The provider documents this for effort specifically — "changing the top-level effort value between requests can invalidate all or part of the prompt cache," with the advice to pick a level at the start and hold it — and 0026's breakpoint policy assumes the same constancy for the rest.
 
 ## 11. The conversation is append-only
 
@@ -247,7 +250,7 @@ Milestone 9 inherits these. Collected here so the adapter's author does not redi
 | The API key comes from an environment variable and enters no file, log, record, test or commit | CLAUDE.md |
 | A malformed `AgentOutput` envelope is a harness bug, never `invalid_output` | `safeops/agent/output.py` |
 
-The `ToolContext` row is the one carried forward from Milestone 8's closure and the only one needing a code change rather than adherence.
+The `ToolContext` row is the only obligation in this table carried forward specifically from Milestone 8's closure. The remaining rows are existing contracts that Milestone 9 implements or preserves as applicable — several of them, such as retry handling, the stop-reason mapping and the real termination paths, are substantial Milestone 9 work in their own right.
 
 ## 13. Acceptance tests for Milestone 9
 
@@ -271,7 +274,7 @@ The `ToolContext` row is the one carried forward from Milestone 8's closure and 
 
 Two values are deliberately not fixed here because they need the real provider to settle. They are **open until the Milestone 9 provider freeze, and closed before the first pilot run.** The chosen values are appended to this decision and frozen with the rest of §9. An open question is acceptable; the implementation quietly picking whatever works is not.
 
-1. **`max_tokens`.** Choose it from observed `usage.output_tokens`, observed `stop_reason`, visible proposal sizes and measured headroom during the Milestone 9 provider spike — not from proposal sizes alone, because adaptive thinking consumes the same budget even when its text is omitted. **No pilot or final-campaign run may terminate because `max_tokens` was too small**, and if one does, §7 makes it a harness failure rather than an agent mistake.
+1. **`max_tokens`.** Choose it from observed `usage.output_tokens`, observed `stop_reason`, visible proposal sizes and measured headroom during the Milestone 9 provider spike — not from proposal sizes alone, because thinking counts toward `max_tokens` even when the thinking content is not returned, which is exactly the configuration §5 freezes. The provider's own guidance for agentic work on this model is to set it generously, with 128,000 the model's maximum. **No pilot or final-campaign run may terminate because `max_tokens` was too small**, and if one does, §7 makes it a harness failure rather than an agent mistake.
 2. **Tool-input `strict` mode.** The provider offers schema-strict tool inputs, recommended alongside `tool_choice: auto`, which would remove a class of malformed tool calls. Two checks before adopting it: that all eight tool argument schemas (`safeops/tools/contracts.py`) serialise into the restricted JSON-Schema subset strict mode accepts, and what it changes about `invalid_output` for tool arguments as distinct from the proposal JSON. The contracts already validate arguments themselves, so this is defence in depth rather than a necessity. Note that enabling it changes `tool_schema_hash` (0026 §1).
 
 Not open, and not blocking Milestone 9:
