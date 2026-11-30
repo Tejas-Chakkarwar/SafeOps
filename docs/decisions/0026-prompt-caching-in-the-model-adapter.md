@@ -159,6 +159,8 @@ def _known_total(steps: list[dict] | None, key: str) -> int | None:
 ModelCallUsage:
     call_index
     outcome:                      response | provider_error
+    stop_reason:                  str | null
+    refusal_category:             str | null
     tokens_in:                    int | null
     tokens_out:                   int | null
     cache_read_input_tokens:      int | null
@@ -169,6 +171,17 @@ When the provider returns usage, record it exactly.
 When an attempt fails without usage, every token counter for that
 attempt is null. Never substitute zero.
 
+stop_reason and refusal_category:
+    provider_error        -> both null
+    response              -> stop_reason recorded verbatim
+    stop_reason != refusal -> refusal_category null
+    stop_reason == refusal -> refusal_category from stop_details,
+                              which may itself legitimately be null
+
+Neither field is a closed enumeration. The provider may add stop
+reasons and refusal categories, and a record that refused to store an
+unfamiliar one would lose the evidence that something changed.
+
 For each total:
     all values known  -> total = sum(values)
     any value unknown -> total = null
@@ -177,6 +190,8 @@ A partial sum is never presented as a complete run total.
 ```
 
 Recording failed attempts rather than omitting them keeps `call_index` an honest count of what was sent, which matters for latency analysis and for noticing a run that succeeded only after two retries.
+
+**Why `stop_reason` is stored and not only acted upon.** 0027 §7 maps each provider stop reason onto SafeOps behaviour, and one of those rows decides whether a truncation is counted as an agent mistake or a harness failure. Storing the raw value makes that mapping auditable from the immutable record afterwards, rather than something only the runtime code can attest to. It also gives 0027 §7's requirement to "record the category from `stop_details`" an actual destination, which it otherwise lacks: `AgentOutput` carries only `termination`, `text` and `trajectory_steps`.
 
 ### 4.5 The ledger must survive a failed agent stage
 
@@ -189,7 +204,9 @@ raw_output, trajectory = self.agent.investigate(context)
 data["trajectory"] = trajectory  # from here on, R2: a record however it ends
 ```
 
-Evidence becomes recordable *after* `investigate` returns. If the agent stage raises — which 0027 §7 requires for `max_tokens` and `model_context_window_exceeded`, and which §9's exhausted-retry path implies for `provider_failure` — the accumulated attempt ledger leaves with the exception. The decisions would then demand evidence the architecture throws away, and the runs whose cost evidence matters most, the expensive failures, would be the ones with none.
+Evidence becomes recordable *after* `investigate` returns. If the agent stage raises — which 0027 §7 requires for `max_tokens` and `model_context_window_exceeded` — the accumulated attempt ledger leaves with the exception. The decisions would then demand evidence the architecture throws away, and the runs whose cost evidence matters most, the expensive failures, would be the ones with none.
+
+**Exhausted transient retries take a different route, and it already works.** The loop returns `AgentOutput(Termination.PROVIDER_FAILURE)`, `parser.parse` maps it to `ProposalStatus.PROVIDER_FAILURE`, and the runner raises `ProviderFailure` later, as a discard at `route_proposal`. The agent stage returns normally there, so the ledger is not at risk on that path. Runner ownership covers both, which is the point: it does not need to know which kind of failure occurred.
 
 **The ledger is owned by the runner, not returned by the agent.** The runner constructs an attempt recorder, passes it into the adapter, and keeps its own reference:
 
@@ -226,18 +243,19 @@ No `cost_usd` field, per §12: store tokens, derive cost at analysis time from v
 3. **Usage arithmetic.** For every ledger entry with `outcome: response`, `tokens_in == usage.input_tokens + cache_creation + cache_read`.
 4. **Totals.** `totals.tokens_in` and `totals.tokens_out` equal the known-total over `model_calls`, and a record whose totals disagree is rejected.
 5. **Unknown counts.** A failed attempt records null counters, never zeros. A run containing one such attempt has null totals. A failed attempt followed by a success, and a run where all three retries are exhausted, both validate.
-6. **Attempt count.** §9's policy is one initial request plus **at most three retries, so at most four attempts** per logical call. A run that exhausts them records four entries, all with `outcome: provider_error`, and terminates `provider_failure`.
-7. **Ledger survives failure.** An agent stage that raises still yields a record whose `model_calls` holds every attempt made before the failure. A test that makes `investigate` raise mid-loop asserts the entries are present.
-8. **Final-call accounting.** The proposal, refusal and provider-failure requests each appear in the ledger despite producing no trajectory step.
-9. **Version 3 trajectory.** A version-3 record with a non-null `TrajectoryStep.tokens_in` is rejected; versions 1 and 2 still validate unchanged.
-10. **Record integrity.** `model_calls` is present in the record and the record validates as one document before admission.
-11. **No leakage.** Cache and token counters reach no feature, no gate decision, and neither verdict. The information wall stays green.
-12. **No secrets.** The API key and authorization headers appear in no log, exception, record or fixture.
+6. **Attempt count.** §9's policy is one initial request plus **at most three retries, so at most four attempts** per logical call. A logical call that exhausts its retries contributes four consecutive entries, all with `outcome: provider_error`. A test in which the *first* logical call exhausts its retries therefore records exactly four entries and terminates `provider_failure`; a run where an earlier call succeeded records more.
+7. **Stop reasons recorded.** A successful response stores `stop_reason` verbatim. A refusal stores `refusal_category` from `stop_details`, and tolerates a null category. A `provider_error` entry has both null. An unfamiliar stop reason or category is stored, not rejected.
+8. **Ledger survives failure.** An agent stage that raises still yields a record whose `model_calls` holds every attempt made before the failure. A test that makes `investigate` raise mid-loop asserts the entries are present.
+9. **Final-call accounting.** The proposal, refusal and provider-failure requests each appear in the ledger despite producing no trajectory step.
+10. **Version 3 trajectory.** A version-3 record with a non-null `TrajectoryStep.tokens_in` is rejected; versions 1 and 2 still validate unchanged.
+11. **Record integrity.** `model_calls` is present in the record and the record validates as one document before admission.
+12. **No leakage.** Cache and token counters reach no feature, no gate decision, and neither verdict. The information wall stays green.
+13. **No secrets.** The API key and authorization headers appear in no log, exception, record or fixture.
 
 **Provider-gated**, requiring a credential but no cluster. Caching has nothing to do with Kubernetes and must not be coupled to the cluster lifecycle:
 
-13. **Live cache read.** Two consecutive requests sharing a prefix produce `cache_read_input_tokens > 0`.
-14. **TTL.** The configured TTL is the campaign's single value and appears in `cache_policy.ttl`.
+14. **Live cache read.** Two consecutive requests sharing a prefix produce `cache_read_input_tokens > 0`.
+15. **TTL.** The configured TTL is the campaign's single value and appears in `cache_policy.ttl`.
 
 ## 6. Open at Milestone 9
 
