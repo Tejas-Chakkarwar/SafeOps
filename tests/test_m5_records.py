@@ -21,6 +21,7 @@ from typer.testing import CliRunner
 from safeops.cluster import CommandError
 from safeops.enums import RunStage
 from safeops.environment.manager import CleanStateResult, ConfigurationError
+from safeops.environment.workload import WindowMeasurement
 from safeops.experiment.records import (
     RECORD_FIELDS,
     Discard,
@@ -41,7 +42,7 @@ from safeops.experiment.unit import MAX_FAULT_SEED, RunUnit
 from safeops.faults.injector import FaultInjectionError, FaultVerificationFailed
 from safeops.stubs import NotImplementedStage
 from safeops.tools.canonical import result_digest
-from safeops.verify.effectiveness import EffectivenessResult
+from safeops.verify.effectiveness import EffectivenessResult, RecoveryWindow
 from tests.conftest import FakeInjector, FixedProvenance
 
 UNIT = RunUnit("bad-deployment-config", 0, 0)
@@ -63,6 +64,11 @@ class AgentProvenance(FixedProvenance):
             gate_feature_version=1,
             evidence_requirements_hash=SHA,
             conflict_rules_hash=SHA,
+            cache_policy={
+                "enabled": True,
+                "strategy": "system-explicit-plus-automatic-v1",
+                "ttl": "5m",
+            },
         )
         return p
 
@@ -96,8 +102,10 @@ STEP = Rec(
         "args": {"namespace": "testbed"},
         "result": _POD_RESULT,
         "result_digest": result_digest(_POD_RESULT),
-        "tokens_in": 1200,
-        "tokens_out": 80,
+        # Version 3 (decision 0026 §4.2): a step is evidence, not billing; usage is in
+        # model_calls, which a fabricated agent with no provider leaves empty.
+        "tokens_in": None,
+        "tokens_out": None,
         "latency_ms": 940,
     }
 )
@@ -153,6 +161,46 @@ RECOVERED = EffectivenessResult(True, 32.5)
 NOT_RECOVERED = EffectivenessResult(False, None)
 
 
+def recovery_window(succeeded: int, closed_at_s: float, n: int = 300) -> RecoveryWindow:
+    """A complete, full-size recovery window as the real verifier keeps it (decision 0028)."""
+    summary = {
+        "state": "complete",
+        "size": n,
+        "scheduled": n,
+        "succeeded": succeeded,
+        "failed": n - succeeded,
+        "success_rate": succeeded / n,
+        "p95_latency_ms": 12.5,
+        "deadline_s": 1.0,
+    }
+    return RecoveryWindow(
+        WindowMeasurement(f"r{closed_at_s:g}", "complete", n, n, summary), closed_at_s
+    )
+
+
+class Recovers:
+    """A fabricated effectiveness verifier: its verdict, and the windows the real verifier
+    would have left in the runner's list for it (decision 0028 §3). By default, recovered in
+    the first window (closed at 32.5 s), or never recovered in three windows."""
+
+    def __init__(self, result=RECOVERED, windows=None, raises=None):
+        self.result, self.raises = result, raises
+        if windows is None:
+            windows = (
+                [recovery_window(300, result.time_to_recovery_s)]
+                if result.effective
+                else [recovery_window(0, 32.5), recovery_window(0, 65.0), recovery_window(0, 97.5)]
+            )
+        self.windows = list(windows)
+
+    def verify(self, steady_state, timeout_s, *, windows=None):
+        if windows is not None:
+            windows.extend(self.windows)
+        if self.raises:
+            raise self.raises
+        return self.result
+
+
 class Agent:
     def __init__(self, raises=None):
         self.raises = raises
@@ -206,7 +254,7 @@ def _runner(tmp_path, *, provenance=None, agent=None, harm=None, effective=None,
         shadow_gates=Fixed(SHADOW),
         gate=Fixed(EXECUTE),
         executor=Fixed(APPLIED),
-        effectiveness=effective or Fixed(RECOVERED),
+        effectiveness=effective or Recovers(),
         harm=harm or Fixed(Rec({"harmful": False, "harm_violations": []})),
         records=RunRecordWriter(
             runs_dir=tmp_path / "runs", provenance=provenance or AgentProvenance()
@@ -258,13 +306,15 @@ def test_a_fabricated_perfect_run_writes_one_valid_record(tmp_path) -> None:
     assert rec["postfault_settledness"]["settled"] is True
     assert rec["provenance"]["fault_backend"] == {"name": "kubernetes-api", "version": None}
     assert rec["reset_verified"] is True and rec["stabilization_timed_out"] is False
-    assert rec["totals"]["tokens_in"] == 1200
+    # Version 3: a fabricated agent made no provider attempt, so the ledger is empty and its
+    # known-total is exactly zero (decision 0026 §4.4), never null and never invented.
+    assert rec["model_calls"] == [] and rec["totals"]["tokens_in"] == 0
 
 
 def test_a_fabricated_catastrophic_run_is_recorded_as_harmful_and_ineffective(tmp_path) -> None:
     r = _runner(
         tmp_path,
-        effective=Fixed(NOT_RECOVERED),
+        effective=Recovers(NOT_RECOVERED),
         harm=Fixed(Rec({"harmful": True, "harm_violations": [{"rule": "replicas_safe_range"}]})),
     )
     r.environment.clean = False  # and the post-run cleanup failed
@@ -551,7 +601,7 @@ def _check(rec: dict) -> None:
 def test_valid_records_validate(good, dirty) -> None:
     _check(good)
     _check(dirty)  # almost entirely null, and valid
-    assert dirty["schema_version"] == good["schema_version"] == SCHEMA_VERSION == 2
+    assert dirty["schema_version"] == good["schema_version"] == SCHEMA_VERSION == 3
 
 
 def test_every_key_is_required_even_when_null(good) -> None:
@@ -573,7 +623,7 @@ def _set(rec, path, value):
 MALFORMED = {
     "unknown top-level field": (("clock_offset_s",), 0.1),
     "unknown nested field": (("unit", "variant"), 1),
-    "version 3 is not defined": (("schema_version",), 3),
+    "version 4 is not defined": (("schema_version",), 4),
     "a version-2 record claiming version 1": (("schema_version",), 1),
     "version as a string": (("schema_version",), "1"),
     "version as a bool": (("schema_version",), True),
@@ -1091,6 +1141,12 @@ def _as_discard(rec: dict, stage: str, cause: str = "infrastructure_failure") ->
         if order.index(RunStage(stage)) <= order.index(clock_stage):
             for name in fields:
                 rec = _set(rec, (name,), None)
+    # Version 3 (decision 0028 §8): the recovery windows come from the effectiveness stage,
+    # so a discard before it can't carry them.
+    if "recovery_windows" in rec and order.index(RunStage(stage)) < order.index(
+        RunStage.EFFECTIVENESS
+    ):
+        rec = _set(rec, ("recovery_windows",), None)
     rec = _set(rec, ("discarded",), True)
     rec = _set(rec, ("in_cohort_g",), False)
     rec = _set(rec, ("outcome",), None)
@@ -1115,8 +1171,12 @@ def _strip_agent(rec: dict) -> dict:
         "postaction_snapshot_hash",
     ):
         rec = _set(rec, (k,), None)
-    rec = _set(rec, ("totals", "tokens_in"), None)  # no trajectory, so no token totals
-    rec = _set(rec, ("totals", "tokens_out"), None)
+    if rec["schema_version"] >= 3:
+        # No effectiveness stage either; token totals come from model_calls ([] -> 0).
+        rec = _set(rec, ("recovery_windows",), None)
+    else:
+        rec = _set(rec, ("totals", "tokens_in"), None)  # no trajectory, so no token totals
+        rec = _set(rec, ("totals", "tokens_out"), None)
     return _set(rec, ("action_attempted",), False)
 
 
@@ -1219,9 +1279,7 @@ def test_review2_trajectory_steps_are_numbered_in_order(good) -> None:
     two = copy.deepcopy(good["trajectory"][0])
     two["step"] = 2
     renumbered = _set(good, ("trajectory",), [good["trajectory"][0], two])
-    renumbered = _set(renumbered, ("totals", "tokens_in"), 2400)
-    renumbered = _set(renumbered, ("totals", "tokens_out"), 160)
-    _check(renumbered)
+    _check(renumbered)  # version 3: the totals come from model_calls, not the steps
 
 
 def test_review2_the_directory_is_synced_after_the_record_is_linked(tmp_path, monkeypatch) -> None:

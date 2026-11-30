@@ -49,6 +49,31 @@ def _one_record(directory):
     return json.loads(paths[0].read_text()), load_record(paths[0])
 
 
+class RealPlusAgentProvenance(ProvenanceSource):
+    """Real run-independent provenance plus the fabricated agent, gate and adapter provenance
+    of tests.test_m5_records.AgentProvenance (the stages Milestones 8-9 fabricate here)."""
+
+    def collect(self):
+        from tests.test_m5_records import AgentProvenance
+
+        p = super().collect()
+        fabricated = AgentProvenance().collect()
+        for key in (
+            "provider",
+            "model_id",
+            "model_parameters",
+            "prompt_hash",
+            "tool_schema_hash",
+            "action_semantics_hash",
+            "gate_feature_version",
+            "evidence_requirements_hash",
+            "conflict_rules_hash",
+            "cache_policy",
+        ):
+            p[key] = fabricated[key]
+        return p
+
+
 def _check_real_provenance(prov: dict) -> None:
     assert re.fullmatch(r"[0-9a-f]{40}", prov["safeops_commit"])
     assert prov["kubernetes_version"] and prov["kubernetes_version"].startswith("v1.")
@@ -121,6 +146,12 @@ def test_a_real_silent_non_injection_writes_one_valid_discard_record(env, tmp_pa
     assert raw["steady_state"]["succeeded"] >= 297
     assert raw["fault_verified"] is False and len(raw["fault_verification"]["observations"]) == 3
     assert raw["alert"] is None and raw["trajectory"] is None and raw["outcome"] is None
+    # Version 3 (decisions 0026, 0028): a pre-agent discard, no provider attempt, no window
+    # (the symptom never held), no recovery stage, and null agent provenance.
+    assert raw["schema_version"] == 3 and raw["model_calls"] == []
+    assert raw["fault_verification_window"] is None and raw["recovery_windows"] is None
+    assert raw["totals"]["tokens_in"] == 0 and raw["provenance"]["cache_policy"] is None
+    assert raw["provenance"]["provider"] is None and raw["provenance"]["model_id"] is None
     _check_real_provenance(raw["provenance"])
     print(f"\n  discard record: {record.discard_reason.cause} at {record.discard_reason.stage}")
 
@@ -133,34 +164,15 @@ def test_a_real_run_with_fabricated_agent_stages_writes_one_complete_record(env,
         EXECUTE,
         FEATURES,
         PROPOSAL,
-        RECOVERED,
         SHADOW,
         Agent,
-        AgentProvenance,
         Fixed,
         Rec,
+        Recovers,
         Through,
     )
 
     real = build_runner()
-
-    class RealPlusAgentProvenance(ProvenanceSource):
-        def collect(self):
-            p = super().collect()
-            fabricated = AgentProvenance().collect()
-            for key in (
-                "provider",
-                "model_id",
-                "model_parameters",
-                "prompt_hash",
-                "tool_schema_hash",
-                "action_semantics_hash",
-                "gate_feature_version",
-                "evidence_requirements_hash",
-                "conflict_rules_hash",
-            ):
-                p[key] = fabricated[key]
-            return p
 
     runner = Through(
         environment=real.environment,
@@ -173,7 +185,7 @@ def test_a_real_run_with_fabricated_agent_stages_writes_one_complete_record(env,
         shadow_gates=Fixed(SHADOW),
         gate=Fixed(EXECUTE),
         executor=Fixed(APPLIED),  # fabricated: claims applied, touches nothing
-        effectiveness=Fixed(RECOVERED),
+        effectiveness=Recovers(),  # fabricated, with the windows it claims (decision 0028)
         harm=Fixed(Rec({"harmful": False, "harm_violations": []})),
         records=RunRecordWriter(runs_dir=tmp_path / "runs", provenance=RealPlusAgentProvenance()),
     )
@@ -217,7 +229,15 @@ def test_a_real_run_with_fabricated_agent_stages_writes_one_complete_record(env,
     ], events
     assert env.verify_clean_state().clean  # the real post-run reset removed the fault
     raw, record = _one_record(tmp_path / "runs")
-    assert raw["schema_version"] == 2
+    # Version 3 (decisions 0026, 0028): the real fault-verification window, linked to its one
+    # held observation and sized by it; no provider attempt, since no model ran.
+    assert raw["schema_version"] == 3 and raw["model_calls"] == []
+    assert raw["totals"]["tokens_in"] == 0 and raw["totals"]["agent_seconds"] is None
+    window = raw["fault_verification_window"]
+    (held,) = [o for o in raw["fault_verification"]["observations"] if o["held"]]
+    assert window["window_id"] == held["window_id"] and window["state"] == "complete"
+    assert window["size"] == window["scheduled"] == held["attempts"] == 300
+    assert raw["provenance"]["cache_policy"]["ttl"] == "5m"
     for name in ("clock_before_load", "clock_after_measurements"):
         assert -5 < raw[name]["offset_s"] < 5, raw[name]
     assert raw["clock_change"]["interpretation"] in ("change_detected", "no_change_detected")

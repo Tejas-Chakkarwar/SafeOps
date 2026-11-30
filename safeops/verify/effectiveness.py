@@ -16,6 +16,10 @@ the workload generator that is already running (decision 0009), never Prometheus
   RecoveryMeasurementError: the run is an infrastructure_failure discard, never
   ``effective = false``.
 
+Every window measured is also kept (decision 0028 §3), in the caller's list, appended the
+moment it closes and before it is judged, so a window that then raises still reaches the
+record. The list is evidence only: nothing here or downstream derives a verdict from it.
+
 Nothing here reads or computes harm (Rule 13).
 """
 
@@ -69,6 +73,19 @@ class EffectivenessResult:
         return {"effective": self.effective, "time_to_recovery_s": self.time_to_recovery_s}
 
 
+@dataclass(frozen=True)
+class RecoveryWindow:
+    """One recovery window as measured, and when it closed: monotonic seconds from the start
+    of ``verify`` (decision 0028 §3). For the first passing window this is exactly
+    ``time_to_recovery_s``: the verifier computes it once and uses it for both."""
+
+    measurement: WindowMeasurement
+    closed_at_s: float
+
+    def to_record(self) -> dict:
+        return {**self.measurement.to_record(), "closed_at_s": self.closed_at_s}
+
+
 def _window_problem(m: WindowMeasurement, s: WorkloadSettings) -> str | None:
     """Why ``m`` is not a valid, complete, full-size decision-0009 window, or None. The
     state string alone is not trusted: the counts are checked again here."""
@@ -89,8 +106,20 @@ class EffectivenessVerifier:
         self.workload = workload
         self._clock = clock
 
-    def verify(self, steady_state: SteadyState, timeout_s: float) -> EffectivenessResult:
-        """Measure recovery for up to ``timeout_s`` seconds (decision 0024 §2-§4)."""
+    def verify(
+        self,
+        steady_state: SteadyState,
+        timeout_s: float,
+        *,
+        windows: list[RecoveryWindow] | None = None,
+    ) -> EffectivenessResult:
+        """Measure recovery for up to ``timeout_s`` seconds (decision 0024 §2-§4).
+
+        ``windows`` is the caller's evidence list (the runner owns it, decision 0028 §3): each
+        measured window is appended as soon as it closes, before it is checked, so the windows
+        measured before a RecoveryMeasurementError survive it. Appending never changes what
+        is measured, when, or the verdict."""
+        windows = [] if windows is None else windows
         if not isinstance(steady_state, SteadyState):
             raise TypeError("verify needs the run's pre-fault SteadyState")
         s = self.workload.settings
@@ -122,6 +151,8 @@ class EffectivenessVerifier:
         while schedule_time + window_s <= deadline:
             m = self.workload.measure_recovery_window()
             close_time = self._clock()
+            closed_at_s = float(close_time - start)
+            windows.append(RecoveryWindow(m, closed_at_s))
             problem = _window_problem(m, s)
             if problem is not None:
                 raise RecoveryMeasurementError(f"recovery window not validly measured: {problem}")
@@ -131,6 +162,6 @@ class EffectivenessVerifier:
                     f" {timeout_s:g}s recovery deadline (decision 0024, late-window amendment)"
                 )
             if m.summary["succeeded"] >= steady_state.min_successes:
-                return EffectivenessResult(True, close_time - start)
+                return EffectivenessResult(True, closed_at_s)
             schedule_time = self._clock()
         return EffectivenessResult(False, None)

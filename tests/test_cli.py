@@ -80,6 +80,7 @@ _CLIENT_LIBRARIES = (
     "anthropic",
     "openai",
     "httpx",
+    "httpx2",  # the Anthropic SDK's HTTP client (decision 0029)
     "requests",
     "urllib3",
 )

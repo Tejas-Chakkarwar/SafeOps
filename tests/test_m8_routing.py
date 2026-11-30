@@ -26,12 +26,12 @@ from safeops.experiment.runner import (
 from safeops.faults.alerts import AlertGenerator
 from tests.conftest import FakeEnvironment, FakeInjector, FakeWorkload
 from tests.test_m5_records import (
-    RECOVERED,
     STEP,
     UNIT,
     AgentProvenance,
     Fixed,
     Rec,
+    Recovers,
     _records,
 )
 
@@ -93,7 +93,7 @@ def _runner(tmp_path, output: AgentOutput, steps=(STEP,), **components) -> Exper
         "shadow_gates": Spy(),
         "gate": Spy(),
         "executor": Spy(),
-        "effectiveness": Fixed(RECOVERED),
+        "effectiveness": Recovers(),
         "harm": Fixed(Rec({"harmful": False, "harm_violations": []})),
     }
     parts.update(components)

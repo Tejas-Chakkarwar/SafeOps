@@ -703,9 +703,10 @@ def test_changing_ground_truth_never_changes_the_alert_but_changing_symptoms_doe
 
 def test_the_generator_input_holds_no_reference_to_the_spec() -> None:
     fields = {f.name for f in dataclasses.fields(FaultVerification)}
-    assert fields == {"present", "symptom", "observations", "reason"}
+    # held_window (decision 0028 §4) is the held window's workload measurement: counts, no spec.
+    assert fields == {"present", "symptom", "observations", "reason", "held_window"}
     v = _held(SPEC)
-    reachable = [v.symptom, *v.observations]
+    reachable = [v.symptom, *v.observations, v.held_window, *(v.held_window.summary or {}).values()]
     assert not any(isinstance(x, (type(SPEC), InjectedFault)) for x in reachable)
     gen = AlertGenerator(namespace="testbed")
     with pytest.raises(TypeError):

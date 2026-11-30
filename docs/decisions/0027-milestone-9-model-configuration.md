@@ -280,3 +280,52 @@ Two values are deliberately not fixed here because they need the real provider t
 Not open, and not blocking Milestone 9:
 
 3. **Whether a second model runs as a comparison condition.** Not required by the acceptance criterion, and it multiplies campaign cost by the number of models. If it happens it is a recorded condition and a separate cohort, never a mid-campaign change and never an automatic fallback (§8).
+
+## Amendment, 2026-11-30: Milestone 9 provider freeze (§14.1 and §14.2 closed)
+
+Settled in the Milestone 9 Phase 0 provider spike: seven requests to `claude-sonnet-5-5` through the Anthropic SDK 2.14.0 with SDK retries disabled (decision 0029). §14.3 is unchanged: it was never open and is not touched here.
+
+### §14.1 `max_tokens` = 128,000
+
+**The value.** `max_tokens` is **128,000**, the model's own output maximum. The Models API reports `max_tokens: 128000` and `max_input_tokens: 1000000` for `claude-sonnet-5-5`. Requests at 128,000 were accepted in the spike.
+
+**Why the maximum, not a smaller number.** §14.1's criterion is that no pilot or campaign run may terminate because SafeOps chose too small a ceiling. Any value below the model's maximum is a SafeOps choice that could be the reason a legitimate response is cut off. Thinking counts toward `max_tokens` even when its text is omitted (§5), so the visible proposal size alone says nothing about the headroom needed. The ceiling is not a budget and is not billed: only generated tokens are. Observed spike responses used 68–135 output tokens per call, so 128,000 leaves effectively unlimited headroom. That observation is recorded, not used to size the value, because sizing from a handful of easy turns is the minimisation §14.1 warns against. `max_tokens` is an operational bound, not a quality knob, and is never tuned on diagnosis quality.
+
+**Streaming is required at this value.** The SDK refuses a non-streaming request whose `max_tokens` could take longer than ten minutes (2.14.0: anything above about 21,333 without an explicit timeout). Milestone 9B sends every request as a stream and reads the completed message (`messages.stream(...)` then `get_final_message()`). This is transport only: the final message has the same content blocks, stop reason and usage as a non-streamed one, and one stream is one provider attempt. A stream that fails before its final message is a `provider_error` attempt with unknown usage (0026 §4.4).
+
+**If the limit is nevertheless reached.** The response carries `stop_reason: "max_tokens"`. §7 maps that to a **harness configuration failure on the infrastructure-failure path, never `invalid_output` and never `provider_failure`**. The run is discarded at the agent stage with cause `infrastructure_failure`, and its ledger entries survive (0026 §4.5). With the ceiling at the model's maximum this means the model itself could not finish within its hard output limit. It is still not counted against the agent. Separately, `model_context_window_exceeded` keeps its §7 row, against a 1,000,000-token input window.
+
+### §14.2 Tool-input `strict` mode is not adopted
+
+**The finding.** The eight real argument schemas (`safeops.tools.contracts`, serialized with Pydantic's `model_json_schema()`, unchanged) were checked locally, then sent to the API.
+
+- **Locally.** Every object has `additionalProperties: false` and every property is required (no optional properties). The schemas use `type`, `enum` (`severity`, `metric`), `pattern` (all eight), `maxLength` (all eight) and integer `minimum`/`maximum` (`get_events.last_minutes`, `get_logs.last_minutes` and `max_lines`, `get_metrics.window`). Serialization is deterministic: the canonical JSON and its digest are stable across runs.
+- **Request 1, all eight with `strict: true`: rejected,** HTTP 400 `invalid_request_error`: "tools.1.custom: For 'integer' type, properties maximum, minimum are not supported" (tools.1 is `get_events`).
+- **Request 2, the five schemas without integer bounds (`get_pods`, `get_deployment`, `get_rollout_history`, `get_configmap`, `get_service`), unmodified, `strict: true`: accepted.** The model produced an ordinary schema-valid call, `get_pods {"namespace": "testbed"}`, with the tool name unchanged. Whether `maxLength` is enforced or silently ignored under strict is not observable from a response.
+
+So strict mode cannot carry the real tool interface: three of the eight schemas would have to lose their integer bounds, or have them re-expressed as enumerations. Either way the model would see a different schema. §14.2 made adoption conditional on all eight serialising unchanged, and called strict defence in depth because the contracts already validate arguments. **The condition fails, so strict is not adopted** (decided with the project owner, 2026-11-30). No schema was weakened or rewritten, and the SDK's constraint-stripping helpers are not used.
+
+**Frozen:** tool definitions are sent **without** a `strict` field, with the input schemas exactly as `model_json_schema()` produces them.
+
+**Outcome semantics.** Strict mode changes none of them, because strict is off. Each case maps through rules that already exist:
+
+| Case | What happens | Source |
+|---|---|---|
+| The model sends arguments that violate a tool's schema (missing, extra, wrong type, out of range, bad pattern) | The request names a real tool, so it is **dispatched**. `contracts.invoke` rejects the arguments before any read and returns the bounded typed error `invalid_argument`. That is one `TrajectoryStep`, it consumes one step, and the error goes back to the model. Never `invalid_output`. | §4; decision 0023 (`step_problems` admits an `invalid_argument` step with invalid arguments) |
+| The model names a tool that is not one of the eight | Rejected before dispatch: no step, no `TrajectoryStep`, no evidence index (`step_problems` refuses an unknown tool as a stored step). What goes back to the model is Milestone 9B's to define, without consuming a step. | §4 |
+| Schema-valid arguments, then a domain or cluster failure (`credential`, `guard`, `command_failed`, `timeout`, `malformed_response`) | A dispatched step with its typed error, consuming one step. | §4; decision 0023 |
+| The final response is not a single valid JSON proposal | `invalid_output`. Tool-argument validity has no bearing on it: strict mode never covered the final text, and argument validation does not either. | §11.4; 0025 D§3.3 |
+| `tool_use` after the 15th dispatched step | Not dispatched; `STEP_LIMIT`. | §4 |
+
+Tool-argument validity and proposal validity stay separate, so nothing moves into or out of the proposal-validity funnel.
+
+**Effect on `tool_schema_hash`.** 0026 §1 hashes the canonical JSON of the model-visible definitions — `name`, `description`, `input_schema`, and `strict` *if enabled*. Strict is not enabled, so the definitions carry no `strict` key and the hash covers exactly what is sent. In the spike the strict and non-strict arrays had different digests, so the setting is not hash-neutral and the hash must not be computed from anything but the request's actual tool array. **Regression guard for 9B:** a test builds the production request and asserts that `tool_schema_hash` equals the 0026 §1 digest of that request's `tools` array minus `cache_control`. It also asserts that no tool definition carries `strict`, so turning strict on later must change both the request and the hash.
+
+### Other provider facts confirmed (Requests 3–7)
+
+- **Model identity.** Every successful response reported `model: "claude-sonnet-5-5"` exactly (§8).
+- **Request shape accepted.** `thinking {"type": "adaptive", "display": "omitted"}`, `output_config {"effort": "high"}`, and `tool_choice {"type": "auto", "disable_parallel_tool_use": true}`. No `temperature`, `top_p`, `top_k` or `fallbacks` was sent.
+- **Stop reasons.** `tool_use` on every turn observed, with exactly one `tool_use` block per response. `stop_details` was null on all of them.
+- **Thinking replay.** A tool turn's assistant content echoed back unmodified was accepted. The next response carried a `thinking` block with empty text (display omitted) and a signature, which §6 requires to be replayed unmodified and never recorded.
+- **Refusal.** Not probed: no safe request reliably produces one. The shape (`stop_reason: "refusal"`, `stop_details.category`, nullable) is exercised with fabricated responses in Milestone 9B.
+- **Request ids.** Request ids are returned (`request-id` header) and carry no credential. They are not part of the 0026 §4.4 ledger shape, and the ledger does not gain them without a schema decision.

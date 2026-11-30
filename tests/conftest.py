@@ -177,6 +177,8 @@ class FakeWorkload:
             "scheduled": n,
             "succeeded": n,
             "failed": 0,
+            "success_rate": 1.0,
+            "p95_latency_ms": 12.5,
             "deadline_s": self.settings.attempt_deadline_s,
         }
         return WindowMeasurement("wr", "complete", n, n, summary)
@@ -207,8 +209,24 @@ class FakeInjector:
         self.calls.append("verify_fault_present")
         symptom = Symptom("HighErrorRate", "orders", "http_5xx_rate > 0.2 over 30s")
         value = 1.0 if self.present else 0.0
-        obs = SymptomObservation("w2", 300, int(300 * value), value, self.present, FIXED_TIME)
-        return FaultVerification(self.present, symptom, (obs,), None if self.present else "absent")
+        errors = int(300 * value)
+        obs = SymptomObservation("w2", 300, errors, value, self.present, FIXED_TIME)
+        if not self.present:
+            return FaultVerification(False, symptom, (obs,), "absent")
+        # The held window's complete measurement (decision 0028 §4): every attempt failed.
+        summary = {
+            "state": "complete",
+            "size": 300,
+            "scheduled": 300,
+            "succeeded": 300 - errors,
+            "failed": errors,
+            "server_error_responses": errors,
+            "success_rate": (300 - errors) / 300,
+            "p95_latency_ms": None,  # the generator's p95 is over successes, and none succeeded
+            "deadline_s": 1.0,
+        }
+        window = WindowMeasurement("w2", "complete", 300, 300, summary)
+        return FaultVerification(True, symptom, (obs,), held_window=window)
 
 
 class FixedProvenance:
@@ -239,6 +257,7 @@ class FixedProvenance:
             "image_digests": {"testbed": sha},
             "running_images": {},
             "is_pilot_run": True,
+            "cache_policy": None,
         }
 
 

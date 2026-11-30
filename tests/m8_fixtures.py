@@ -154,8 +154,9 @@ def step(number: int, tool: str, name: str | None, result: dict, args: dict | No
         args=args,
         result=result,
         result_digest=result_digest(result),
-        tokens_in=100,
-        tokens_out=10,
+        # Version 3 (decision 0026 §4.2): usage is in model_calls, never on a step.
+        tokens_in=None,
+        tokens_out=None,
         latency_ms=12.5,
     )
 

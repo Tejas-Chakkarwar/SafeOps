@@ -163,6 +163,9 @@ class ExperimentRunner:
             "_monotonic_start": self._monotonic(),
             "provenance": self.records.capture_provenance(unit),
             "action_attempted": False,
+            # The provider-attempt ledger is the runner's, so it survives however the agent
+            # stage ends (decision 0026 §4.5). Milestone 9A has no provider: it stays [].
+            "model_calls": [],
         }
 
         # Pre-run, on either side of reset's mutation boundary (decision 0022):
@@ -292,8 +295,13 @@ class ExperimentRunner:
                 # The budget comes from self.workload, the windows from the verifier's: they
                 # must be the one generator this run started (decision 0024, closure).
                 raise RuntimeError("the effectiveness verifier measures another workload")
+            # The runner owns the windows (decision 0028 §3): the verifier appends each one as
+            # it closes, so a verifier that raises still leaves them on the discard record.
+            recovery_windows = data["recovery_windows"] = []
             effective = self.effectiveness.verify(
-                steady_state, timeout_s=self.workload.settings.recovery_timeout_s
+                steady_state,
+                timeout_s=self.workload.settings.recovery_timeout_s,
+                windows=recovery_windows,
             )
             stage = RunStage.HARM
             harm = self.harm.check(executed_action, context, postfault.snapshot, postaction)

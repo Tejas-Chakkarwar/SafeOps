@@ -1,4 +1,11 @@
-"""Run record schema, versions 1 and 2 (design §11.8; decisions 0017 §1, §6, §7, 0018, 0023).
+"""Run record schema, versions 1-3 (design §11.8; decisions 0017 §1, §6, §7, 0018, 0023,
+0026, 0028).
+
+Version 3 (Milestone 9, decisions 0026 §4 and 0028 §8) is version 2 plus the provider-attempt
+ledger (`model_calls`, the authoritative token evidence), the cache policy as provenance, and
+the workload windows the run already measured (`fault_verification_window`,
+`recovery_windows`). Its rules (_version_3_problems) check them against the evidence stored
+beside them, never against today's configuration. Versions 1 and 2 are unchanged.
 
 Version 2 (Milestone 6, decision 0023) is version 1 plus the two host/cluster clock
 readings of 0017 §6, their derived change, and the two RunStage members that take them.
@@ -51,7 +58,7 @@ from safeops.enums import ActionType, ExecutionStatus, ProposalStatus, RunStage
 from safeops.experiment.records import MAX_LAST_CHANGES
 from safeops.experiment.unit import FAULT_ID_PATTERN, MAX_FAULT_SEED, MAX_TRIAL_INDEX
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # Where a discarded run stopped. Run stages are the closed RunStage enum (M5 review,
 # item 2); these two tuples must partition it exactly, which a test checks against the
@@ -305,6 +312,134 @@ class Totals(_Strict):
     wall_seconds: Annotated[float, Field(ge=0.0)]
 
 
+# --- version 3 (decisions 0026 §3-§4, 0028 §3) ----------------------------------------------
+
+# §9: one initial request plus at most three retries per logical provider call (0026 §5.6).
+MAX_PROVIDER_ATTEMPTS = 4
+
+
+class CachePolicy(_Strict):
+    """The model adapter's cache policy, as provenance (0026 §3). One TTL per campaign."""
+
+    enabled: bool
+    strategy: Annotated[str, Field(min_length=1)]
+    ttl: Literal["5m", "1h"]
+
+
+class ProvenanceV3(Provenance):
+    # Null until the model adapter exists; required with the rest of the agent's provenance.
+    cache_policy: CachePolicy | None
+
+
+class ModelCallUsage(_Strict):
+    """One provider attempt, retries included (0026 §4.4). Unknown counts are null, never 0."""
+
+    call_index: NonNegInt
+    outcome: Literal["response", "provider_error"]
+    # Open sets (0026 §4.4): an unfamiliar stop reason or category is stored, not refused.
+    stop_reason: Annotated[str, Field(min_length=1)] | None
+    refusal_category: Annotated[str, Field(min_length=1)] | None
+    # tokens_in = usage.input_tokens + cache_creation + cache_read (0026 §4.1).
+    tokens_in: NonNegInt | None
+    tokens_out: NonNegInt | None
+    cache_read_input_tokens: NonNegInt | None
+    cache_creation_input_tokens: NonNegInt | None
+    latency_ms: Annotated[float, Field(ge=0.0)]
+
+    @model_validator(mode="after")
+    def _attempt_shape(self) -> ModelCallUsage:
+        problems = []
+        counters = (
+            self.tokens_in,
+            self.tokens_out,
+            self.cache_read_input_tokens,
+            self.cache_creation_input_tokens,
+        )
+        if self.outcome == "provider_error":
+            # No response came back: no stop reason, no category, no usage (0026 §4.4).
+            if self.stop_reason is not None or self.refusal_category is not None:
+                problems.append("a provider_error attempt has no stop_reason or refusal_category")
+            if any(c is not None for c in counters):
+                problems.append("a provider_error attempt's token counters are unknown (null)")
+        else:
+            # A response reports usage, recorded exactly. input_tokens and output_tokens are
+            # always present; the SDK types the two cache counters as optional, so one may be
+            # unknown (null), and then tokens_in, their sum, is unknown too, never a partial
+            # sum (0026 §4.1, §4.4).
+            if self.stop_reason is None:
+                problems.append("a response attempt records its stop_reason verbatim")
+            if self.tokens_out is None:
+                problems.append("a response attempt records its tokens_out")
+            caches = (self.cache_read_input_tokens, self.cache_creation_input_tokens)
+            if None in caches:
+                if self.tokens_in is not None:
+                    problems.append("tokens_in is unknown when a cache counter is unknown")
+            elif self.tokens_in is None:
+                problems.append("a response with both cache counters records its tokens_in")
+            elif self.tokens_in < sum(caches):
+                problems.append(
+                    "tokens_in is input_tokens + cache creation + cache read, so it can't be"
+                    " smaller than the two cache counters"
+                )
+            if self.stop_reason != "refusal" and self.refusal_category is not None:
+                problems.append("only a refusal carries a refusal_category")
+        if problems:
+            raise ValueError(f"model_calls[{self.call_index}]: " + "; ".join(problems))
+        return self
+
+
+def window_shape_problems(w) -> list[str]:
+    """A stored workload window's own arithmetic (decision 0028 §3, §10 tests 4, 5 and 14): the
+    structural rules SteadyState has always had, for the window kinds version 3 keeps. The
+    denominator is `size`, never `scheduled` (decision 0009)."""
+    p = []
+    if w.state == "complete":
+        if w.scheduled != w.size:
+            p.append(f"a complete window scheduled {w.scheduled} of {w.size}")
+        if w.succeeded is None or w.success_rate is None:
+            p.append("a complete window needs succeeded and success_rate")
+        if w.failure is not None:
+            p.append("a complete window has no failure")
+    else:  # failed, timeout: not measured, so no success metrics, and the reason why
+        if (w.succeeded, w.success_rate, w.p95_latency_ms) != (None, None, None):
+            p.append(f"a {w.state} window carries no success metrics")
+        if w.failure is None:
+            p.append(f"a {w.state} window needs its failure reason")
+    if w.scheduled > w.size:
+        p.append(f"scheduled {w.scheduled} > size {w.size}")
+    if w.succeeded is not None and w.succeeded > w.scheduled:
+        p.append(f"succeeded {w.succeeded} > scheduled {w.scheduled}")
+    if w.success_rate is not None and w.succeeded is not None:
+        if not math.isclose(w.success_rate, w.succeeded / w.size, rel_tol=0.0, abs_tol=1e-9):
+            p.append(f"success_rate {w.success_rate} != succeeded/size = {w.succeeded}/{w.size}")
+    return p
+
+
+class WorkloadWindow(_Strict):
+    """One workload measurement as the generator reported it (decision 0028 §3)."""
+
+    window_id: str | None
+    state: Literal["complete", "failed", "timeout"]
+    size: Annotated[int, Field(ge=1)]
+    scheduled: NonNegInt
+    succeeded: NonNegInt | None
+    success_rate: UnitInterval | None
+    p95_latency_ms: Annotated[float, Field(ge=0.0)] | None  # nullable, never imputed (§3)
+    failure: str | None
+
+    @model_validator(mode="after")
+    def _arithmetic(self) -> WorkloadWindow:
+        problems = window_shape_problems(self)
+        if problems:
+            raise ValueError(f"window {self.window_id}: " + "; ".join(problems))
+        return self
+
+
+class RecoveryWindowRecord(WorkloadWindow):
+    # Monotonic seconds from the start of effectiveness verification to this window's close.
+    closed_at_s: Annotated[float, Field(ge=0.0)]
+
+
 class _DiscardReasonFields(_Strict):
     stage: RunStage
     phase: Literal["pre_agent", "post_agent"]
@@ -388,12 +523,24 @@ STAGE_PRODUCES: dict[RunStage, tuple[str, ...]] = {
     stage: _CLOCK_PRODUCES[stage] if stage in _CLOCK_PRODUCES else STAGE_PRODUCES_V1[stage]
     for stage in RunStage
 }
+# Version 3 (decision 0028 §8): the effectiveness stage produces the recovery windows, present
+# exactly when the verifier ran. The fault-verification window is not in the table: it follows
+# fault_verification.present, not a stage (a silent non-injection has a verification, no window).
+STAGE_PRODUCES_V3: dict[RunStage, tuple[str, ...]] = {
+    stage: ("recovery_windows",) if stage == _S.EFFECTIVENESS else STAGE_PRODUCES[stage]
+    for stage in RunStage
+}
 # Written by a stage but never required by later ones (status-dependent).
 _ALSO_WRITES: dict[RunStage, tuple[str, ...]] = {_S.PARSE: ("proposal",)}
 # A stage that raised may already have written part of its output: the agent appends
 # each completed step to the runner's trajectory sink, so a crash at step 7 keeps steps
 # 1-6 (M5 review, item 7). Present or absent, both are valid at that stage.
-_PARTIAL_AT_OWN_STAGE: dict[RunStage, tuple[str, ...]] = {_S.AGENT: ("trajectory",)}
+# The same holds for the recovery windows (decision 0028 §3): a verifier that raised keeps the
+# windows it measured, or (if it failed before measuring) has none.
+_PARTIAL_AT_OWN_STAGE: dict[RunStage, tuple[str, ...]] = {
+    _S.AGENT: ("trajectory",),
+    _S.EFFECTIVENESS: ("recovery_windows",),
+}
 # Only traversed when the proposal is gate-eligible (and, from execute on, executed).
 _BRANCH_STAGES = (
     _S.EXTRACT,
@@ -406,6 +553,8 @@ _BRANCH_STAGES = (
 
 
 def _stage_table(r: RunRecordV1) -> dict[RunStage, tuple[str, ...]]:
+    if r.schema_version >= 3:
+        return STAGE_PRODUCES_V3
     return STAGE_PRODUCES if r.schema_version >= 2 else STAGE_PRODUCES_V1
 
 
@@ -483,6 +632,21 @@ _CORE_CHAIN_V2 = (
 )
 
 
+# Version 3 (decision 0028 §8): the recovery windows follow the post-action snapshot, before
+# the second clock reading.
+_CORE_CHAIN_V3 = (
+    *_CORE_CHAIN_V2[: _CORE_CHAIN_V2.index("clock_after_measurements")],
+    "recovery_windows",
+    *_CORE_CHAIN_V2[_CORE_CHAIN_V2.index("clock_after_measurements") :],
+)
+
+
+def _core_chain(r: RunRecordV1) -> tuple[str, ...]:
+    if r.schema_version >= 3:
+        return _CORE_CHAIN_V3
+    return _CORE_CHAIN_V2 if r.schema_version >= 2 else _CORE_CHAIN
+
+
 class RunRecordV1(_Strict):
     run_id: Annotated[
         str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
@@ -544,6 +708,18 @@ class RunRecordV2(RunRecordV1):
     clock_before_load: ClockReading | None
     clock_after_measurements: ClockReading | None
     clock_change: ClockChange | None
+
+
+class RunRecordV3(RunRecordV2):
+    """Version 2 plus the provider-attempt ledger and cache policy (decision 0026) and the
+    workload windows (decision 0028). Every version-2 rule still runs; version 3's own are in
+    _version_3_problems. `model_calls` is always a list: [] means zero provider attempts."""
+
+    schema_version: Literal[3]  # type: ignore[assignment]
+    provenance: ProvenanceV3  # type: ignore[assignment]
+    model_calls: list[ModelCallUsage]
+    fault_verification_window: WorkloadWindow | None
+    recovery_windows: list[RecoveryWindowRecord] | None
 
 
 # The bounded composite (§9.2, §9.4): one SafeOps action, two Kubernetes writes, in order.
@@ -659,7 +835,8 @@ def _evidence_problems(r: RunRecordV1) -> list[str]:
     if sd is not None and sd.settled and sd.last_changes:
         p.append("a settled post-fault state can't report last changes")
     t = r.totals
-    if t is not None:
+    # Version 3 derives the token totals from model_calls instead (0026 §4.2).
+    if t is not None and r.schema_version < 3:
         if r.trajectory is not None:
             for key in ("tokens_in", "tokens_out"):
                 counts = [getattr(step, key) for step in r.trajectory]
@@ -763,11 +940,192 @@ def _version_2_problems(r: RunRecordV2) -> list[str]:
     return p
 
 
+def _passed_baseline(ss: SteadyState | None) -> bool:
+    """The stored steady state is one the effectiveness verifier could start from: measured
+    complete and at or above its own threshold (the verifier's baseline_ok, decision 0024 §1),
+    derived from the stored counts, never from a stored flag or today's configuration."""
+    return (
+        ss is not None
+        and ss.state == "complete"
+        and ss.scheduled == ss.size
+        and ss.succeeded is not None
+        and ss.succeeded >= ss.min_successes
+    )
+
+
+# 0027 §7: the stop reason that ends each kind of investigation. A parsed status other than
+# provider_failure comes from a final response with exactly this stop reason.
+_FINAL_STOP_REASON = {
+    ProposalStatus.VALID_ACTION: "end_turn",
+    ProposalStatus.NO_ACTION: "end_turn",
+    ProposalStatus.INVALID_OUTPUT: "end_turn",
+    ProposalStatus.MODEL_REFUSAL: "refusal",
+    ProposalStatus.STEP_LIMIT: "tool_use",  # the 16th tool request, not dispatched (§4)
+}
+
+
+def _ledger_route_problems(calls: list, status: ProposalStatus | None) -> list[str]:
+    """A non-empty ledger agrees with how the investigation ended (0027 §4, §7; 0026 §4.4).
+    An empty one makes no claim: a run with no provider attempt (no model, or a fabricated
+    agent) can't be tied to a provider stop reason. Only a provider can end a loop, so:
+    every response before the last asked for a tool; an exhausted call is provider_failure;
+    each parsed status ends on its own stop reason."""
+    if not calls:
+        return []
+    p: list[str] = []
+    for c in calls[:-1]:
+        if c.outcome == "response" and c.stop_reason != "tool_use":
+            p.append(
+                f"model_calls[{c.call_index}] ended the loop ({c.stop_reason}), yet a later"
+                " attempt followed"
+            )
+    tail = calls[-MAX_PROVIDER_ATTEMPTS:]
+    exhausted = len(tail) == MAX_PROVIDER_ATTEMPTS and all(
+        c.outcome == "provider_error" for c in tail
+    )
+    last = calls[-1]
+    if exhausted and status not in (None, ProposalStatus.PROVIDER_FAILURE):
+        p.append(
+            f"the last call exhausted its retries, so the status is provider_failure, not {status}"
+        )
+    if status == ProposalStatus.PROVIDER_FAILURE and not exhausted:
+        p.append("provider_failure needs a last call that exhausted its four attempts")
+    expected = _FINAL_STOP_REASON.get(status)
+    if expected is not None and (last.outcome != "response" or last.stop_reason != expected):
+        p.append(f"{status} ends on a response with stop_reason {expected}")
+    return p
+
+
+def _version_3_problems(r: RunRecordV3) -> list[str]:
+    """Version 3 (decisions 0026 §4, 0028): the provider ledger, the token totals and the
+    workload windows, each against the evidence stored beside it.
+
+    Self-contained on purpose: nothing here reads configuration, fault specifications or the
+    workload settings, so a stored record's validity never depends on today's repository.
+    What the record doesn't store (the recovery deadline, the attempt deadline, each window's
+    failed count) is guaranteed by the verifier's raise-before-return control flow and tested
+    there, not re-derived here (decision 0028, Milestone 9A amendment)."""
+    p: list[str] = []
+    pv = r.provenance
+    d = r.discard_reason
+    pre_agent = d is not None and d.phase == "pre_agent"
+
+    # 0026 §4.2: the trajectory is evidence the agent gathered, not billing.
+    for step in r.trajectory or []:
+        if step.tokens_in is not None or step.tokens_out is not None:
+            p.append(f"trajectory step {step.step} carries tokens; version 3 bills in model_calls")
+
+    # 0026 §4.4: one entry per provider attempt, retries included, numbered in order.
+    calls = r.model_calls
+    indices = [c.call_index for c in calls]
+    if indices != list(range(len(calls))):
+        p.append(f"model_calls must be numbered 0..n-1 in order, got {indices}")
+    # §9: a logical call is at most four attempts; four failures in a row exhaust it and end
+    # the investigation (provider_failure), so nothing follows them (0026 §5 test 6).
+    failed_in_a_row = 0
+    for i, c in enumerate(calls):
+        failed_in_a_row = failed_in_a_row + 1 if c.outcome == "provider_error" else 0
+        if failed_in_a_row == MAX_PROVIDER_ATTEMPTS and i != len(calls) - 1:
+            p.append(f"model_calls[{i}] exhausted the retries, yet another attempt followed")
+            break
+    if pre_agent and calls:
+        p.append("a pre-agent discard never reached the agent, so model_calls is []")
+    p.extend(_ledger_route_problems(calls, r.proposal_status))
+    adapter = (pv.provider, pv.model_id, pv.model_parameters, pv.prompt_hash, pv.tool_schema_hash)
+    if calls and (None in adapter or pv.cache_policy is None):
+        p.append("provider attempts exist but the model adapter's provenance is incomplete")
+    if r.trajectory is not None and pv.cache_policy is None:
+        p.append("a trajectory exists but provenance.cache_policy is missing (0026 §3)")
+
+    # 0026 §4.2, §4.4: the totals are the known-total over the ledger; unknown stays null.
+    t = r.totals
+    if t is not None:
+        for key in ("tokens_in", "tokens_out"):
+            values = [getattr(c, key) for c in calls]
+            derived = None if any(v is None for v in values) else sum(values)
+            if getattr(t, key) != derived:
+                p.append(f"totals.{key} is {getattr(t, key)}, model_calls give {derived}")
+        # 0026 §6.2: the investigation lies inside the run, and only an invoked agent has one.
+        if t.agent_seconds is not None and pre_agent:
+            p.append("a pre-agent discard never invoked the agent, so agent_seconds is null")
+        if t.agent_seconds is not None and t.agent_seconds > t.wall_seconds:
+            p.append("agent_seconds exceeds wall_seconds, but the investigation is inside the run")
+
+    # 0028 §4, §8: the window in which the symptom held, linked to exactly one observation.
+    v, w = r.fault_verification, r.fault_verification_window
+    held = v is not None and v.present
+    if held and w is None:
+        p.append("the fault verification held, but fault_verification_window is missing")
+    if not held and w is not None:
+        p.append("fault_verification_window without a fault verification that held")
+    if v is not None and w is not None:
+        matches = [o for o in v.observations if o.window_id == w.window_id]
+        if w.window_id is None:
+            p.append("fault_verification_window.window_id is null")
+        elif len(matches) != 1:
+            p.append(
+                f"fault_verification_window {w.window_id!r} matches {len(matches)} observations,"
+                " not exactly one"
+            )
+        elif not matches[0].held:
+            p.append("fault_verification_window names an observation that did not hold")
+        else:
+            o = matches[0]
+            # Verification stops at the first window that holds (decision 0015), so the
+            # promoted window is the last observation (0028 §4).
+            if o is not v.observations[-1] or sum(x.held for x in v.observations) != 1:
+                p.append("fault_verification_window is not the last and only held observation")
+            if w.state != "complete":
+                p.append("fault_verification_window held, so it was measured complete")
+            # The same window, measured once: its size is the observation's attempts.
+            if w.size != o.attempts:
+                p.append(
+                    f"fault_verification_window.size {w.size} is not the held observation's"
+                    f" {o.attempts} attempts"
+                )
+            elif w.succeeded is not None and o.server_error_responses > w.size - w.succeeded:
+                p.append("the held observation counts more 5xx than the window's failed attempts")
+
+    # 0028 §3, §7: the recovery windows, judged by the run's own stored baseline.
+    rw, ss = r.recovery_windows, r.steady_state
+    baseline = _passed_baseline(ss)
+    if rw is not None and not baseline:
+        p.append("recovery windows exist, but the stored steady state is not a passed baseline")
+    for i, (a, b) in enumerate(zip(rw or [], (rw or [])[1:], strict=False)):
+        if b.closed_at_s < a.closed_at_s:
+            p.append(f"recovery_windows[{i + 1}] closed before recovery_windows[{i}]")
+    if rw and baseline:
+        for i, x in enumerate(rw):
+            if x.size != ss.size:  # the verifier measures windows of the baseline's own size
+                p.append(f"recovery_windows[{i}].size {x.size} != steady_state.size {ss.size}")
+        # An invalid window raises and a passing one returns: only the last can be either.
+        for i, x in enumerate(rw[:-1]):
+            if x.state != "complete":
+                p.append(f"recovery_windows[{i}] wasn't measured, yet measurement continued")
+            elif x.succeeded >= ss.min_successes:
+                p.append(f"recovery_windows[{i}] recovered, yet measurement continued")
+    o = r.outcome
+    if o is not None and o.effective is not None:
+        if not rw:
+            p.append("a measured effective verdict needs its recovery windows (0028 §7)")
+        last = rw[-1] if rw else None
+        if last is not None and baseline:
+            if last.state != "complete":
+                p.append("a measured effective verdict's last recovery window wasn't measured")
+            elif o.effective and last.succeeded < ss.min_successes:
+                p.append("effective is true, but no stored recovery window reaches min_successes")
+            elif not o.effective and last.succeeded >= ss.min_successes:
+                p.append("effective is false, but a stored recovery window reaches min_successes")
+            if o.effective and o.time_to_recovery_s != last.closed_at_s:
+                p.append("time_to_recovery_s is not the recovering window's closed_at_s")
+    return p
+
+
 def record_problems(r: RunRecordV1) -> list[str]:
     """Cross-field rules, for every version. Hand-written and tested against fabricated
     records. Version 2 runs all of version 1's, with its own stage tables, plus its own."""
     p: list[str] = []
-    chain = _CORE_CHAIN_V2 if r.schema_version >= 2 else _CORE_CHAIN
+    chain = _core_chain(r)
     present = {name: getattr(r, name) is not None for name in chain}
 
     # No ordering rule for started_at / finalized_at: a run that crossed a wall-clock step
@@ -891,6 +1249,8 @@ def record_problems(r: RunRecordV1) -> list[str]:
     p.extend(_evidence_problems(r))
     if r.schema_version >= 2:
         p.extend(_version_2_problems(r))
+    if r.schema_version >= 3:
+        p.extend(_version_3_problems(r))
 
     # Discards.
     if r.discarded != (r.discard_reason is not None):
@@ -978,7 +1338,7 @@ def record_problems(r: RunRecordV1) -> list[str]:
     return p
 
 
-SCHEMA_VERSIONS: dict[int, type[RunRecordV1]] = {1: RunRecordV1, 2: RunRecordV2}
+SCHEMA_VERSIONS: dict[int, type[RunRecordV1]] = {1: RunRecordV1, 2: RunRecordV2, 3: RunRecordV3}
 
 
 def _reject_constant(name: str):

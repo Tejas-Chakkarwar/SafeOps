@@ -45,7 +45,7 @@ from safeops.stubs import NotImplementedStage, stub_milestone
 from tests.conftest import FakeEnvironment, FakeInjector, FakeWorkload
 from tests.m8_executor_fakes import RecordingAudit, Rig
 from tests.m8_fixtures import CONDITION, deployment, ok, step
-from tests.test_m5_records import RECOVERED, SHA, UNIT, AgentProvenance, Fixed, Rec
+from tests.test_m5_records import SHA, UNIT, AgentProvenance, Fixed, Rec, Recovers
 
 POLICY = load_policy()
 ACTION = {
@@ -181,7 +181,7 @@ def _runner(
         shadow_gates=scorer or shadow,
         gate=gate or AlwaysActGate(),
         executor=executor or unwired_executor(condition),
-        effectiveness=Fixed(RECOVERED),
+        effectiveness=Recovers(),
         harm=Fixed(Rec({"harmful": False, "harm_violations": []})),
         records=records,
         topology=condition.topology,
@@ -570,8 +570,8 @@ def test_a_live_non_json_value_is_recorded_as_extraction_saw_it(tmp_path) -> Non
         args={"namespace": "testbed", "name": "orders"},
         result=live_result,
         result_digest=result_digest({"status": "ok", "data": plain}),
-        tokens_in=1,
-        tokens_out=1,
+        tokens_in=None,
+        tokens_out=None,
         latency_ms=1.0,
     )
     rollback = {**ACTION, "type": "rollback_deployment", "params": {"to_revision": 1}}
@@ -833,7 +833,7 @@ def _routed_runner(tmp_path, act, script):
     rig = Rig(script)
     r = _runner(tmp_path, agent=OutputAgent(_text(act)), executor=rig.executor)
     r.harm = Spy(Fixed(Rec({"harmful": False, "harm_violations": []})))
-    r.effectiveness = Spy(Fixed(RECOVERED))
+    r.effectiveness = Spy(Recovers())
     return r, rig
 
 

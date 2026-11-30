@@ -27,6 +27,7 @@ from safeops.experiment.schema import (
     SCHEMA_VERSIONS,
     STAGE_PRODUCES,
     STAGE_PRODUCES_V1,
+    STAGE_PRODUCES_V3,
     RecordValidationError,
     RunRecordV1,
     RunRecordV2,
@@ -88,10 +89,16 @@ def test_v1_s_stage_table_is_unchanged() -> None:
     assert {s: STAGE_PRODUCES[s] for s in STAGE_PRODUCES_V1} == STAGE_PRODUCES_V1
 
 
-def test_new_records_are_v2_and_dispatch_picks_the_version(good) -> None:
-    assert good["schema_version"] == SCHEMA_VERSION == 2
+V2_DIR = Path(__file__).resolve().parent / "fixtures" / "records_v2"
+
+
+def test_v2_records_still_dispatch_to_v2() -> None:
+    """Version 3 (Milestone 9A) is the current version; version 2 is historical and strict.
+    The frozen version-2 records were written by the version-2 writer before the change."""
+    good = json.loads((V2_DIR / "completed.json").read_text())
+    assert good["schema_version"] == 2 and SCHEMA_VERSION == 3
     assert type(validate_record_json(json.dumps(good))) is RunRecordV2
-    assert SCHEMA_VERSIONS == {1: RunRecordV1, 2: RunRecordV2}
+    assert set(SCHEMA_VERSIONS) == {1, 2, 3} and SCHEMA_VERSIONS[2] is RunRecordV2
     assert issubclass(RunRecordV2, RunRecordV1)  # every version-1 rule is inherited
     assert {"clock_before_load", "clock_after_measurements"} <= RECORD_FIELDS
     from pydantic import ValidationError
@@ -105,7 +112,7 @@ def test_new_records_are_v2_and_dispatch_picks_the_version(good) -> None:
         validate_record_json(json.dumps({**good, "schema_version": 1}))  # claims 1, carries 2
 
 
-@pytest.mark.parametrize("version", [0, 3, "2", 2.0, True, None])
+@pytest.mark.parametrize("version", [0, 4, "2", 2.0, True, None])
 def test_unknown_versions_fail_closed(good, version) -> None:
     with pytest.raises(RecordValidationError, match="unknown schema_version"):
         validate_record_json(json.dumps({**good, "schema_version": version}))
@@ -270,11 +277,14 @@ def test_a_completed_run_has_both_readings_and_their_derived_change(good) -> Non
 def _discard_at(good: dict, stage: str) -> dict:
     """A consistent discard at `stage`: its own and later stages' data removed."""
     rec = _strip_agent(good) if stage_phase(RunStage(stage)) == "pre_agent" else good
-    order = list(STAGE_PRODUCES)
+    table = STAGE_PRODUCES_V3 if rec["schema_version"] >= 3 else STAGE_PRODUCES
+    order = list(table)
     i = order.index(RunStage(stage))
     for later in order[i:]:
-        for name in STAGE_PRODUCES[later]:
+        for name in table[later]:
             rec = _set(rec, (name,), None)
+    if rec["schema_version"] >= 3 and rec["fault_verification"] is None:
+        rec = _set(rec, ("fault_verification_window",), None)  # follows the verification
     return _as_discard(rec, stage)
 
 

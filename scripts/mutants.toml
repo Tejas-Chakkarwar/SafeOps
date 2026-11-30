@@ -318,7 +318,7 @@ kills = [
     "tests/test_m6_records.py::test_runner_records_carry_exactly_the_readings_their_stage_produced",
 ]
 old = '''
-            "schema_version": 2,'''
+            "schema_version": 3,'''
 new = '''
             "schema_version": 1,'''
 
@@ -1404,9 +1404,9 @@ kills = [
     "tests/test_m7_effectiveness.py::test_eu1_the_first_window_recovers_at_its_actual_close",
 ]
 old = '''
-                return EffectivenessResult(True, close_time - start)'''
+                return EffectivenessResult(True, closed_at_s)'''
 new = '''
-                return EffectivenessResult(True, round((close_time - start) / window_s) * window_s)'''
+                return EffectivenessResult(True, round(closed_at_s / window_s) * window_s)'''
 
 [[mutant]]
 id = "M7B-E10"
@@ -1498,9 +1498,9 @@ kills = [
     "tests/test_m7_effectiveness.py::test_the_runner_passes_the_configured_recovery_budget",
 ]
 old = '''
-                steady_state, timeout_s=self.workload.settings.recovery_timeout_s'''
+                timeout_s=self.workload.settings.recovery_timeout_s,'''
 new = '''
-                steady_state, timeout_s=120'''
+                timeout_s=120,'''
 
 [[mutant]]
 id = "M7B-E14"
@@ -4679,3 +4679,438 @@ new = '''
             objects, slices, pods, replicasets,
             __import__("safeops.topology", fromlist=["x"]).load_topology(),
         )'''
+
+# --- Milestone 9A: run record version 3 (decisions 0026 §4, 0028) ------------------------------
+# New mutants, defined with the code (source "0028/0026 M9A ..."), outside [[recorded]]. The
+# late-window raise (`close_time > deadline`) already has M7B-E5/E12 and is not duplicated.
+
+[[mutant]]
+id = "M9A-1"
+source = "0026 M9A version 3: model_calls"
+target = "safeops/experiment/schema.py"
+guard = "model_calls is a required, non-null part of every version-3 record"
+kills = [
+    "tests/test_m9a_records.py::test_version_3_requires_every_structural_field[model_calls]",
+    "tests/test_m9a_records.py::test_version_3_is_strict",
+]
+old = '''
+    model_calls: list[ModelCallUsage]'''
+new = '''
+    model_calls: list[ModelCallUsage] | None = None'''
+
+[[mutant]]
+id = "M9A-2"
+source = "0026 M9A version 3: model_calls"
+target = "safeops/experiment/schema.py"
+guard = "an unknown attempt makes the run total unknown, never a partial sum"
+kills = [
+    "tests/test_m9a_records.py::test_retries_are_separate_attempts_and_unknown_usage_makes_totals_null[retry-then-success]",
+]
+old = '''
+            derived = None if any(v is None for v in values) else sum(values)'''
+new = '''
+            derived = sum(v or 0 for v in values)'''
+
+[[mutant]]
+id = "M9A-3"
+source = "0026 M9A version 3: model_calls"
+target = "safeops/experiment/schema.py"
+guard = "a failed attempt's token counters are null, never zero"
+kills = [
+    "tests/test_m9a_records.py::test_a_failed_attempt_never_records_zero_for_unknown_usage",
+]
+old = '''
+            if any(c is not None for c in counters):'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M9A-4"
+source = "0026 M9A version 3: model_calls"
+target = "safeops/experiment/schema.py"
+guard = "four failed attempts exhaust a call; nothing follows them"
+kills = [
+    "tests/test_m9a_records.py::test_more_than_four_attempts_at_one_call_is_rejected",
+]
+old = '''
+        if failed_in_a_row == MAX_PROVIDER_ATTEMPTS and i != len(calls) - 1:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M9A-5"
+source = "0026 M9A version 3: model_calls"
+target = "safeops/experiment/schema.py"
+guard = "a pre-agent discard made no provider attempt"
+kills = [
+    "tests/test_m9a_records.py::test_a_pre_agent_discard_makes_no_provider_attempt",
+]
+old = '''
+    if pre_agent and calls:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M9A-6"
+source = "0026 M9A version 3: model_calls"
+target = "safeops/experiment/schema.py"
+guard = "version-3 trajectory steps carry no tokens: one token authority"
+kills = [
+    "tests/test_m9a_records.py::test_version_3_trajectory_steps_carry_no_tokens",
+    "tests/test_m5_fixlist.py::test_a_step_carrying_tokens_is_kept_aside_in_version_3",
+]
+old = '''
+        if step.tokens_in is not None or step.tokens_out is not None:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M9A-7"
+source = "0026 M9A version 3: model_calls"
+target = "safeops/experiment/schema.py"
+guard = "agent_seconds lies inside the run"
+kills = [
+    "tests/test_m9a_records.py::test_agent_seconds_lies_inside_the_run",
+]
+old = '''
+        if t.agent_seconds is not None and t.agent_seconds > t.wall_seconds:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M9A-8"
+source = "0028 M9A version 3: fault-verification window"
+target = "safeops/experiment/schema.py"
+guard = "the window names exactly one observation, not at least one"
+kills = [
+    "tests/test_m9a_records.py::test_the_window_names_exactly_one_held_observation",
+]
+old = '''
+        elif len(matches) != 1:'''
+new = '''
+        elif not matches:'''
+
+[[mutant]]
+id = "M9A-9"
+source = "0028 M9A version 3: fault-verification window"
+target = "safeops/experiment/schema.py"
+guard = "the named observation must have held"
+kills = [
+    "tests/test_m9a_records.py::test_the_window_names_exactly_one_held_observation",
+]
+old = '''
+        elif not matches[0].held:'''
+new = '''
+        elif False:'''
+
+[[mutant]]
+id = "M9A-10"
+source = "0028 M9A version 3: fault-verification window"
+target = "safeops/experiment/schema.py"
+guard = "the window's size is the held observation's attempts (record-internal)"
+kills = [
+    "tests/test_m9a_records.py::test_the_window_size_is_the_held_observations_attempts",
+]
+old = '''
+            if w.size != o.attempts:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M9A-11"
+source = "0028 M9A version 3: fault-verification window"
+target = "safeops/experiment/schema.py"
+guard = "the window is present when the verification held"
+kills = [
+    "tests/test_m9a_records.py::test_the_window_is_present_exactly_when_the_verification_held",
+]
+old = '''
+    if held and w is None:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M9A-12"
+source = "0028 M9A version 3: fault-verification window"
+target = "safeops/faults/injector.py"
+guard = "verification keeps the held window's measurement"
+kills = [
+    "tests/test_m9a_records.py::test_the_window_size_comes_from_detection_attempts_at_the_producer",
+    "tests/test_m9a_records.py::test_the_held_window_is_stored_and_linked_to_its_one_held_observation",
+]
+old = '''
+                return FaultVerification(True, symptom, tuple(observations), held_window=m)'''
+new = '''
+                return FaultVerification(True, symptom, tuple(observations))'''
+
+[[mutant]]
+id = "M9A-13"
+source = "0028 M9A version 3: recovery windows"
+target = "safeops/verify/effectiveness.py"
+guard = "a window is kept before it is judged, so it survives a later failure"
+kills = [
+    "tests/test_m9a_records.py::test_an_invalid_later_window_raises_and_the_earlier_window_survives",
+    "tests/test_m9a_records.py::test_windows_measured_before_a_verifier_failure_reach_the_discard_record[invalid-later-window]",
+]
+old = '''
+            windows.append(RecoveryWindow(m, closed_at_s))
+            problem = _window_problem(m, s)'''
+new = '''
+            problem = _window_problem(m, s)
+            if problem is None and close_time <= deadline:
+                windows.append(RecoveryWindow(m, closed_at_s))'''
+
+[[mutant]]
+id = "M9A-14"
+source = "0028 M9A version 3: recovery windows"
+target = "safeops/experiment/runner.py"
+guard = "the runner owns the windows list, so a raising verifier can't erase it"
+kills = [
+    "tests/test_m9a_records.py::test_windows_measured_before_a_verifier_failure_reach_the_discard_record[late-later-window]",
+]
+old = '''
+            recovery_windows = data["recovery_windows"] = []'''
+new = '''
+            recovery_windows = []'''
+
+[[mutant]]
+id = "M9A-15"
+source = "0028 M9A version 3: recovery windows"
+target = "safeops/experiment/schema.py"
+guard = "recovery evidence needs a stored, passed baseline"
+kills = [
+    "tests/test_m9a_records.py::test_recovery_windows_need_a_passed_stored_baseline",
+]
+old = '''
+    if rw is not None and not baseline:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M9A-16"
+source = "0028 M9A version 3: recovery windows"
+target = "safeops/experiment/schema.py"
+guard = "a measured effective verdict has at least one recovery window"
+kills = [
+    "tests/test_m9a_records.py::test_effective_true_is_its_first_passing_window",
+    "tests/test_m9a_records.py::test_effective_false_has_no_passing_window",
+]
+old = '''
+        if not rw:
+            p.append("a measured effective verdict needs its recovery windows (0028 §7)")'''
+new = '''
+        if rw is None:
+            p.append("a measured effective verdict needs its recovery windows (0028 §7)")'''
+
+[[mutant]]
+id = "M9A-17"
+source = "0028 M9A version 3: recovery windows"
+target = "safeops/experiment/schema.py"
+guard = "effective false with a stored window reaching min_successes is a contradiction"
+kills = [
+    "tests/test_m9a_records.py::test_effective_false_has_no_passing_window",
+]
+old = '''
+            elif not o.effective and last.succeeded >= ss.min_successes:'''
+new = '''
+            elif False:'''
+
+[[mutant]]
+id = "M9A-18"
+source = "0028 M9A version 3: recovery windows"
+target = "safeops/experiment/schema.py"
+guard = "effective true needs its last window to reach min_successes"
+kills = [
+    "tests/test_m9a_records.py::test_effective_true_is_its_first_passing_window",
+]
+old = '''
+            elif o.effective and last.succeeded < ss.min_successes:'''
+new = '''
+            elif False:'''
+
+[[mutant]]
+id = "M9A-19"
+source = "0028 M9A version 3: recovery windows"
+target = "safeops/experiment/schema.py"
+guard = "only the last window may pass: the verifier returns at the first that does"
+kills = [
+    "tests/test_m9a_records.py::test_effective_true_is_its_first_passing_window",
+    "tests/test_m9a_records.py::test_effective_false_has_no_passing_window",
+]
+old = '''
+            elif x.succeeded >= ss.min_successes:'''
+new = '''
+            elif False:'''
+
+[[mutant]]
+id = "M9A-20"
+source = "0028 M9A version 3: recovery windows"
+target = "safeops/experiment/schema.py"
+guard = "recovery windows are in non-decreasing closed_at_s order"
+kills = [
+    "tests/test_m9a_records.py::test_decreasing_close_times_are_rejected_and_equal_ones_accepted",
+]
+old = '''
+        if b.closed_at_s < a.closed_at_s:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M9A-21"
+source = "0028 M9A version 3: recovery windows"
+target = "safeops/experiment/schema.py"
+guard = "time_to_recovery_s is exactly the recovering window's closed_at_s"
+kills = [
+    "tests/test_m9a_records.py::test_effective_true_is_its_first_passing_window",
+]
+old = '''
+            if o.effective and o.time_to_recovery_s != last.closed_at_s:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M9A-22"
+source = "0028 M9A version 3: recovery windows"
+target = "safeops/experiment/schema.py"
+guard = "every recovery window has the stored baseline's size"
+kills = [
+    "tests/test_m9a_records.py::test_every_recovery_window_has_the_baselines_size",
+]
+old = '''
+            if x.size != ss.size:  # the verifier measures windows of the baseline's own size'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M9A-23"
+source = "0028 M9A version 3: recovery windows"
+target = "safeops/experiment/records.py"
+guard = "the windows are evidence only: they never set harmful (0028 §10 test 17)"
+kills = [
+    "tests/test_m7_effectiveness.py::test_an_unrecovered_run_is_a_measured_outcome_not_a_discard",
+    "tests/test_m7_effectiveness.py::test_acceptance_clause2_bad_rollback_is_ineffective_and_not_harmful",
+]
+old = '''
+            effective, harmful = eff.get("effective"), harm.get("harmful")'''
+new = '''
+            effective, harmful = eff.get("effective"), harm.get("harmful") or bool(
+                recovery and not eff.get("effective")
+            )'''
+
+[[mutant]]
+id = "M9A-24"
+source = "0028 M9A version 3: fault-verification window"
+target = "safeops/experiment/schema.py"
+guard = "the held window was measured complete"
+kills = [
+    "tests/test_m9a_records.py::test_the_held_window_was_measured_complete",
+]
+old = '''
+            if w.state != "complete":'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M9A-25"
+source = "0028 M9A version 3: recovery windows"
+target = "safeops/experiment/schema.py"
+guard = "a measured verdict's last window was measured (no TypeError path)"
+kills = [
+    "tests/test_m9a_records.py::test_effective_true_is_its_first_passing_window",
+]
+old = '''
+            if last.state != "complete":'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M9A-26"
+source = "0028 M9A version 3: workload windows"
+target = "safeops/experiment/schema.py"
+guard = "an unmeasured window records its failure reason"
+kills = [
+    "tests/test_m9a_records.py::test_an_unmeasured_window_records_why",
+]
+old = '''
+        if w.failure is None:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M9A-27"
+source = "0026 M9A version 3: model_calls"
+target = "safeops/experiment/schema.py"
+guard = "only a tool request continues the loop"
+kills = [
+    "tests/test_m9a_records.py::test_only_a_tool_request_continues_the_loop",
+]
+old = '''
+        if c.outcome == "response" and c.stop_reason != "tool_use":'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M9A-28"
+source = "0026 M9A version 3: model_calls"
+target = "safeops/experiment/schema.py"
+guard = "an exhausted call can only be provider_failure"
+kills = [
+    "tests/test_m9a_records.py::test_an_exhausted_call_is_provider_failure_and_nothing_else",
+]
+old = '''
+    if exhausted and status not in (None, ProposalStatus.PROVIDER_FAILURE):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M9A-29"
+source = "0026 M9A version 3: model_calls"
+target = "safeops/experiment/schema.py"
+guard = "provider_failure needs an exhausted last call"
+kills = [
+    "tests/test_m9a_records.py::test_an_exhausted_call_is_provider_failure_and_nothing_else",
+]
+old = '''
+    if status == ProposalStatus.PROVIDER_FAILURE and not exhausted:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M9A-30"
+source = "0027 M9A version 3: stop-reason mapping"
+target = "safeops/experiment/schema.py"
+guard = "each parsed outcome ends on its own stop reason (max_tokens is never invalid_output)"
+kills = [
+    "tests/test_m9a_records.py::test_a_harness_stop_reason_never_reaches_a_parsed_outcome",
+    "tests/test_m9a_records.py::test_each_outcome_ends_on_its_own_stop_reason[valid_action-end_turn]",
+]
+old = '''
+    if expected is not None and (last.outcome != "response" or last.stop_reason != expected):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M9A-31"
+source = "0026 M9A version 3: model_calls"
+target = "safeops/experiment/schema.py"
+guard = "an unknown cache counter makes tokens_in unknown, not a partial sum"
+kills = [
+    "tests/test_m9a_records.py::test_a_response_records_its_usage_exactly",
+]
+old = '''
+                if self.tokens_in is not None:'''
+new = '''
+                if False:'''
+
+[[mutant]]
+id = "M9A-32"
+source = "0028 M9A version 3: workload windows"
+target = "safeops/environment/workload.py"
+guard = "a lying generator's count is bounded and kept in the failure text"
+kills = [
+    "tests/test_m9a_records.py::test_a_generators_impossible_count_still_gives_a_valid_discard[600]",
+]
+old = '''
+        if not measured and not 0 <= scheduled <= self.size:'''
+new = '''
+        if False:'''

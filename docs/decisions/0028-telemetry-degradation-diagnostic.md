@@ -167,3 +167,45 @@ The work is mechanical rather than inventive. The values are already computed an
 - Whether a sample-adequacy rule for p95 is worth writing at all, per §5. If it is not written, p95 stays descriptive and the binary indicator remains success-rate only, which is the default.
 - Which recovery window the rule reads for an ineffective run, where no window passed. The last measured window is the obvious choice and is recorded as the default, to be confirmed against pilot data.
 - Whether `recovery_windows` needs a cap. The recovery budget and window size bound it already; a cap is added only if the pilot shows records growing awkwardly.
+
+## Amendment, 2026-11-30: Milestone 9A — what version 3 can re-validate, and one gap in §3
+
+Milestone 9A implemented §3, §4 and §8 in `RunRecordV3`. This records two things implementation made precise; no shape changed. The acceptance tests are the numbered list in §10 (§11 is the open items).
+
+- Part 1 is a clarification.
+- Part 2 is a **gap between §3 and §8 that needs the project owner's decision**. It is recorded here, not waived.
+
+### 1. Record-checkable rules versus producer guarantees
+
+§3 says enough of each window is kept "to re-validate it". For the counts that is true. For the deadlines it is broader than the stored shape: version 3 does not store the run's `recovery_timeout_s`, its `attempt_deadline_s`, each window's `summary["deadline_s"]`, or its `failed` count, and §3's own field list never included them. The rules split accordingly, and **schema validation reads no configuration**: a stored record's validity never depends on today's `config/workload.yaml` or `faults/*.yaml`.
+
+**Fault-verification window, checked against the observation it names:**
+
+- **Presence.** Present exactly when `fault_verification.present`.
+- **Linkage.** `window_id` is non-null and matches exactly one observation. That observation held, and it is the last and only held one: verification stops at the first window that holds (§4).
+- **Shape.** The window was measured complete.
+- **Size.** `size == scheduled ==` the matched observation's `attempts`. The producer chain is `detection_attempts(spec)` → `measure_window(attempts)` → `WindowMeasurement.size` → `SymptomObservation.attempts`, all one value.
+- **5xx count.** The observation's `server_error_responses` is at most `size - succeeded`.
+
+§10 test 8 ("size equals `detection_attempts`") is therefore met twice: at the producer, against the spec, and in the record, against the stored observation. The record side never against today's spec.
+
+**Recovery windows, checked against the stored `steady_state`:**
+
+- **Presence.** Present exactly when the verifier ran: the effectiveness stage produces them, and a discard at that stage may carry them or not.
+- **Baseline.** Recovery evidence requires a stored steady state that is complete, fully scheduled and at or above its own `min_successes`. That is the verifier's `baseline_ok`, derived from the counts; no flag is stored.
+- **Size.** Every window has `size == steady_state.size`, the size the verifier's entry check makes it.
+- **Shape and order.** Each window follows §10 tests 4, 5 and 14. `closed_at_s` is non-decreasing.
+- **Only the last window may be invalid or passing.** An invalid window raises and a passing one returns, so every window but the last is complete and below the stored `min_successes`.
+- **A measured `effective`** needs at least one window, with the last one complete.
+  - **`true`:** the last window reaches `min_successes`, and `time_to_recovery_s == recovery_windows[-1].closed_at_s` exactly. The verifier computes the value once and uses it for both.
+  - **`false`:** no window reaches it.
+
+**Producer-guaranteed, not re-validatable from version 3.** Each completed window closed by the recovery deadline (`close_time > deadline` raises). Each was measured under the configured attempt deadline, and its counts summed to its size (`_inconsistency`). These are enforced by the verifier's raise-before-return control flow and tested there. A late window is a `RecoveryMeasurementError` and an `infrastructure_failure` discard, never `effective = false`. Adding the missing inputs to the record so they could be re-checked would be a new shape, and needs its own decision.
+
+### 2. Detection windows before a `FaultVerificationFailed` have no destination
+
+§3 says windows survive a failed stage, naming both `FaultVerificationFailed` and `RecoveryMeasurementError`. For recovery, Milestone 9A does exactly that: the runner owns the list, the verifier appends each window before judging it, and a discard at `effectiveness` keeps them (§10 test 15).
+
+For fault verification, §8's own presence rule leaves no place to put them. `fault_verification_window` exists only when `fault_verification.present` is true. A run that raises `FaultVerificationFailed` has no `fault_verification` at all: it is discarded at `verify_fault_present`, as in versions 1 and 2. Its earlier, measured, not-held detection windows are therefore still lost, exactly as before version 3. Keeping them would need a new field, or a `fault_verification` on that discard, which changes version 1's stage semantics. Neither is in §8, so neither was invented here. Such runs are `detection_unmeasurable` discards outside every reported population, so the diagnostic of §1 loses nothing.
+
+**Status: open, for the owner.** Milestone 9A implements §10 test 15 for the recovery loop, the case that test names. The `FaultVerificationFailed` half of §3 is not implemented. Either §3 is narrowed to the recovery loop, or a later decision adds a place for those windows (a new field, so a new schema version). Until the owner decides, this amendment is a recorded deviation, not an accepted change to §3.

@@ -11,6 +11,7 @@ dependencies = [
     "pyyaml>=6.0.2",
     "typer>=0.29.2",  # lowest version tested
     "pydantic>=2.14.3,<3",  # run record schema (Milestone 5; decision 0018)
+    "anthropic>=2.14.0,<3",  # model adapter, Milestone 9 (decision 0029); lowest version tested
 ]
 
 [project.scripts]

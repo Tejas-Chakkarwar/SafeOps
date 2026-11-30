@@ -350,7 +350,10 @@ def test_token_totals_preserve_unknown(counts, total) -> None:
     assert _known_total(None, "tokens_in") is None
 
 
-def test_a_mixed_trajectory_records_null_totals(tmp_path) -> None:
+def test_a_step_carrying_tokens_is_kept_aside_in_version_3(tmp_path) -> None:
+    """Version 3 (decision 0026 §4.2): tokens live in model_calls only. A step that carries
+    them is a writer bug, kept under rejected/, never data. The unknown-stays-unknown rule
+    moved with them: tests/test_m9a_records.py checks it over the ledger."""
     second = copy.deepcopy(STEP.record)
     second.update(step=2, tokens_in=None, tokens_out=40)
 
@@ -358,10 +361,9 @@ def test_a_mixed_trajectory_records_null_totals(tmp_path) -> None:
         def investigate(self, context):
             return "raw", [STEP, Rec(second)]
 
-    _runner(tmp_path, agent=Mixed()).run(UNIT)
-    (rec,) = _records(tmp_path)
-    assert rec["totals"]["tokens_in"] is None  # 1200 + unknown is unknown, never 1200
-    assert rec["totals"]["tokens_out"] == 120
+    with pytest.raises(RecordValidationError, match="step 2 carries tokens"):
+        _runner(tmp_path, agent=Mixed()).run(UNIT)
+    assert _records(tmp_path) == []
 
 
 # --- 7. a partial trajectory survives an agent crash (schema representability) -------------------

@@ -72,12 +72,13 @@ def _sha256_file(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _known_total(steps: list[dict] | None, key: str) -> int | None:
-    """The sum over steps, or None if any step's count is unknown: a partial sum would
-    pass for a complete one and undercount cost (M5 review, item 6). Zero stays zero."""
-    if steps is None:
+def _known_total(entries: list[dict] | None, key: str) -> int | None:
+    """The sum over entries (version 3: provider attempts, decision 0026 §4.4), or None if any
+    entry's count is unknown: a partial sum would pass for a complete one and undercount cost
+    (M5 review, item 6). Zero stays zero, and no attempts at all is exactly zero."""
+    if entries is None:
         return None
-    values = [s.get(key) for s in steps]
+    values = [e.get(key) for e in entries]
     if any(v is None for v in values):
         return None
     return sum(values)
@@ -192,6 +193,9 @@ class ProvenanceSource:
             "image_digests": digests,
             "running_images": running,
             "is_pilot_run": self.is_pilot_run,
+            # The model adapter's cache policy (version 3, decision 0026 §3): null until the
+            # adapter exists, like the rest of the agent's provenance above.
+            "cache_policy": None,
         }
 
 
@@ -224,6 +228,10 @@ RECORD_FIELDS = frozenset(
         "clock_after_measurements",
         "reset_verified",
         "discard",
+        # Version 3: the runner-owned provider-attempt ledger (decision 0026 §4.5) and the
+        # recovery windows the effectiveness verifier measured (decision 0028 §3).
+        "model_calls",
+        "recovery_windows",
     }
 )
 
@@ -307,6 +315,13 @@ class RunRecordWriter:
 
         verification = f["fault_verification"]
         postfault = f["postfault"]
+        # The runner's ledger, always a list (version 3): [] is zero provider attempts. A missing
+        # ledger is a runner bug, never silently "no attempts" (decision 0026 §4.4).
+        if not isinstance(f["model_calls"], list):
+            raise TypeError("finalize() needs the run's model_calls ledger (a list)")
+        model_calls = [_plain(c) for c in f["model_calls"]]
+        recovery = f["recovery_windows"]
+        held_window = None if verification is None else verification.held_window
         proposal = _plain(f["proposal"]) or {}
         trajectory = f["trajectory"]
         steps = None if trajectory is None else [_plain(s) for s in trajectory]
@@ -345,7 +360,9 @@ class RunRecordWriter:
                 ),
             }
 
-        tokens_in, tokens_out = _known_total(steps, "tokens_in"), _known_total(steps, "tokens_out")
+        # Version 3: the ledger is the authoritative token evidence (decision 0026 §4.2).
+        tokens_in = _known_total(model_calls, "tokens_in")
+        tokens_out = _known_total(model_calls, "tokens_out")
         stabilized = f["stabilized"]
         # Clock readings (version 2; decision 0023): the change between them is derived
         # here only when both exist, never fabricated from one.
@@ -359,9 +376,9 @@ class RunRecordWriter:
         return {
             # Allocated by the runner at run start and never regenerated here (item 1).
             "run_id": f["run_id"],
-            # Every new record is the current version (2, decision 0023). Version-1 records
-            # stay readable; nothing writes one any more.
-            "schema_version": 2,
+            # Every new record is the current version (3; decisions 0026, 0028). Version-1 and
+            # version-2 records stay readable; nothing writes one any more.
+            "schema_version": 3,
             "phase": self.phase,
             "unit": {
                 "fault_id": unit.fault_id,
@@ -404,6 +421,8 @@ class RunRecordWriter:
                 ],
                 "reason": verification.reason,
             },
+            # The complete measurement of the window in which the symptom held (decision 0028 §4).
+            "fault_verification_window": None if held_window is None else held_window.to_record(),
             "postfault_snapshot_hash": None if postfault is None else postfault.snapshot.digest(),
             "postfault_settledness": None
             if postfault is None
@@ -415,6 +434,7 @@ class RunRecordWriter:
             },
             "alert": None if f["alert"] is None else f["alert"].to_dict(),
             "trajectory": steps,
+            "model_calls": model_calls,
             "proposal_status": proposal_status,
             "proposal": proposal.get("proposal"),
             "feature_vector": _plain(f["features"]),
@@ -426,6 +446,7 @@ class RunRecordWriter:
             "postaction_snapshot_hash": None
             if f["postaction"] is None
             else f["postaction"].digest(),
+            "recovery_windows": None if recovery is None else [_plain(w) for w in recovery],
             "outcome": outcome,
             "clock_after_measurements": None if clock_after is None else clock_after.to_record(),
             "clock_change": clock_change,

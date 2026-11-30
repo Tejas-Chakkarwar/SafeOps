@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -313,7 +314,11 @@ def test_each_alert_field_must_trace_to_the_verification(good, field, value) -> 
         _check(_set(good, ("alert", field), value))
 
 
-def test_fired_at_is_the_first_held_observation_not_any_held_one(good) -> None:
+def test_fired_at_is_the_first_held_observation_not_any_held_one() -> None:
+    # Two held observations can't come from the injector (it stops at the first), and version
+    # 3 refuses them (decision 0028 §4); the alert rule itself is version 1's, so it is tested
+    # on a frozen version-2 record.
+    good = json.loads((Path(__file__).parent / "fixtures/records_v2/completed.json").read_text())
     first = copy.deepcopy(good["fault_verification"]["observations"][0])
     second = {**first, "window_id": "w9", "observed_at": "2026-11-19T18:00:30Z"}
     rec = _set(good, ("fault_verification", "observations"), [first, second])

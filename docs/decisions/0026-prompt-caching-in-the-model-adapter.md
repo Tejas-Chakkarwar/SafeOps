@@ -283,3 +283,107 @@ Informative, not normative. Re-verify before the pilot and record the pricing sn
 | Sonnet 5.5 rates | $2 / $10 per MTok; 5m write $2.50; 1h write $4.00; cache read $0.10 |
 
 SafeOps' static prefix is the system prompt plus eight tool schemas, roughly 2,000 tokens, which clears 512 and 1,024 but not 4,096.
+
+## Amendment, 2026-11-30: Milestone 9 Phase 0 — §6 closed
+
+### §6.1 The production prefix clears the cacheable minimum, and caching was observed
+
+**Minimum.** 512 tokens for `claude-sonnet-5-5`, per the provider's current caching documentation, agreeing with this decision's appendix.
+
+**Measurement method.** No length estimate and no separate token-count call were used. The prefix was measured by the provider's own cache counter, two requests identical in everything except the incident (user) message:
+
+- Explicit `cache_control` at the end of the system block, plus top-level automatic caching (§2).
+- The eight real SafeOps tool schemas, non-strict (0027 §14.2 amendment), unchanged.
+- `claude-sonnet-5-5` with the frozen 0027 parameters, streamed, Anthropic SDK 2.14.0, `max_retries=0`, 2026-11-30.
+
+The second request's `cache_read_input_tokens` is exactly the length of the prefix the explicit system breakpoint covers: tools, system, and the provider's tool-use preamble.
+
+| Request | `input_tokens` | `cache_creation_input_tokens` | `cache_read_input_tokens` | Shows |
+|---|---|---|---|---|
+| A, incident 1 (fresh prefix) | 4 | 2,157 (`ephemeral_5m`; `ephemeral_1h` 0) | 0 | cache **creation** |
+| A's tool turn, content echoed, tool result appended | 2 | 132 | 2,157 | **read** through the automatic breakpoint |
+| B, incident 2 (same prefix) | 4 | 127 | **2,030** | **read** through the explicit system breakpoint: the prefix is 2,030 tokens |
+
+**The measured prefix is a lower bound on the production one.** The frozen system prompt and the tool descriptions are written in Milestone 9B. The spike sent the eight schemas with no descriptions and a ten-token placeholder system text. Everything 9B adds lengthens the prefix, so the production prefix is at least about 2,020 tokens, roughly four times the minimum. The silent-uncached failure §6.1 warns about cannot occur on this model unless the tool set itself shrinks.
+
+**Usage fields the SDK exposes**, as `Message.usage`:
+
+- `input_tokens`, the uncached remainder;
+- `output_tokens`;
+- `cache_creation_input_tokens`;
+- `cache_read_input_tokens`;
+- `cache_creation.ephemeral_5m_input_tokens` and `cache_creation.ephemeral_1h_input_tokens`.
+
+Every write observed was 5-minute, matching the single campaign TTL (§3). §4.1's arithmetic held on every response: for request A's tool turn, 2 + 132 + 2,157 = 2,291 input tokens.
+
+**Still owed by Milestone 9B.** Acceptance tests 14 and 15 (§5) re-measure on the **frozen** prompt and tool descriptions before the pilot, and record the counts. This amendment proves eligibility; it does not replace that check.
+
+### §6.2 `agent_seconds` is defined
+
+`totals.agent_seconds` is **the wall-clock elapsed time spent inside `Agent.investigate(...)`**, measured on the monotonic clock from the call's entry to its exit.
+
+**It includes** every provider request made inside the investigation (streaming time included), every diagnostic tool executed against the cluster, SafeOps-owned retry backoff between attempts, and the loop's own work between them.
+
+**It excludes** fault injection, fault verification before the agent is invoked, the post-fault snapshot, alert and context construction, parsing and routing after `investigate` returns, the gate and executor, stabilization, effectiveness and harm verification, cleanup, and total run duration (`wall_seconds`). It is **not** the sum of `model_calls[*].latency_ms`, which omits tool execution and backoff.
+
+**Measured by the runner, around the call, however it exits.** That is a normal return, or a raise such as 0027 §7's `max_tokens` harness failure: the same `finally` ownership as the ledger (§4.5). A run whose agent stage raised therefore still records how long the investigation ran.
+
+**Ownership across Milestone 9:**
+
+- **Milestone 9A** leaves `agent_seconds` null. There is no investigation loop yet, so there is nothing truthful to time.
+- **Milestone 9B** populates it exactly per this definition, with tests across:
+  - a normal investigation;
+  - provider calls and executed tools;
+  - retry backoff;
+  - provider failure;
+  - refusal;
+  - step-limit termination.
+
+**Version 3's record-checkable consequences** (9A): a non-null `agent_seconds` is at most `wall_seconds`, since both are monotonic and the investigation lies inside the run, and is never present on a pre-agent discard, which never invoked the agent.
+
+## Amendment, 2026-11-30: Milestone 9A — the version-3 ledger as implemented
+
+Milestone 9A implemented the complete version-3 shape and its rules, so that Milestone 9B populates the ledger without changing what version 3 means. `safeops/experiment/schema.py` has `ModelCallUsage`, `CachePolicy`, `ProvenanceV3`, `RunRecordV3` and `_version_3_problems`. The tests are in `tests/test_m9a_records.py`.
+
+**Shape**, exactly §4.4's fields:
+
+- `call_index` is 0-based and must equal the entry's position, so `0..n-1` in order.
+- `outcome` is `response` or `provider_error`.
+- `stop_reason` and `refusal_category` are non-empty strings or null. Both are open sets.
+- The four token counters are non-negative integers or null.
+- `latency_ms` is a non-negative number, never null.
+- Unknown keys are refused, so no `cost_usd` and no `cache_hit` (§4.7).
+
+**Per attempt:**
+
+- **`provider_error`:** both stop fields null, and all four counters null. A zero is refused: unknown is not zero.
+- **`response`:** `stop_reason` recorded. `tokens_out` recorded, since `usage.output_tokens` is always present. The SDK (2.14.0) types the two cache counters as optional, so either may be unknown (null). If one is, `tokens_in` (their sum with `input_tokens`) is unknown too and must be null, never a partial sum. When both are known, `tokens_in` is recorded, and it is at least their sum (§4.1). The provider reported both as integers on every Phase 0 response.
+- **`refusal_category`:** only when `stop_reason == "refusal"`, and it may still be null there.
+
+**Across attempts:**
+
+- **§9.** Four `provider_error` entries in a row exhaust a logical call and end the investigation, so nothing follows them.
+- **A pre-agent discard** has `model_calls == []` and a null `agent_seconds`.
+- **A non-empty ledger** requires the adapter's provenance: `provider`, `model_id`, `model_parameters`, `prompt_hash`, `tool_schema_hash` and `cache_policy`.
+- **A trajectory** additionally requires `cache_policy`.
+- **Trajectory steps** carry null tokens.
+- **Totals.** `totals.tokens_in` and `totals.tokens_out` are the known-total over the ledger: any null makes the total null, and an empty ledger gives exactly 0.
+- **`agent_seconds`**, when set, is at most `wall_seconds`.
+- **The ledger agrees with how the loop ended** (0027 §4, §7), whenever it is non-empty:
+  - every response before the last has `stop_reason == "tool_use"`, because nothing else continues the loop;
+  - a last call that exhausted four attempts ends as `provider_failure` or at an agent-stage discard, and `provider_failure` requires one;
+  - `valid_action`, `no_action` and `invalid_output` end on an `end_turn` response;
+  - `model_refusal` ends on a `refusal` response;
+  - `step_limit` ends on a `tool_use` response (the 16th request, not dispatched).
+
+  So `max_tokens` and `model_context_window_exceeded` can only end an agent-stage discard, never a parsed outcome. An unfamiliar stop reason likewise fails the agent stage loudly and is stored on that discard.
+
+**What version 3 deliberately does not tie to the ledger.** Reaching the agent stage, or holding a `proposal_status`, does not require an attempt: an empty ledger makes no claim about how the loop ended. A record cannot tell a model-driven agent from a fabricated one: Milestone 9A's fabricated runs and live runs, which made no provider request, legitimately carry `[]`. Equating "agent stage reached" with "provider attempt made" would make every such record invalid or force fake ledger entries. Milestone 9B's runtime tests (§5 tests 6, 8 and 9) prove that a model-driven run records every attempt.
+
+**`cache_policy`** is `{enabled: bool, strategy: non-empty string, ttl: "5m" | "1h"}` in provenance, null until the adapter exists. A 1-hour TTL is a value change, not a schema change (§3).
+
+**Naming.** The 2026-11-29 amendment above (§4.6) calls the post-fault window `postfault_window`. Decision 0028's revision renamed it `fault_verification_window`, and that is the field version 3 has.
+
+**Open for 9B.** R2 (decision 0017 §1) starts at the first trajectory step or action attempt. An operator interrupt at the agent stage after provider attempts but before any tool step therefore writes no record today. §4.5 asks the ledger to survive however the agent stage ends. Whether a non-empty ledger also starts R2 is a 9B decision. Relaxing the rule then is backward-compatible, since every 9A record has `[]`.
+
+**Ownership in 9A.** The runner creates `data["model_calls"] = []` at the start of every run, the list 9B's recorder writes into (§4.5). The writer refuses to build a record without a ledger list, so a missing ledger is a loud harness bug, never a silent "no attempts". `agent_seconds` stays null (§6.2).

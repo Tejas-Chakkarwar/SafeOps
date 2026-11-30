@@ -46,6 +46,7 @@ from tests.test_m5_records import (
     UNIT,
     Fixed,
     Rec,
+    Recovers,
     _records,
     _runner,
     _set,
@@ -80,6 +81,9 @@ def _summary(succeeded: int, size: int = 300, **changes) -> dict:
         "scheduled": size,
         "succeeded": succeeded,
         "failed": size - succeeded,
+        # The generator reports both (testbed window.summary); version 3 keeps them.
+        "success_rate": succeeded / size,
+        "p95_latency_ms": 20.0,
         "deadline_s": CONFIG.attempt_deadline_s,
     }
     return {**s, **changes}
@@ -382,20 +386,32 @@ def _outcome(rec: dict, effective: bool, t) -> dict:
     return _set(rec, ("outcome", "category"), category)
 
 
+# The version-2 rule (0024 §6) is tested on a frozen version-2 record: new records are
+# version 3, whose recovery windows add their own rules (tests/test_m9a_records.py).
+V2_COMPLETED = Path(__file__).parent / "fixtures" / "records_v2" / "completed.json"
+
+
+@pytest.fixture
+def good_v2() -> dict:
+    rec = json.loads(V2_COMPLETED.read_text())
+    assert rec["schema_version"] == 2
+    return rec
+
+
 @pytest.mark.parametrize(("effective", "t"), [(True, 32.5), (True, 0.0), (False, None)])
-def test_v2_accepts_an_agreeing_effective_and_recovery_time(good, effective, t) -> None:
-    validate_record_json(json.dumps(_outcome(good, effective, t)))
+def test_v2_accepts_an_agreeing_effective_and_recovery_time(good_v2, effective, t) -> None:
+    validate_record_json(json.dumps(_outcome(good_v2, effective, t)))
 
 
 @pytest.mark.parametrize(("effective", "t"), [(True, None), (False, 32.5), (False, 0.0)])
-def test_v2_rejects_a_disagreeing_effective_and_recovery_time(good, effective, t) -> None:
+def test_v2_rejects_a_disagreeing_effective_and_recovery_time(good_v2, effective, t) -> None:
     with pytest.raises(RecordValidationError, match="time_to_recovery_s"):
-        validate_record_json(json.dumps(_outcome(good, effective, t)))
+        validate_record_json(json.dumps(_outcome(good_v2, effective, t)))
 
 
 @pytest.mark.parametrize("t", [-1.0, "NaN", "Infinity"])
-def test_v2_field_types_still_refuse_negative_and_non_finite_times(good, t) -> None:
-    text = json.dumps(_outcome(good, True, 1.0)).replace(
+def test_v2_field_types_still_refuse_negative_and_non_finite_times(good_v2, t) -> None:
+    text = json.dumps(_outcome(good_v2, True, 1.0)).replace(
         '"time_to_recovery_s": 1.0', f'"time_to_recovery_s": {t}'
     )
     with pytest.raises(RecordValidationError):
@@ -466,9 +482,9 @@ def test_the_runner_passes_the_configured_recovery_budget(tmp_path) -> None:
     seen = {}
 
     class Spy:
-        def verify(self, steady_state, timeout_s):
+        def verify(self, steady_state, timeout_s, *, windows):
             seen["args"] = (steady_state, timeout_s)
-            return RECOVERED
+            return Recovers().verify(steady_state, timeout_s, windows=windows)
 
     r = _runner(tmp_path, effective=Spy())
     r.workload = FakeWorkload()
@@ -618,7 +634,12 @@ def _ctx():
 
 
 def test_a_bare_false_still_writes_the_censored_ineffective_verdict(tmp_path) -> None:
-    r = _runner(tmp_path, effective=Fixed(False))
+    class BareFalse(Recovers):  # the legacy bool form, with the windows that produced it
+        def verify(self, steady_state, timeout_s, *, windows=None):
+            super().verify(steady_state, timeout_s, windows=windows)
+            return False
+
+    r = _runner(tmp_path, effective=BareFalse(NOT_RECOVERED))
     r.run(UNIT)
     (rec,) = _records(tmp_path)
     assert rec["outcome"]["effective"] is False and rec["outcome"]["time_to_recovery_s"] is None

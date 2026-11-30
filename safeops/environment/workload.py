@@ -235,6 +235,34 @@ class WindowMeasurement:
     def measured(self) -> bool:
         return self.state == "complete" and self.summary is not None
 
+    def to_record(self) -> dict:
+        """The run-record form (version 3, decision 0028 §3): the counts the window was judged
+        on, kept rather than discarded. Success metrics only for a measured window; a window
+        that wasn't measured keeps its failure. Nothing is derived or imputed here."""
+        measured = self.measured
+        summary = self.summary or {}
+        scheduled, failure = self.scheduled, self.failure
+        if not measured and not 0 <= scheduled <= self.size:
+            # A generator that failed may report an impossible count (that is often why it
+            # failed). Keep its claim in the failure text and record the count bounded, so the
+            # discard that catches a lying generator is still a valid record.
+            failure = (
+                f"{failure or 'window not measured'} (generator reported scheduled={scheduled})"
+            )
+            scheduled = min(max(scheduled, 0), self.size)
+        return {
+            "window_id": self.window_id,
+            "state": self.state,
+            "size": self.size,
+            "scheduled": scheduled,
+            "succeeded": summary.get("succeeded") if measured else None,
+            "success_rate": summary.get("success_rate") if measured else None,
+            "p95_latency_ms": summary.get("p95_latency_ms") if measured else None,
+            "failure": None
+            if measured
+            else (failure or f"window not measured (state={self.state})"),
+        }
+
 
 class WorkloadGenerator:
     """Harness control of the in-cluster workload generator. Construction has no side effects."""

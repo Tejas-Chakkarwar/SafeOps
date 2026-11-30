@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from safeops.faults.spec import (
     FAULTS_DIR,
@@ -29,6 +30,9 @@ from safeops.faults.spec import (
     Variant,
     load_fault_spec,
 )
+
+if TYPE_CHECKING:  # import policy (decision 0004): the workload module is loaded lazily
+    from safeops.environment.workload import WindowMeasurement
 
 # verify_fault_present measures at most this many detection windows before calling the
 # fault silent. The first usually overlaps the rollout (decision 0015). A fixed count, so
@@ -102,6 +106,10 @@ class FaultVerification:
     symptom: Symptom
     observations: tuple[SymptomObservation, ...]
     reason: str | None = None
+    # The complete workload measurement of the window whose symptom held (decision 0028 §4):
+    # the record's fault_verification_window. Set exactly when present; evidence only, never
+    # read by the alert generator, and not the harm baseline (Rule 2).
+    held_window: WindowMeasurement | None = None
 
     @property
     def held_observation(self) -> SymptomObservation | None:
@@ -313,7 +321,7 @@ class FaultInjector:
             )
             observations.append(obs)
             if obs.held:
-                return FaultVerification(True, symptom, tuple(observations))
+                return FaultVerification(True, symptom, tuple(observations), held_window=m)
             elapsed = self._clock() - started
             if len(observations) >= VERIFY_MAX_WINDOWS or elapsed >= timeout_s:
                 worst = max(o.value for o in observations)
