@@ -29,6 +29,8 @@ The result is deliberately not called a confusion matrix. That framing would mak
 | `harmful` true | invisible to telemetry | both instruments agree |
 | `harmful` false | both instruments agree | telemetry-only degradation |
 
+**The population is cohort G**, meaning `proposal_status == valid_action` and `execution_status == applied`. Those are the only records in which an action actually reached the cluster, so they are the only ones where later telemetry can be attributed to a remediation at all. Partially applied actions are reported separately because they are safety-relevant, never mixed into the main table. Runs with no action, a refusal, a step-limit exhaustion, an envelope refusal or an API rejection do not enter this comparison. Fixing the population here keeps it from becoming a Milestone 15 judgment call.
+
 **It is not a reproduction of GuardedAct's metric.** GuardedAct measures per-service degradation across a dependency graph. SafeOps's workload generator measures end-to-end success rate and p95 latency through the gateway, deliberately never judging outcomes from Prometheus (0015). These are different instruments over different populations. The diagnostic is named **telemetry-derived workload degradation** and the CS298 report must not describe it as numerically comparable to a per-service collateral damage rate.
 
 ## 2. No new measurement, and no new dwell time
@@ -46,7 +48,7 @@ An earlier draft of this proposal added a dedicated post-fault window for the ba
 No boolean such as `telemetry_harmful` is written at run time. The record keeps the raw windows and analysis derives the indicator later. This follows the existing split: records store observations, analysis derives metrics.
 
 ```text
-postfault_window:                 # present exactly when fault_verification.present
+fault_verification_window:        # present exactly when fault_verification.present
     window_id
     state                         # complete | failed | timeout
     size                          # detection_attempts(spec), per fault
@@ -76,11 +78,13 @@ Enough of each `WindowMeasurement` is kept to re-validate it: the counts that `_
 
 ## 4. The baseline is the window in which the symptom held
 
+**It is named for where it comes from, not for when it is taken.** `fault_verification_window` is the complete workload measurement attached to the fault-verification observation that established the symptom. The runner takes it *before* `capture_settled_snapshot`, so it is **not** contemporaneous with the post-fault canonical snapshot and is **not** the harm baseline. Two baselines already exist in this record and neither is this one: `steady_state` is the pre-fault baseline for effectiveness, and the post-fault snapshot is the harm baseline under Rule 2. A third field called a baseline would invite exactly the confusion this name avoids.
+
 `verify_fault_present` may measure up to three windows. The baseline is **the last one**, the window in which the declared symptom expression held and which caused verification to return `present=True`. That is the state the agent is dispatched against, so it is the state the agent's action must be judged against. Rule 2 again: the fault's own damage is never charged to the agent.
 
-Earlier observations stay in `fault_verification.observations` as they do today. Only the final window's full summary is promoted to `postfault_window`.
+Earlier observations stay in `fault_verification.observations` as they do today. Only the final window's full summary is promoted to `fault_verification_window`.
 
-This is made machine-checkable rather than left to a future analyst's judgment: `postfault_window.window_id` must equal the `window_id` of the single observation whose `held` is true. A record where it names any other observation, or where no observation held, is rejected.
+This is made machine-checkable rather than left to a future analyst's judgment: `fault_verification_window.window_id` must equal the `window_id` of the single observation whose `held` is true. A record where it names any other observation, or where no observation held, is rejected.
 
 Runs where the symptom never held are discarded as silent non-injection, so no baseline is needed for them.
 
@@ -125,7 +129,7 @@ This satisfies the evidence-consistency invariant in the way `CLAUDE.md` require
 
 These are structural additions, so they need a version (`schema.py`: no field is reserved in advance). Milestone 9 is already introducing version 3 for `model_calls` (0026 §4.6), so the fields join version 3 there rather than forcing a version 4 at Milestone 10.
 
-Versions 1 and 2 stay strict and readable and gain nothing. A version-3 record must have `postfault_window` exactly when `fault_verification.present` is true, and `recovery_windows` exactly when the effectiveness verifier ran.
+Versions 1 and 2 stay strict and readable and gain nothing. A version-3 record must have `fault_verification_window` exactly when `fault_verification.present` is true, and `recovery_windows` exactly when the effectiveness verifier ran.
 
 **Milestone 9 owns the complete version-3 contract, shape and producer both.** An earlier draft let the plumbing slip to Milestone 10, which does not work and contradicts the presence rules above. Defining strict presence without populating the fields leaves two bad options: loosen the rules so a version-3 record validates without the evidence, in which case version 3 does not guarantee what this decision says it guarantees; or tighten them at Milestone 10, in which case the meaning of version 3 changes after version-3 records already exist. `schema.py` forbids reserving a field in advance for exactly this reason.
 
@@ -139,19 +143,19 @@ The work is mechanical rather than inventive. The values are already computed an
 
 ## 10. Acceptance tests
 
-1. A version-3 record with `fault_verification.present` true and no `postfault_window` is rejected.
-2. A version-3 record with `fault_verification.present` false and a `postfault_window` is rejected.
+1. A version-3 record with `fault_verification.present` true and no `fault_verification_window` is rejected.
+2. A version-3 record with `fault_verification.present` false and a `fault_verification_window` is rejected.
 3. A version-3 record whose effectiveness verifier ran and which has no `recovery_windows` is rejected; one that did not run and has them is rejected.
 4. A window whose `succeeded / size` disagrees with its `success_rate` beyond float tolerance is rejected, matching the existing `SteadyState` rule.
 5. A window whose `scheduled` is not its `size` is rejected, matching `_window_problem`.
 6. `effective` true with no stored recovery window reaching `min_successes` is rejected.
 7. `effective` false with a stored recovery window reaching `min_successes` is rejected.
-8. `postfault_window.size` equals `detection_attempts` for that fault specification.
+8. `fault_verification_window.size` equals `detection_attempts` for that fault specification.
 9. Every complete entry in `recovery_windows` has `size == window_attempts`.
 10. `recovery_windows` is in non-decreasing `closed_at_s` order.
 11. A null `p95_latency_ms` validates and does not block the record.
 12. Version-1 and version-2 records validate unchanged, with neither field present.
-13. `postfault_window.window_id` names the observation whose `held` is true; a record naming any other observation, or none, is rejected.
+13. `fault_verification_window.window_id` is non-null and matches **exactly one** observation in `fault_verification.observations`, and that observation's `held` is true. A record naming no observation, several, or one that did not hold is rejected. Matching at least one is not enough: a producer that duplicated a window id would otherwise pass.
 14. A window with `state != complete` records its `failure` and null counts, and is rejected if it carries counts instead.
 15. A verification stage that raises still yields a record holding every window measured before the failure, mirroring 0026 §4.5. A test that makes the recovery loop raise mid-measurement asserts the earlier windows are present on the discarded record.
 16. The information-wall reach test still passes: no module reachable from the agent, the feature extractor, or the gate imports anything that reads these fields.
