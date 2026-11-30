@@ -2,7 +2,7 @@
 
 **Status:** Accepted (2026-11-29), before Milestone 9. No code yet; this records the decision so the adapter is built with it rather than retrofitted.
 **Design refs:** §9 (discards), §10.8 (freeze discipline), §11.3 (the eight read-only tools), §11.4 (the agent loop, step cap 15), §12 (the run record); decisions 0005, 0023, 0025
-**Companion:** 0027 settles the model configuration this decision assumes is fixed, including the tool-call cardinality §4 depends on and the stop-reason contract that decides which attempts produce usage at all.
+**Companions:** 0027 settles the model configuration this decision assumes is fixed, including the tool-call cardinality §4 depends on and the stop-reason contract that decides which attempts produce usage at all. **0028 defines the workload-window evidence that joins `model_calls` in schema version 3**; anyone implementing Milestone 9 from this decision alone would build half the version-3 shape.
 
 ## What this decides
 
@@ -229,6 +229,8 @@ Whether `trajectory` moves to the same ownership model is a Milestone 9 implemen
 ### 4.6 Schema version 3
 
 These are structural additions, so by `schema.py`'s own rule they require `SCHEMA_VERSION = 3`, with `SCHEMA_VERSIONS` extended and versions 1 and 2 left strict and readable. The trajectory-derived totals check quoted in §4.2 is replaced by the `model_calls` one, and the negative tests the evidence-consistency invariant has always required come with it.
+
+**Amendment (2026-11-29, decision 0028).** Version 3 is not `model_calls` alone. Decision 0028 adds `postfault_window` and `recovery_windows` to the same version, preserving workload evidence the injector and the effectiveness verifier already measure and currently discard. The two decisions were written separately because they are reviewed by different criteria, but they define one schema version and must land together. Neither may claim version 3 is complete without the other's fields.
 
 ### 4.7 No derived cost or redundant flags
 

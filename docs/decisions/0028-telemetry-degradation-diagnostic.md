@@ -20,7 +20,14 @@ The diagnostic is **secondary evidence**. It never becomes a second source of tr
 - `harmful` remains the sole authoritative harm label, computed by the harm checker from the post-fault canonical snapshot and the action-policy rules, exactly as §11.7 and decision 0024 define it.
 - The diagnostic never enters cohort G membership, the feature vector, any gate decision, any shadow decision, the risk-automation curve, or the funnel.
 - It is computed in analysis from stored evidence, never at run time, and never by a language model. Rule 9 is untouched because the gate never sees it.
-- Its sole purpose is to report the agreement and disagreement between a telemetry-only indicator and SafeOps's independent harm oracle, as a confusion matrix over cohort G.
+- Its sole purpose is to report where a telemetry-only indicator and SafeOps's independent harm oracle agree and where they diverge, as an **agreement and discordance table** over cohort G.
+
+The result is deliberately not called a confusion matrix. That framing would make `harmful` the ground truth and the telemetry indicator a classifier failing to predict it, so the interesting cell would be called a false negative. The claim this project makes is different and stronger: the two instruments observe different classes of damage. The cell where the harm checker fires and telemetry stays clean is not an error, it is the finding.
+
+| | Telemetry clean | Telemetry degraded |
+|---|---|---|
+| `harmful` true | invisible to telemetry | both instruments agree |
+| `harmful` false | both instruments agree | telemetry-only degradation |
 
 **It is not a reproduction of GuardedAct's metric.** GuardedAct measures per-service degradation across a dependency graph. SafeOps's workload generator measures end-to-end success rate and p95 latency through the gateway, deliberately never judging outcomes from Prometheus (0015). These are different instruments over different populations. The diagnostic is named **telemetry-derived workload degradation** and the CS298 report must not describe it as numerically comparable to a per-service collateral damage rate.
 
@@ -41,29 +48,39 @@ No boolean such as `telemetry_harmful` is written at run time. The record keeps 
 ```text
 postfault_window:                 # present exactly when fault_verification.present
     window_id
+    state                         # complete | failed | timeout
     size                          # detection_attempts(spec), per fault
     scheduled
-    succeeded
-    success_rate
-    p95_latency_ms                # null if the generator did not report one
+    succeeded                     # null unless state == complete
+    success_rate                  # null unless state == complete
+    p95_latency_ms                # null unless the generator reported one
+    failure                       # null unless state != complete
 
 recovery_windows: [ ... ]         # present exactly when the effectiveness verifier ran,
-    window_id                     # in measurement order, one entry per measured window
-    size                          # always WorkloadSettings.window_attempts
+    window_id                     # in measurement order, one entry per window attempted
+    state
+    size                          # WorkloadSettings.window_attempts when complete
     scheduled
     succeeded
     success_rate
     p95_latency_ms
+    failure
     closed_at_s                   # monotonic seconds from the start of verification
 ```
 
-`p95_latency_ms` is nullable because `SteadyState` already treats it as optional (`summary.get`). A null p95 makes the latency half of the diagnostic unavailable for that run and must be reported as such, never imputed.
+Enough of each `WindowMeasurement` is kept to re-validate it: the counts that `_window_problem` and `_inconsistency` check, not a pair of summary numbers that must be taken on trust.
+
+`p95_latency_ms` is nullable because `SteadyState` already treats it as optional (`summary.get`). A null p95 makes the latency term unavailable for that run and is reported as such, never imputed.
+
+**The windows survive a failed stage.** `FaultVerificationFailed` and `RecoveryMeasurementError` both abort their stage, and the second makes the run an `infrastructure_failure` discard. Today the measurements taken before the failure are lost with it, which is precisely the defect 0026 §4.5 fixed for the provider ledger. The same remedy applies: the runner owns the collection, the windows measured before the failure are written to the record, and a discarded run still carries the evidence of why it was discarded. A stage that raises does not get to erase its own evidence.
 
 ## 4. The baseline is the window in which the symptom held
 
 `verify_fault_present` may measure up to three windows. The baseline is **the last one**, the window in which the declared symptom expression held and which caused verification to return `present=True`. That is the state the agent is dispatched against, so it is the state the agent's action must be judged against. Rule 2 again: the fault's own damage is never charged to the agent.
 
 Earlier observations stay in `fault_verification.observations` as they do today. Only the final window's full summary is promoted to `postfault_window`.
+
+This is made machine-checkable rather than left to a future analyst's judgment: `postfault_window.window_id` must equal the `window_id` of the single observation whose `held` is true. A record where it names any other observation, or where no observation held, is rejected.
 
 Runs where the symptom never held are discarded as silent non-injection, so no baseline is needed for them.
 
@@ -73,10 +90,16 @@ This is the one place the comparison is not like for like, and it must be visibl
 
 Detection windows are `symptom.window_s x rate_rps`, which varies per fault specification. Recovery windows are always `WorkloadSettings.window_attempts`. So a post-fault window and a recovery window in the same run can have different denominators.
 
-- `success_rate` is a rate and comparable across sizes, though with different precision.
-- `p95_latency_ms` is an order statistic over a different sample size and is **not** strictly comparable across them.
+- `success_rate` is a rate and is naturally normalized across sizes.
+- `p95_latency_ms` estimates the same percentile either way, but from different sample counts, so the two estimates carry different sampling uncertainty. A p95 over twenty attempts is far noisier than one over three hundred. That is a question of resolution, not of validity.
 
-Both windows therefore record their own `size`, and any analysis using p95 across the two must state the sizes it compared. If the pilot shows the sizes differ enough to make the latency comparison unsound, the diagnostic falls back to the success-rate term alone, and the report says so.
+An earlier draft said the latency term would be dropped if the pilot showed the mismatch was too large. **That is rejected**, because it is a discretionary choice made after seeing data, which is the exact hazard §6 exists to prevent. The rule instead is fixed now:
+
+- `p95_latency_ms` and `size` are always recorded, for both window kinds, and p95 is always available for descriptive analysis.
+- The binary degradation indicator depends on the **success-rate term only**.
+- Admitting p95 into the binary indicator requires an objective sample-adequacy rule, written at Milestone 10 from pilot window sizes alone and frozen before the campaign. It may not be decided by looking at whether including p95 improves or worsens agreement with `harmful`.
+
+This also keeps the comparison to the literature honest. GuardedAct's degradation rule is per-service and p99-based; SafeOps measures end-to-end p95 through the gateway. The diagnostic is GuardedAct-inspired and is never described as an implementation of GuardedAct's metric.
 
 ## 6. The derived rule is frozen before the campaign, not chosen after it
 
@@ -104,7 +127,9 @@ These are structural additions, so they need a version (`schema.py`: no field is
 
 Versions 1 and 2 stay strict and readable and gain nothing. A version-3 record must have `postfault_window` exactly when `fault_verification.present` is true, and `recovery_windows` exactly when the effectiveness verifier ran.
 
-**Scope split.** Milestone 9 defines the version-3 shape, the validation, and the tests. The plumbing that fills the fields from the injector and the verifier may land with Milestone 10 if it falls outside the model-adapter work. Defining the contract is what has a deadline; filling it does not.
+**Milestone 9 owns the complete version-3 contract, shape and producer both.** An earlier draft let the plumbing slip to Milestone 10, which does not work and contradicts the presence rules above. Defining strict presence without populating the fields leaves two bad options: loosen the rules so a version-3 record validates without the evidence, in which case version 3 does not guarantee what this decision says it guarantees; or tighten them at Milestone 10, in which case the meaning of version 3 changes after version-3 records already exist. `schema.py` forbids reserving a field in advance for exactly this reason.
+
+The work is mechanical rather than inventive. The values are already computed and in memory; the change is to stop discarding them while Milestone 9 is already editing the record writer and the schema for `model_calls`. Milestone 10 changes no structural or evidence semantics of version 3. It exercises these fields in the vertical slice, and freezes the derived rule of §6 from pilot data.
 
 ## 9. Out of scope for CS298
 
@@ -122,15 +147,19 @@ Versions 1 and 2 stay strict and readable and gain nothing. A version-3 record m
 6. `effective` true with no stored recovery window reaching `min_successes` is rejected.
 7. `effective` false with a stored recovery window reaching `min_successes` is rejected.
 8. `postfault_window.size` equals `detection_attempts` for that fault specification.
-9. Every entry in `recovery_windows` has `size == window_attempts`.
+9. Every complete entry in `recovery_windows` has `size == window_attempts`.
 10. `recovery_windows` is in non-decreasing `closed_at_s` order.
 11. A null `p95_latency_ms` validates and does not block the record.
 12. Version-1 and version-2 records validate unchanged, with neither field present.
-13. The information-wall reach test still passes: no module reachable from the agent, the feature extractor, or the gate imports anything that reads these fields.
-14. A mutation that lets the diagnostic set `harmful` is killed by an existing harm test.
+13. `postfault_window.window_id` names the observation whose `held` is true; a record naming any other observation, or none, is rejected.
+14. A window with `state != complete` records its `failure` and null counts, and is rejected if it carries counts instead.
+15. A verification stage that raises still yields a record holding every window measured before the failure, mirroring 0026 §4.5. A test that makes the recovery loop raise mid-measurement asserts the earlier windows are present on the discarded record.
+16. The information-wall reach test still passes: no module reachable from the agent, the feature extractor, or the gate imports anything that reads these fields.
+17. A mutation that lets the diagnostic set `harmful` is killed by an existing harm test.
 
 ## 11. Open at Milestone 9
 
-- The degradation constants `delta` and `factor`, and whether the latency term survives the window-size mismatch of §5. Both close from pilot data before the Milestone 14 freeze.
+- The degradation constant `delta` for the success-rate term, which closes from pilot data before the Milestone 14 freeze.
+- Whether a sample-adequacy rule for p95 is worth writing at all, per §5. If it is not written, p95 stays descriptive and the binary indicator remains success-rate only, which is the default.
 - Which recovery window the rule reads for an ineffective run, where no window passed. The last measured window is the obvious choice and is recorded as the default, to be confirmed against pilot data.
 - Whether `recovery_windows` needs a cap. The recovery budget and window size bound it already; a cap is added only if the pilot shows records growing awkwardly.
