@@ -178,6 +178,26 @@ def recovery_window(succeeded: int, closed_at_s: float, n: int = 300) -> Recover
     )
 
 
+# A fabricated run's monotonic clock (decision 0028, M9A time-nesting amendment). In production
+# the runner and the effectiveness verifier read the same time.monotonic, so verification and
+# every recovery window lie inside the run's wall_seconds. The fabricated verifiers' windows
+# close up to 97.5 s into verification, so a fabricated run lasts FABRICATED_RUN_S on this
+# clock: run start < verification start < window close < finalization, deterministically.
+FABRICATED_RUN_S = 600.0
+
+
+class RunClock:
+    """The runner's _monotonic for a fabricated run: the start, then start + run_s."""
+
+    def __init__(self, start: float = 1000.0, run_s: float = FABRICATED_RUN_S) -> None:
+        self.start, self.run_s, self.calls = start, run_s, 0
+
+    def __call__(self) -> float:
+        t = self.start if self.calls == 0 else self.start + self.run_s
+        self.calls += 1
+        return t
+
+
 class Recovers:
     """A fabricated effectiveness verifier: its verdict, and the windows the real verifier
     would have left in the runner's list for it (decision 0028 §3). By default, recovered in
@@ -263,6 +283,7 @@ def _runner(tmp_path, *, provenance=None, agent=None, harm=None, effective=None,
     from safeops.faults.alerts import AlertGenerator
 
     r.alerts = AlertGenerator(namespace="testbed")
+    r._monotonic = RunClock()  # coherent with the fabricated recovery windows' close times
     for name, value in overrides.items():
         setattr(r, name, value)
     return r
@@ -1073,6 +1094,7 @@ def test_review_a_crash_at_every_post_agent_stage_writes_a_valid_record(tmp_path
         harm=base.harm,
         records=base.records,
     )
+    r._monotonic = base._monotonic  # the fabricated run's coherent clock
     _crash_at(r, stage)
     with pytest.raises(PostAgentDiscard):
         r.run(UNIT)

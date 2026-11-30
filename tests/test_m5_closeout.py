@@ -71,11 +71,12 @@ def test_raw_monotonic_samples_never_reach_the_record(tmp_path) -> None:
     from safeops.experiment.records import RECORD_FIELDS
 
     r = _runner(tmp_path)
-    _clocks(r, [0, 10, 20], [987654.321, 987660.0])
+    # 600 s apart: the fabricated recovery windows (up to 97.5 s) lie inside the run (0028).
+    _clocks(r, [0, 10, 20], [987654.321, 988254.321])
     r.run(UNIT)
     (path,) = (tmp_path / "runs").glob("*.json")
     text = path.read_text()
-    assert "987654" not in text and "987660" not in text and "monotonic" not in text
+    assert "987654" not in text and "988254" not in text and "monotonic" not in text
     assert not any("monotonic" in f for f in RECORD_FIELDS)
 
 
@@ -218,7 +219,7 @@ def test_the_writer_refuses_a_missing_started_at(tmp_path) -> None:
 
 def test_a_supplied_started_at_is_kept_exactly(tmp_path) -> None:
     r = _runner(tmp_path)
-    _clocks(r, [0, 10, 20], [0.0, 20.0])
+    _clocks(r, [0, 10, 20], [0.0, 60.0])  # long enough to hold the 32.5 s recovery window
     r.run(UNIT)
     (rec,) = _records(tmp_path)
     assert rec["started_at"] == "2026-11-19T18:00:00Z"

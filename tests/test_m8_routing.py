@@ -32,6 +32,7 @@ from tests.test_m5_records import (
     Fixed,
     Rec,
     Recovers,
+    RunClock,
     _records,
 )
 
@@ -97,7 +98,7 @@ def _runner(tmp_path, output: AgentOutput, steps=(STEP,), **components) -> Exper
         "harm": Fixed(Rec({"harmful": False, "harm_violations": []})),
     }
     parts.update(components)
-    return ExperimentRunner(
+    r = ExperimentRunner(
         environment=FakeEnvironment(),
         workload=FakeWorkload(),
         injector=FakeInjector(),
@@ -107,6 +108,8 @@ def _runner(tmp_path, output: AgentOutput, steps=(STEP,), **components) -> Exper
         records=RunRecordWriter(runs_dir=tmp_path / "runs", provenance=AgentProvenance()),
         **parts,
     )
+    r._monotonic = RunClock()  # coherent with Recovers' fabricated window close times
+    return r
 
 
 def _route(status: ProposalStatus):

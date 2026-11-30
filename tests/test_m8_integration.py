@@ -45,7 +45,7 @@ from safeops.stubs import NotImplementedStage, stub_milestone
 from tests.conftest import FakeEnvironment, FakeInjector, FakeWorkload
 from tests.m8_executor_fakes import RecordingAudit, Rig
 from tests.m8_fixtures import CONDITION, deployment, ok, step
-from tests.test_m5_records import SHA, UNIT, AgentProvenance, Fixed, Rec, Recovers
+from tests.test_m5_records import SHA, UNIT, AgentProvenance, Fixed, Rec, Recovers, RunClock
 
 POLICY = load_policy()
 ACTION = {
@@ -170,7 +170,7 @@ def _runner(
     shadow = ShadowGateScorer(POLICY)
     check = ReadPathCheck(extractor, shadow, condition)
     records = records or CorruptingWriter(tmp_path / "runs", check)
-    return TracingRunner(
+    r = TracingRunner(
         environment=FakeEnvironment(),
         workload=FakeWorkload(),
         injector=injector or FakeInjector(),
@@ -186,6 +186,8 @@ def _runner(
         records=records,
         topology=condition.topology,
     )
+    r._monotonic = RunClock()  # coherent with Recovers' fabricated window close times
+    return r
 
 
 def _written(tmp_path, sub: str = "") -> list[dict]:

@@ -964,7 +964,9 @@ _FINAL_STOP_REASON = {
 }
 
 
-def _ledger_route_problems(calls: list, status: ProposalStatus | None) -> list[str]:
+def _ledger_route_problems(
+    calls: list, status: ProposalStatus | None, steps: int | None = None
+) -> list[str]:
     """A non-empty ledger agrees with how the investigation ended (0027 §4, §7; 0026 §4.4).
     An empty one makes no claim: a run with no provider attempt (no model, or a fabricated
     agent) can't be tied to a provider stop reason. Only a provider can end a loop, so:
@@ -979,6 +981,11 @@ def _ledger_route_problems(calls: list, status: ProposalStatus | None) -> list[s
                 f"model_calls[{c.call_index}] ended the loop ({c.stop_reason}), yet a later"
                 " attempt followed"
             )
+    # 0027 §3-§4: a step is dispatched only from a response asking for exactly one tool, so
+    # there are never more steps than tool_use responses (a rejected or 16th request has none).
+    tool_turns = sum(c.outcome == "response" and c.stop_reason == "tool_use" for c in calls)
+    if steps is not None and steps > tool_turns:
+        p.append(f"{steps} trajectory steps, but only {tool_turns} tool_use responses")
     tail = calls[-MAX_PROVIDER_ATTEMPTS:]
     exhausted = len(tail) == MAX_PROVIDER_ATTEMPTS and all(
         c.outcome == "provider_error" for c in tail
@@ -1030,7 +1037,8 @@ def _version_3_problems(r: RunRecordV3) -> list[str]:
             break
     if pre_agent and calls:
         p.append("a pre-agent discard never reached the agent, so model_calls is []")
-    p.extend(_ledger_route_problems(calls, r.proposal_status))
+    steps = None if r.trajectory is None else len(r.trajectory)
+    p.extend(_ledger_route_problems(calls, r.proposal_status, steps))
     adapter = (pv.provider, pv.model_id, pv.model_parameters, pv.prompt_hash, pv.tool_schema_hash)
     if calls and (None in adapter or pv.cache_policy is None):
         p.append("provider attempts exist but the model adapter's provenance is incomplete")
@@ -1050,6 +1058,14 @@ def _version_3_problems(r: RunRecordV3) -> list[str]:
             p.append("a pre-agent discard never invoked the agent, so agent_seconds is null")
         if t.agent_seconds is not None and t.agent_seconds > t.wall_seconds:
             p.append("agent_seconds exceeds wall_seconds, but the investigation is inside the run")
+        # 0028 §3: closed_at_s is measured from the start of verification on the same
+        # monotonic clock as wall_seconds, and verification is inside the run. The windows are
+        # in non-decreasing order (below), so the last one bounds them all.
+        rws = r.recovery_windows
+        if rws and rws[-1].closed_at_s > t.wall_seconds:
+            p.append(
+                "a recovery window closes after wall_seconds, but verification is inside the run"
+            )
 
     # 0028 §4, §8: the window in which the symptom held, linked to exactly one observation.
     v, w = r.fault_verification, r.fault_verification_window

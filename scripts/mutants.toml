@@ -5114,3 +5114,29 @@ old = '''
         if not measured and not 0 <= scheduled <= self.size:'''
 new = '''
         if False:'''
+
+[[mutant]]
+id = "M9A-33"
+source = "0028 M9A version 3: run-duration nesting"
+target = "safeops/experiment/schema.py"
+guard = "recovery windows close inside the run (closed_at_s <= wall_seconds)"
+kills = [
+    "tests/test_m9a_records.py::test_recovery_windows_lie_inside_the_run",
+]
+old = '''
+        if rws and rws[-1].closed_at_s > t.wall_seconds:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M9A-34"
+source = "0027 M9A version 3: one tool per response"
+target = "safeops/experiment/schema.py"
+guard = "never more trajectory steps than tool_use responses"
+kills = [
+    "tests/test_m9a_records.py::test_there_are_never_more_steps_than_tool_requests",
+]
+old = '''
+    if steps is not None and steps > tool_turns:'''
+new = '''
+    if False:'''

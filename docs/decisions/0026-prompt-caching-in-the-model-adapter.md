@@ -387,3 +387,34 @@ Milestone 9A implemented the complete version-3 shape and its rules, so that Mil
 **Open for 9B.** R2 (decision 0017 §1) starts at the first trajectory step or action attempt. An operator interrupt at the agent stage after provider attempts but before any tool step therefore writes no record today. §4.5 asks the ledger to survive however the agent stage ends. Whether a non-empty ledger also starts R2 is a 9B decision. Relaxing the rule then is backward-compatible, since every 9A record has `[]`.
 
 **Ownership in 9A.** The runner creates `data["model_calls"] = []` at the start of every run, the list 9B's recorder writes into (§4.5). The writer refuses to build a record without a ledger list, so a missing ledger is a loud harness bug, never a silent "no attempts". `agent_seconds` stays null (§6.2).
+
+## Amendment, 2026-11-30: Milestone 9A review — steps against tool requests, provider attempts without a trajectory, and carry-forwards for 9B
+
+A final Milestone 9A review checked the version-3 ledger against the trajectory, the stop-reason mapping and run timing before the adapter exists.
+
+**One more record rule (version 3, non-empty ledger only).** 0027 §3 and §4 dispatch a step only from a response with `stop_reason == "tool_use"`, one tool per response. So a record never has more trajectory steps than `tool_use` responses in `model_calls`.
+
+The count may be lower: a tool request rejected before dispatch, or the 15-step cap's 16th request, is a `tool_use` response with no step. An empty ledger makes no claim, as before.
+
+**Provider attempts with no trajectory are legal only at an agent-stage discard. This is settled; nothing new is decided here.** The agent stage can raise after provider attempts and before any step. 0027 §7's `max_tokens` and `model_context_window_exceeded`, a non-transient provider error, and an unmapped stop reason all do that. §4.5 and §5 test 8 require the runner-owned ledger to survive on that discard. The runner records the trajectory only when `investigate` returns (`runner.py`, stage `agent`), so such a record has `model_calls` non-empty and `trajectory` null, at stage `agent`, cause `infrastructure_failure`.
+
+Every other case is already excluded by version 1's stage rules:
+
+- A discard at `parse` or later, and a completed run, must carry a trajectory, because the agent stage produces it.
+- A pre-agent discard must have `[]`.
+
+The implication is not symmetric. A trajectory requires the agent's provenance, but a non-empty ledger does not require a trajectory.
+
+Exhausted retries return normally (§4.5). The agent then returns its trajectory, possibly `[]` but never null, and `provider_failure` is discarded at `route_proposal`.
+
+**Refusal categories stay optional; this is frozen, not deferred.** §4.4 already says a refusal's category "may itself legitimately be null". The locked SDK (2.14.0) agrees: `RefusalStopDetails.category` is Optional and documented as null "when the refusal doesn't map to a named category". The one-way guard stays: a category appears only on a refusal.
+
+**Carry-forwards to Milestone 9B. These need the real adapter and loop, so they are not version-3 rules yet.**
+
+1. **Provider latency nesting.** Per 0027, provider calls are sequential: one at a time, no parallel tools, and retries in series. Suppose `latency_ms` spans one attempt in full, including complete stream consumption, and `agent_seconds` spans `investigate` (§6.2). Then, whenever every value is known, `sum(model_calls[*].latency_ms) / 1000 <= agent_seconds <= wall_seconds`.
+
+   9B confirms that its latency measurement satisfies that premise, then adds the rule with a test and a mutant, or records why it doesn't hold. Until 9B, `agent_seconds` is null, so the rule would be vacuous.
+2. **The first real refusal.** At the first safe, organic refusal seen during 9B acceptance, record the actual response and SDK shape (`stop_reason`, `stop_details.type`, `category`) and confirm §4.4's optional category against it. Do not spend a request manufacturing one.
+3. **Non-transient provider errors.** Version 3 already requires `provider_failure` to end on four exhausted attempts (the 2026-11-30 9A amendment). 9B's error mapping must therefore send a non-retryable error (for example 400, 401 or 403) down the agent-stage infrastructure path, not to `provider_failure`, with a test.
+4. **`step_limit` with a ledger.** 0027 §4 implies exactly 15 steps and a final `tool_use` response. Once 9B's loop exists, decide whether `step_limit` with a non-empty ledger should require `len(trajectory) == 15` in the record, with a test and a mutant.
+5. **R2 and operator aborts** are still open, as recorded in the Milestone 9A amendment above. An interrupt at the agent stage with a non-empty ledger and no tool step writes no record today, and version 1's `operator_abort` rule would refuse one. If 9B records such runs, that rule is relaxed by amendment first, before the adapter depends on it.

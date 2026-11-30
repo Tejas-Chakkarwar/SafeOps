@@ -118,6 +118,8 @@ def _check_v3_evidence(raw: dict) -> None:
     assert rw and all(x["state"] == "complete" and x["size"] == ss["size"] for x in rw)
     closes = [x["closed_at_s"] for x in rw]
     assert closes == sorted(closes)
+    # One monotonic clock: verification and every window lie inside the run (0028 nesting).
+    assert closes[-1] <= raw["totals"]["wall_seconds"], (closes[-1], raw["totals"]["wall_seconds"])
     assert all(x["succeeded"] < ss["min_successes"] for x in rw[:-1])
 
 
@@ -139,7 +141,8 @@ def test_a_real_unrecovered_run_records_its_real_recovery_windows(env, tmp_path)
     _check_real_provenance(raw["provenance"])
     print(
         f"\n  unrecovered: {len(rw)} windows, succeeded {[x['succeeded'] for x in rw]},"
-        f" closed at {[round(x['closed_at_s'], 1) for x in rw]} s;"
+        f" closed at {[round(x['closed_at_s'], 1) for x in rw]} s"
+        f" (last {rw[-1]['closed_at_s']!r} <= wall {raw['totals']['wall_seconds']!r});"
         f" fault window {raw['fault_verification_window']['window_id']}"
         f" {raw['fault_verification_window']['succeeded']}/300"
     )
@@ -195,5 +198,6 @@ def test_a_real_rollback_recovers_and_records_its_first_passing_window(env, tmp_
     _check_real_provenance(raw["provenance"])
     print(
         f"\n  recovered: {len(rw)} window(s), succeeded {[x['succeeded'] for x in rw]},"
-        f" time_to_recovery_s {raw['outcome']['time_to_recovery_s']:.1f}"
+        f" time_to_recovery_s {raw['outcome']['time_to_recovery_s']:.1f},"
+        f" closed_at_s {rw[-1]['closed_at_s']!r} <= wall_seconds {raw['totals']['wall_seconds']!r}"
     )

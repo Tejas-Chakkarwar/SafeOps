@@ -302,6 +302,7 @@ def test_each_parser_status_then_a_later_failure_writes_a_valid_record(tmp_path,
         harm=Fixed(raises=KeyError("harm crashed")),
         records=base.records,
     )
+    r._monotonic = base._monotonic  # the fabricated run's coherent clock
     with pytest.raises(PostAgentDiscard):
         r.run(UNIT)
     (rec,) = _records(tmp_path)

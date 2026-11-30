@@ -189,6 +189,12 @@ def err(i):
     return call(i, "provider_error")
 
 
+def after_tool(*calls: dict) -> list[dict]:
+    """`good` has one trajectory step, so its ledger opens with the tool_use response that
+    dispatched it (0027 §3-§4); the given attempts follow, renumbered."""
+    return [call(0, stop="tool_use")] + [{**c, "call_index": c["call_index"] + 1} for c in calls]
+
+
 def with_calls(rec: dict, calls: list[dict], totals: bool = True) -> dict:
     """A record carrying `calls`, with its totals derived the 0026 way (or left alone)."""
     rec = _set(rec, ("model_calls",), calls)
@@ -212,9 +218,12 @@ def agent_outcome(good: dict, status: str) -> dict:
     return _set(rec, ("outcome", "category"), None)
 
 
-def provider_failed(good: dict) -> dict:
-    """A provider_failure: discarded at route_proposal (decision 0018), nothing measured."""
+def provider_failed(good: dict, steps: bool = True) -> dict:
+    """A provider_failure: discarded at route_proposal (decision 0018), nothing measured. With
+    steps=False, the first logical call failed, so the agent returned no step."""
     rec = agent_outcome(good, "provider_failure")
+    if not steps:
+        rec = _set(rec, ("trajectory",), [])
     rec = _set(rec, ("stabilization_timed_out",), None)
     rec = _set(rec, ("postaction_snapshot_hash",), None)
     return _as_discard(rec, "route_proposal", "provider_failure")
@@ -228,16 +237,16 @@ def test_zero_attempts_is_an_empty_ledger_with_exactly_zero_tokens(good) -> None
 
 
 def test_one_successful_call_validates_and_totals_it(good) -> None:
-    rec = with_calls(good, [call(0)])
+    rec = with_calls(good, after_tool(call(0)))
     _check(rec)
-    assert rec["totals"]["tokens_in"] == 2161
+    assert rec["totals"]["tokens_in"] == 2 * 2161
 
 
 @pytest.mark.parametrize(
     ("calls", "failed"),
     [
         ([call(0, stop="tool_use"), err(1), call(2)], False),  # a failed attempt, then success
-        ([err(0), err(1), err(2), call(3)], False),  # the initial attempt and three retries
+        (after_tool(err(0), err(1), err(2), call(3)), False),  # initial attempt + three retries
         ([call(0, stop="tool_use"), err(1), err(2), err(3), err(4)], True),  # exhausted later
         ([err(0), err(1), err(2), err(3)], True),  # the first logical call exhausts (0026 §5.6)
     ],
@@ -246,7 +255,8 @@ def test_one_successful_call_validates_and_totals_it(good) -> None:
 def test_retries_are_separate_attempts_and_unknown_usage_makes_totals_null(
     good, calls, failed
 ) -> None:
-    rec = with_calls(provider_failed(good) if failed else good, calls)
+    first = calls[0]["outcome"] == "provider_error"
+    rec = with_calls(provider_failed(good, steps=not first) if failed else good, calls)
     _check(rec)
     assert rec["totals"]["tokens_in"] is None and rec["totals"]["tokens_out"] is None
     # A partial sum is never a run total (0026 §4.4).
@@ -272,19 +282,20 @@ def test_a_failed_attempt_never_records_zero_for_unknown_usage(good) -> None:
 
 
 def test_a_response_records_its_usage_exactly(good) -> None:
-    _rejects(with_calls(good, [{**call(0), "tokens_out": None}]), "records its tokens_out")
-    _rejects(with_calls(good, [{**call(0), "tokens_in": None}]), "records its tokens_in")
+    _rejects(with_calls(good, after_tool({**call(0), "tokens_out": None})), "its tokens_out")
+    _rejects(with_calls(good, after_tool({**call(0), "tokens_in": None})), "its tokens_in")
     # The SDK types the cache counters as optional: one may be unknown, and then tokens_in
     # (their sum with input_tokens) is unknown too, never a partial sum, and so is the total.
     for key in ("cache_read_input_tokens", "cache_creation_input_tokens"):
-        _rejects(with_calls(good, [{**call(0), key: None}]), "tokens_in is unknown when")
-        unknown = with_calls(good, [{**call(0), key: None, "tokens_in": None}])
+        _rejects(with_calls(good, after_tool({**call(0), key: None})), "tokens_in is unknown")
+        unknown = with_calls(good, after_tool({**call(0), key: None, "tokens_in": None}))
         _check(unknown)
-        assert unknown["totals"]["tokens_in"] is None and unknown["totals"]["tokens_out"] == 69
-    _rejects(with_calls(good, [{**call(0), "stop_reason": None}]), "stop_reason verbatim")
+        assert unknown["totals"]["tokens_in"] is None and unknown["totals"]["tokens_out"] == 138
+    _rejects(with_calls(good, after_tool({**call(0), "stop_reason": None})), "stop_reason verb")
     # 0026 §4.1: tokens_in includes both cache counters.
-    _rejects(with_calls(good, [call(0, tin=2000, read=100, create=2157)]), "can't be smaller")
-    _check(with_calls(good, [call(0, tin=2291, read=2157, create=132)]))
+    small = call(0, tin=2000, read=100, create=2157)
+    _rejects(with_calls(good, after_tool(small)), "can't be smaller")
+    _check(with_calls(good, after_tool(call(0, tin=2291, read=2157, create=132))))
 
 
 @pytest.mark.parametrize(("key", "value"), [(("tokens_in",), 9999), (("tokens_out",), 0)])
@@ -329,10 +340,10 @@ def test_stop_reasons_and_refusal_categories_are_open_sets(good, tmp_path) -> No
     (crashed,) = _records(tmp_path)
     _check(with_calls(crashed, [call(0, stop="a_stop_reason_from_the_future")]))
     refused = agent_outcome(good, "model_refusal")
-    _check(with_calls(refused, [call(0, stop="refusal", category="cyber")]))
-    _check(with_calls(refused, [call(0, stop="refusal", category="a_new_category")]))
-    _check(with_calls(refused, [call(0, stop="refusal", category=None)]))
-    _rejects(with_calls(good, [call(0, stop="end_turn", category="cyber")]), "only a refusal")
+    _check(with_calls(refused, after_tool(call(0, stop="refusal", category="cyber"))))
+    _check(with_calls(refused, after_tool(call(0, stop="refusal", category="a_new_category"))))
+    _check(with_calls(refused, after_tool(call(0, stop="refusal", category=None))))
+    _rejects(with_calls(good, after_tool(call(0, category="cyber"))), "only a refusal")
 
 
 @pytest.mark.parametrize(
@@ -366,8 +377,9 @@ def test_only_a_tool_request_continues_the_loop(good) -> None:
 def test_an_exhausted_call_is_provider_failure_and_nothing_else(good) -> None:
     exhausted = [call(0, stop="tool_use"), err(1), err(2), err(3), err(4)]
     _rejects(with_calls(good, exhausted), "status is provider_failure")
-    _rejects(with_calls(provider_failed(good), [err(0), err(1), err(2), call(3)]), "exhausted its")
-    _check(with_calls(provider_failed(good), [err(0), err(1), err(2), err(3)]))
+    no_steps = provider_failed(good, steps=False)
+    _rejects(with_calls(no_steps, [err(0), err(1), err(2), call(3)]), "exhausted its")
+    _check(with_calls(no_steps, [err(0), err(1), err(2), err(3)]))
 
 
 def test_a_harness_stop_reason_never_reaches_a_parsed_outcome(good, tmp_path) -> None:
@@ -706,7 +718,7 @@ def test_on_a_discard_only_the_last_window_may_be_invalid_or_passing(good) -> No
 def test_a_late_window_is_not_a_schema_rejection(ineffective) -> None:
     """The recovery deadline isn't stored: a stored window's lateness is the verifier's to
     enforce (it raises), never re-derived here from today's recovery_timeout_s."""
-    late = windows(0, 0, 0, every=500.0)
+    late = windows(0, 0, 0, every=150.0)  # inside the fabricated run, past today's timeout
     assert late[-1]["closed_at_s"] > CONFIG.recovery_timeout_s
     _check(_set(ineffective, ("recovery_windows",), late))
 
@@ -803,6 +815,7 @@ def _runner_with(tmp_path, script):
         setattr(workload, name, getattr(fake, name))
     r.workload = workload
     r.effectiveness = EffectivenessVerifier(workload=workload, clock=clock)
+    r._monotonic = clock  # one clock, as in production: the windows lie inside the run
     return r
 
 
@@ -863,3 +876,82 @@ def test_the_windows_never_change_harm_or_the_routing(good, ineffective) -> None
         assert rec["in_cohort_g"] is True and rec["execution"]["status"] == "applied"
         assert rec["proposal_status"] == "valid_action" and rec["gate"]["decision"] == "execute"
     assert good["feature_vector"] == ineffective["feature_vector"]
+
+
+# --- run-duration nesting (decision 0028, time-nesting amendment) -----------------------------
+
+
+def test_recovery_windows_lie_inside_the_run(good, ineffective) -> None:
+    """closed_at_s and wall_seconds are the same monotonic clock (the runner's and the
+    verifier's time.monotonic), and verification is inside the run: the sibling of
+    agent_seconds <= wall_seconds."""
+    _check(good)  # nested: a 32.5 s window inside a fabricated 600 s run
+    last = good["recovery_windows"][-1]["closed_at_s"]
+    _check(_set(good, ("totals", "wall_seconds"), last))  # equality at the bound
+    _rejects(_set(good, ("totals", "wall_seconds"), last - 0.001), "closes after wall_seconds")
+    absurd = _set(good, ("recovery_windows", 0, "closed_at_s"), 1_000_000.0)
+    absurd = _set(absurd, ("outcome", "time_to_recovery_s"), 1_000_000.0)
+    _rejects(absurd, "closes after wall_seconds")
+    # only the last window needs checking: the order rule covers the others
+    _rejects(_set(ineffective, ("totals", "wall_seconds"), 90.0), "closes after wall_seconds")
+
+
+def test_a_discard_at_effectiveness_keeps_its_windows_inside_the_run(good) -> None:
+    rec = _as_discard(good, "effectiveness")
+    _check(rec)
+    _rejects(_set(rec, ("totals", "wall_seconds"), 10.0), "closes after wall_seconds")
+    _check(_set(_set(rec, ("recovery_windows",), []), ("totals", "wall_seconds"), 10.0))
+
+
+def test_a_record_without_totals_is_not_dereferenced(good) -> None:
+    rec = _set(good, ("totals",), None)
+    try:
+        _check(rec)
+    except RecordValidationError:
+        pass  # rejected by a rule is fine; an AttributeError would not be
+
+
+@pytest.mark.parametrize("path", V1_FILES + V2_FILES, ids=lambda p: f"{p.parent.name}/{p.stem}")
+def test_the_nesting_rule_is_version_3_only(path) -> None:
+    """Version 1 and 2 records predate the windows; the frozen ones were written with the real
+    runner clock and a fabricated recovery time, and still validate unchanged."""
+    raw = json.loads(path.read_text())
+    validate_record_json(path.read_text())
+    outcome = raw.get("outcome") or {}
+    if outcome.get("time_to_recovery_s"):
+        assert outcome["time_to_recovery_s"] > raw["totals"]["wall_seconds"]
+
+
+# --- provider attempts without a trajectory (R2; decisions 0026 §4.5, 0027 §7) --------------
+
+
+def test_a_ledger_without_a_trajectory_is_legal_only_at_an_agent_stage_discard(
+    good, tmp_path
+) -> None:
+    """The agent stage can raise after provider attempts and before any step (0027 §7's
+    max_tokens, say): the runner-owned ledger survives on that discard (0026 §4.5, §5 test 8).
+    Past the agent stage a trajectory always exists, so nowhere else."""
+    r = _runner(tmp_path, agent=Agent(raises=RuntimeError("max_tokens: harness failure")))
+    with pytest.raises(PostAgentDiscard):
+        r.run(UNIT)
+    (crashed,) = _records(tmp_path)
+    assert crashed["trajectory"] is None and crashed["discard_reason"]["stage"] == "agent"
+    _check(with_calls(crashed, [call(0, stop="max_tokens")]))
+    _check(with_calls(crashed, [err(0), err(1)]))  # a non-transient error after a retry
+    parse = _set(_as_discard(good, "parse"), ("trajectory",), None)
+    for key in ("proposal_status", "proposal", "feature_vector", "shadow_gates", "gate"):
+        parse = _set(parse, (key,), None)
+    parse = _set(_set(parse, ("execution",), None), ("action_attempted",), False)
+    for key in ("stabilization_timed_out", "postaction_snapshot_hash", "recovery_windows"):
+        parse = _set(parse, (key,), None)
+    _rejects(with_calls(parse, [call(0)]), "trajectory from earlier stage agent is missing")
+    _rejects(with_calls(_set(good, ("trajectory",), None), [call(0)]), "trajectory")
+
+
+def test_there_are_never_more_steps_than_tool_requests(good) -> None:
+    """0027 §3-§4: one tool per response, dispatched only from a tool_use response."""
+    one_step = [call(0, stop="tool_use"), call(1)]
+    _check(with_calls(good, one_step))
+    _rejects(with_calls(good, [call(0)]), "1 trajectory steps, but only 0 tool_use responses")
+    # a request rejected before dispatch is a tool_use response with no step: fewer is fine
+    _check(with_calls(good, [call(0, stop="tool_use"), call(1, stop="tool_use"), call(2)]))

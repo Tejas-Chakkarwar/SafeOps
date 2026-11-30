@@ -268,3 +268,25 @@ The function then raises `FaultVerificationFailed` before returning (path B). Th
 - It is low value for the current experiment. The ordinary `FaultNotPresent` path (A) already keeps every returned observation, and this case is a `detection_unmeasurable` discard that never reaches the agent.
 
 **Out of scope for Milestones 9A and 9B, deliberately.** It would be revisited only if a future research or debugging need specifically requires partial fault-verification attempts to be kept. That would mean changing when the runner receives observations, which is a producer-lifecycle change needing its own decision. No runner, injector, schema, test or fixture was changed for it.
+
+## Amendment, 2026-11-30: Milestone 9A review — recovery windows lie inside the run
+
+A final Milestone 9A review found that version 3 bounded `agent_seconds` by `wall_seconds` but not the other run-relative duration it stores. A fabricated record with `wall_seconds` of about 0.01 s and a recovery window closing at 32.5 s validated, and so did one closing at 1,000,000 s.
+
+**The production clocks are one clock.** Both durations come from the same source:
+
+- **`wall_seconds`** is `runner._monotonic()` at finalization minus `runner._monotonic()` at run start (`safeops/experiment/runner.py:140`, `:163`, `:421`). `_monotonic` is `time.monotonic`.
+- **`closed_at_s`** is `float(close_time - start)`, with both readings from the verifier's clock (`safeops/verify/effectiveness.py:104`, `:149`, `:153-154`). `build_runner` constructs `EffectivenessVerifier(workload=workload)`, so that clock is also `time.monotonic`.
+
+The order in production is run start, then verification start, then each window's close, then finalization. Float subtraction is monotone, so `closed_at_s <= wall_seconds` holds exactly, with no tolerance.
+
+**The rule (version 3 only).** When `totals` is present, the last stored recovery window's `closed_at_s` is at most `totals.wall_seconds`. The windows are already required to be in non-decreasing order (Part 1 of the earlier 2026-11-30 amendment), so the last one bounds them all. `time_to_recovery_s` equals that window's `closed_at_s` on an effective run, so it is bounded too.
+
+**Same principle as `agent_seconds`.** Version 3 already enforced `agent_seconds <= wall_seconds` (0026, 2026-11-30 Milestone 9A amendment): a duration measured inside the run can't exceed the run. This extends that principle to the other version-3 duration stored inside the run. It needs no new field and no new version, reads no configuration, and leaves versions 1 and 2 unchanged. Their frozen fixtures still validate.
+
+**The fabricated clock is corrected, not the windows.** The violations came only from tests that mixed two clocks: the runner kept the real `time.monotonic`, so `wall_seconds` was the test's few milliseconds, while fabricated windows closed tens of seconds into verification. Two fixes:
+
+- **Fabricated verifier (`Recovers`, windows closing at 32.5, 65.0 and 97.5 s).** The fabricated runner factory now gives the runner a deterministic clock under which the run lasts 600 s (`RunClock`, `tests/test_m5_records.py`). The separate runner builders in `test_m8_routing` and `test_m8_integration` use the same clock.
+- **Real verifier on a scripted clock** (`test_m7_effectiveness`, `test_m9a_records`). The runner now reads that same scripted clock, as production does.
+
+No assertion about run outcomes changed, and no production timing changed. The real-run live tests assert the bound on real records.

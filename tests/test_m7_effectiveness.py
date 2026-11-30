@@ -459,6 +459,7 @@ def _verifying_runner(tmp_path, script, *, settings=CONFIG, **kwargs):
     r = _runner(tmp_path, **kwargs)
     r.workload = workload
     r.effectiveness = EffectivenessVerifier(workload=workload, clock=clock)
+    r._monotonic = clock  # one clock, as in production: the windows lie inside the run
     return r
 
 
