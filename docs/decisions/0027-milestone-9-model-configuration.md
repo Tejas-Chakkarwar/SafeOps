@@ -238,7 +238,7 @@ Milestone 9 inherits these. Collected here so the adapter's author does not redi
 | Step cap is 15 | §11.4, and §4 above |
 | The loop or adapter decides termination; the parser never infers it from prose | `safeops/agent/output.py`, 0025 D§3.1 |
 | `Termination` is exactly `answer`, `refusal`, `step_limit`, `provider_failure` | `safeops/agent/output.py` |
-| Transient provider errors: 3 retries with backoff, then `provider_failure`, excluded from the funnel and reported separately | §9 |
+| Transient provider errors: up to 3 retries with backoff, so **at most four attempts** in total, then `provider_failure`, excluded from the funnel and reported separately | §9 |
 | `provider_failure` is not an agent outcome and must not depress proposal validity | §9 |
 | Structurally invalid model JSON is `invalid_output`, never silently retried or repaired | §11.4 |
 | The whole model response is one JSON object, no code fences, no surrounding prose. Relaxing this requires amending 0025 **before** the pilot freeze | 0025 D§3.3 |
@@ -254,7 +254,7 @@ The `ToolContext` row is the one carried forward from Milestone 8's closure and 
 1. **No unsupported parameters.** The request body contains no `temperature`, `top_p`, `top_k` or `fallbacks`.
 2. **Tool-call cardinality.** `tool_choice` is `auto` with `disable_parallel_tool_use` true, and no assistant turn in a recorded run yields more than one trajectory step.
 3. **Thinking configuration.** The request sends adaptive thinking at `high` with `display: "omitted"`, and a test rejects `disabled` or a manual budget.
-4. **Thinking replay.** The assistant content sent back on a tool turn is byte-identical to what was received, thinking blocks and signatures included. This test must fail if the loop rebuilds the turn from text.
+4. **Thinking replay.** The assistant content sent back on a tool turn is the provider-returned content array reused unmodified: block for block and field for field, in the same order, with thinking signatures intact and nothing reconstructed, filtered, reordered or dropped. The test asserts on the content structure, not on HTTP wire bytes, since an SDK may legitimately reserialise the same content with different whitespace or key order. It must fail if the loop rebuilds the turn from text.
 5. **Thinking stays out of the record.** No `thinking` or `redacted_thinking` content appears in any run-record field, trajectory step or feature input.
 6. **Stop-reason mapping.** Each row of §7 is exercised. In particular a `max_tokens` response becomes an infrastructure failure and **not** `invalid_output`, and `pause_turn` or `stop_sequence` raise loudly.
 7. **Model identity.** `model_id` in provenance is an exact snapshot string, a floating alias is rejected, and every successful response's `model` equals it.

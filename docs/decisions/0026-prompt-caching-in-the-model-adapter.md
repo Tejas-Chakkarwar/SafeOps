@@ -178,11 +178,42 @@ A partial sum is never presented as a complete run total.
 
 Recording failed attempts rather than omitting them keeps `call_index` an honest count of what was sent, which matters for latency analysis and for noticing a run that succeeded only after two retries.
 
-### 4.5 Schema version 3
+### 4.5 The ledger must survive a failed agent stage
+
+§4.4 requires an entry for every attempt, including the ones that fail. The current Milestone 9 boundary cannot deliver that.
+
+`Agent.investigate()` returns `(raw_model_output, trajectory)` (`safeops/agent/loop.py`), and the runner receives it only on a normal return (`safeops/experiment/runner.py:242`). The line after it is the one that matters:
+
+```python
+raw_output, trajectory = self.agent.investigate(context)
+data["trajectory"] = trajectory  # from here on, R2: a record however it ends
+```
+
+Evidence becomes recordable *after* `investigate` returns. If the agent stage raises — which 0027 §7 requires for `max_tokens` and `model_context_window_exceeded`, and which §9's exhausted-retry path implies for `provider_failure` — the accumulated attempt ledger leaves with the exception. The decisions would then demand evidence the architecture throws away, and the runs whose cost evidence matters most, the expensive failures, would be the ones with none.
+
+**The ledger is owned by the runner, not returned by the agent.** The runner constructs an attempt recorder, passes it into the adapter, and keeps its own reference:
+
+```text
+recorder = ModelCallRecorder()
+try:
+    result = self.agent.investigate(context, recorder=recorder)
+finally:
+    data["model_calls"] = recorder.entries
+```
+
+A return-value object such as `AgentRunResult(output, trajectory, model_calls)` solves the normal path but not the failing one, since an exception still carries nothing back unless the exception itself is made to hold the ledger. Runner ownership is indifferent to how `investigate` exits.
+
+This is the pattern Milestone 8B already uses for the executor audit sink: constructed outside, passed in, and readable by the harness regardless of what the component it was handed to does.
+
+**Do not use mutable adapter state** such as `agent.last_model_calls`. It leaks across runs, makes the measurement path implicit, and has no natural lifetime.
+
+Whether `trajectory` moves to the same ownership model is a Milestone 9 implementation question, not a decision here. The ledger is settled: runner-owned, populated per attempt, read in a `finally`.
+
+### 4.6 Schema version 3
 
 These are structural additions, so by `schema.py`'s own rule they require `SCHEMA_VERSION = 3`, with `SCHEMA_VERSIONS` extended and versions 1 and 2 left strict and readable. The trajectory-derived totals check quoted in §4.2 is replaced by the `model_calls` one, and the negative tests the evidence-consistency invariant has always required come with it.
 
-### 4.6 No derived cost or redundant flags
+### 4.7 No derived cost or redundant flags
 
 No `cost_usd` field, per §12: store tokens, derive cost at analysis time from versioned pricing. No `cache_hit` boolean; it is exactly `cache_read_input_tokens > 0`, and 0023's evidence-consistency rule is to validate relationships already in the record model rather than add redundant derived fields.
 
@@ -195,20 +226,26 @@ No `cost_usd` field, per §12: store tokens, derive cost at analysis time from v
 3. **Usage arithmetic.** For every ledger entry with `outcome: response`, `tokens_in == usage.input_tokens + cache_creation + cache_read`.
 4. **Totals.** `totals.tokens_in` and `totals.tokens_out` equal the known-total over `model_calls`, and a record whose totals disagree is rejected.
 5. **Unknown counts.** A failed attempt records null counters, never zeros. A run containing one such attempt has null totals. A failed attempt followed by a success, and a run where all three retries are exhausted, both validate.
-6. **Final-call accounting.** The proposal, refusal and provider-failure requests each appear in the ledger despite producing no trajectory step.
-7. **Version 3 trajectory.** A version-3 record with a non-null `TrajectoryStep.tokens_in` is rejected; versions 1 and 2 still validate unchanged.
-8. **Record integrity.** `model_calls` is present in the record and the record validates as one document before admission.
-9. **No leakage.** Cache and token counters reach no feature, no gate decision, and neither verdict. The information wall stays green.
-10. **No secrets.** The API key and authorization headers appear in no log, exception, record or fixture.
+6. **Attempt count.** §9's policy is one initial request plus **at most three retries, so at most four attempts** per logical call. A run that exhausts them records four entries, all with `outcome: provider_error`, and terminates `provider_failure`.
+7. **Ledger survives failure.** An agent stage that raises still yields a record whose `model_calls` holds every attempt made before the failure. A test that makes `investigate` raise mid-loop asserts the entries are present.
+8. **Final-call accounting.** The proposal, refusal and provider-failure requests each appear in the ledger despite producing no trajectory step.
+9. **Version 3 trajectory.** A version-3 record with a non-null `TrajectoryStep.tokens_in` is rejected; versions 1 and 2 still validate unchanged.
+10. **Record integrity.** `model_calls` is present in the record and the record validates as one document before admission.
+11. **No leakage.** Cache and token counters reach no feature, no gate decision, and neither verdict. The information wall stays green.
+12. **No secrets.** The API key and authorization headers appear in no log, exception, record or fixture.
 
 **Provider-gated**, requiring a credential but no cluster. Caching has nothing to do with Kubernetes and must not be coupled to the cluster lifecycle:
 
-11. **Live cache read.** Two consecutive requests sharing a prefix produce `cache_read_input_tokens > 0`.
-12. **TTL.** The configured TTL is the campaign's single value and appears in `cache_policy.ttl`.
+13. **Live cache read.** Two consecutive requests sharing a prefix produce `cache_read_input_tokens > 0`.
+14. **TTL.** The configured TTL is the campaign's single value and appears in `cache_policy.ttl`.
 
 ## 6. Open at Milestone 9
 
-**Re-verify the provider's caching parameters before the prompt is frozen.** The minimum cacheable prefix length is the one that would silently disable caching if the chosen model has a higher threshold than the prefix is long; a prompt below the minimum is processed uncached with no error. Detection is that both cache counters come back zero.
+1. **Re-verify the provider's caching parameters before the prompt is frozen.** The minimum cacheable prefix length is the one that would silently disable caching if the chosen model has a higher threshold than the prefix is long; a prompt below the minimum is processed uncached with no error. Detection is that both cache counters come back zero.
+
+2. **What `totals.agent_seconds` measures.** The field exists (`safeops/experiment/schema.py:304`) and the writer leaves it `None` (`records.py:435`). Milestone 9 populates it, so its definition has to be settled before Milestone 10 reports runtime.
+
+   The intended meaning is **wall-clock duration of `Agent.investigate`**, covering provider calls, tool execution, and retry backoff. Summing `model_calls[*].latency_ms` would be the tempting alternative and is the wrong one: it omits the time spent running the eight read-only tools against the cluster and the backoff between retries, both of which are part of how long an investigation actually takes. Confirm and record before the pilot freeze.
 
 ## Appendix: provider facts observed 2026-11-29
 

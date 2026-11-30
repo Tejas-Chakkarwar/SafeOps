@@ -8,12 +8,16 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 
 ## Current milestone
 
-> **Milestone 8 — parser + extractor + gate + executor + `safeops-executor` RBAC, driven by fabricated proposals.**
-> Done when: "Strategies swap without touching other files; every `ProposalStatus` and `ExecutionStatus` reachable in tests; no LLM in the loop; information-wall import test passes" (design §14, verbatim).
+> **Milestone 9 — model adapter + agent loop.**
+> Done when: "Agent diagnoses, emits valid Proposal including the `None` case, trajectory captured" (design §14, verbatim).
 >
-> Already decided and waiting for Milestone 8:
-> - an executor `infrastructure_failure` is a discard at once, at stage `executed_action`, never carried into stabilization, effectiveness and harm (0018)
-> - the action handed to `HarmChecker.check` must resolve through `topology.owner_of`, or Milestone 8 defines the result for an unmapped target; an agent mistake must not become an infrastructure failure (0024, closure amendment)
+> **This is the first milestone with an LLM in the loop. Read decisions 0026 and 0027 before writing the adapter.** Between them they freeze the provider contract: model ID and parameters, tool-call cardinality, thinking configuration and replay, the stop-reason mapping, cache policy, and how provider usage is recorded.
+>
+> Already decided and waiting for Milestone 9:
+> - `ToolContext` must consume the run's bound `condition.topology` and must not reload `config/topology.yaml` (0025, carried forward from Milestone 8's closure)
+> - a `max_tokens` or context-window truncation is a harness failure, never `invalid_output`; counting it as an agent mistake would inflate the funnel with misconfiguration (0027 §7)
+> - the provider-attempt ledger is runner-owned so it survives a failed agent stage; the record gains `model_calls` and moves to schema version 3, with per-step token fields null (0026 §4)
+> - relaxing the strict single-JSON-object output format requires amending 0025 **before** the pilot freeze (0025 D§3.3)
 >
 > **Evidence-consistency invariant (applies from Milestone 6 on).** Every status, boolean, classification, digest, truncation indicator, aggregate, or other derived value written into the run record is validated against the evidence stored beside it, in `schema._evidence_problems` (version-2 additions in `schema._version_2_problems` and `tools.contracts.step_problems`). Write the invariant, with negative and mutation tests proving contradictory records are rejected, **in the same change that introduces the field**. Never defer it to review: Milestone 5 needed several review rounds to close exactly this defect class. For Milestone 7 this meant in particular: `effective` and `harmful` are validated against the measurements and violations they're derived from, never trusted as independent booleans. It's a record-integrity rule, not permission to add redundant evidence fields: validate only relationships where both the derived value and its defining evidence are already part of the approved record model.
 
@@ -25,6 +29,7 @@ Completed:
 - Milestone 5 (`f287643`, review fixes `8731c17`, second-review fixes `a78eeaa`, fix list `74c9b37`, cross-field fixes `6a557f6`, final-review fixes `45fd43d`, closeout `14b0b87`, final cleanup `b5da642`). Decision 0018 and its amendments; 0017 §1, §6, §7 resolved or recorded.
 - Milestone 6 (`b16d913`, review fixes `09e9d27`, closure: log framing and CrashLoopBackOff observed live): the eight §11.3 read-only tools, `safeops-reader` RBAC, run record version 2 with the two clock readings. Decision 0023 and its amendments; carried forward to Milestones 9, 11 and 12, plus two non-blocking items, in its §16.
 - Milestone 7 (harm checker `4aeb543`, closure `36c80d4`: effectiveness verifier, recovery budget, version-2 effective/recovery-time rule and runner integration; review fixes `cb5d2fd`; pre-Milestone-8 workload numeric/timing hardening `4f4bf29`). Decision 0024 and its amendments, and 0011's Milestone 7 amendment; the unmapped-action constraint is carried to Milestone 8.
+- Milestone 8 (8A parser routing `cdf9a32`, read path `c5b6bb4`, topology provenance `760348b`; 8B executor semantics `20d3e80`, hardening `c4ff01a`, evidence preservation `6d81a8c`, Kubernetes boundary `1f5a8dd`, direct-PATCH transport `4ef618b`, live proof `0381f99`, uid-independent audit test `f81f11c`; run-topology binding `abbdc9a`, closure `98aef3a`): strict parser and six `ProposalStatus` routes, risk features, gate with strategy swap, action executor with five `ExecutionStatus` values, `Phase.EXECUTOR` and patch-only `safeops-executor` RBAC. Decision 0025 and its amendments; the `ToolContext` topology obligation is carried to Milestone 9.
 
 Update this line as milestones complete. Work on the current milestone only. The design document lists 17; do not run ahead. Milestone N's acceptance criterion must pass before N+1 starts.
 
