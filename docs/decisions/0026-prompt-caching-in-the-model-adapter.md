@@ -539,3 +539,15 @@ Offline only. No provider request and no cluster command is evidence for anythin
 ### CF5 unchanged
 
 A `KeyboardInterrupt` during `investigate`, after an attempt and a dispatched step, still writes no record. R2 starts only when `investigate` returns a trajectory (`test_an_operator_abort_before_r2_writes_no_record`).
+
+## Amendment, 2026-12-01: cross-reference correction, §12 is §11.8
+
+Found while writing decision 0030. This decision cites **§12** three times as the run record:
+
+- the design-refs line at the top;
+- §1's opening, "the provenance block (§12)";
+- §4.7's "No `cost_usd` field, per §12".
+
+In the design as frozen (Revision 5.1) the run record is **§11.8**. §12 is "Testbed and topology". The three citations are off by a section renumbering that predates this decision. The original text above stands as written; read all three as **§11.8**.
+
+Nothing in this decision's substance depends on the number. §4.7's rule holds unchanged: store tokens, derive cost at analysis time from versioned pricing, no `cost_usd` field. Decision 0030 §2 restates that rule on this authority and §10 records how the stale pointer was found. No schema version, no field and no frozen value changes here.
