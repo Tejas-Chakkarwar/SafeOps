@@ -123,3 +123,11 @@ def request_provenance(request: dict) -> dict:
         "tool_schema_hash": tool_schema_hash(request["tools"]),
         "cache_policy": copy.deepcopy(CACHE_POLICY),
     }
+
+
+def surface_provenance() -> dict:
+    """The adapter provenance every investigation records (build_runner, into ProvenanceSource),
+    read off a request `build_request` builds, as `request_provenance` reads any request. Only
+    `messages` differs between an investigation's requests (0027 §10), and nothing recorded
+    depends on it, so a placeholder conversation gives the values each real request carries."""
+    return request_provenance(build_request([{"role": "user", "content": "provenance"}]))

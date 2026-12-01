@@ -232,7 +232,9 @@ def test_a_real_run_with_fabricated_agent_stages_writes_one_complete_record(env,
     # Version 3 (decisions 0026, 0028): the real fault-verification window, linked to its one
     # held observation and sized by it; no provider attempt, since no model ran.
     assert raw["schema_version"] == 3 and raw["model_calls"] == []
-    assert raw["totals"]["tokens_in"] == 0 and raw["totals"]["agent_seconds"] is None
+    assert raw["totals"]["tokens_in"] == 0
+    # The fabricated agent was invoked, so its time is measured (Milestone 9B-2).
+    assert 0 <= raw["totals"]["agent_seconds"] <= raw["totals"]["wall_seconds"]
     window = raw["fault_verification_window"]
     (held,) = [o for o in raw["fault_verification"]["observations"] if o["held"]]
     assert window["window_id"] == held["window_id"] and window["state"] == "complete"
@@ -256,18 +258,37 @@ def test_a_real_run_with_fabricated_agent_stages_writes_one_complete_record(env,
     )
 
 
-def test_the_acceptance_command_reaching_the_agent_stub_writes_no_record(env, tmp_path) -> None:
+def test_the_acceptance_command_reaching_a_stub_writes_no_record(
+    env, tmp_path, monkeypatch
+) -> None:
     """R1: a stub abort is not an attempted outcome. Records would go to the (patched)
-    default directory; the conftest guard also checks the repository's data/runs/."""
+    default directory; the conftest guard also checks the repository's data/runs/. The agent
+    is real since Milestone 9B-2, so the stub is injected into the real wiring: this test
+    makes no provider request."""
     from safeops import cli
     from safeops.experiment import records
+    from safeops.experiment import runner as runner_module
+    from safeops.stubs import stub
 
+    class StubAgent:
+        @stub(milestone=9)
+        def investigate(self, context):
+            """A placeholder."""
+
+    real_build = runner_module.build_runner
+
+    def with_a_stub():
+        r = real_build()
+        r.agent, r.agent_factory = StubAgent(), None
+        return r
+
+    monkeypatch.setattr(runner_module, "build_runner", with_a_stub)
     try:
         result = CliRunner().invoke(
             cli.app, ["run", "--fault", "bad-deployment-config", "--seed", "0", "--trial", "0"]
         )
         assert result.exit_code == cli.EXIT_NOT_IMPLEMENTED, result.output
-        assert "Agent.investigate" in result.output
+        assert "StubAgent.investigate" in result.output
         assert not records.RUNS_DIR.exists() or not any(records.RUNS_DIR.glob("*.json"))
         assert WorkloadProxy(CFG).stats()["running"] is False
     finally:

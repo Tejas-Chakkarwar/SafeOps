@@ -273,7 +273,8 @@ def test_failed_attempts_count_toward_the_nesting(good) -> None:
 
 
 def test_the_nesting_is_vacuous_while_agent_seconds_is_null(good) -> None:
-    rec = with_calls(good, after_tool(call(0, latency_ms=10_000_000.0)))
+    unmeasured = _set(good, ("totals", "agent_seconds"), None)  # a record from before 9B-2
+    rec = with_calls(unmeasured, after_tool(call(0, latency_ms=10_000_000.0)))
     assert rec["totals"]["agent_seconds"] is None
     _check(rec)
 

@@ -5085,7 +5085,7 @@ kills = [
     "tests/test_m9a_records.py::test_each_outcome_ends_on_its_own_stop_reason[valid_action-end_turn]",
 ]
 old = '''
-    if expected is not None and (last.outcome != "response" or last.stop_reason != expected):'''
+    if expected is not None and (last.outcome != "response" or last.stop_reason not in expected):'''
 new = '''
     if False:'''
 
@@ -5559,3 +5559,461 @@ old = '''
     if responses > MAX_PROVIDER_RESPONSES:'''
 new = '''
     if False:'''
+
+# --- Milestone 9B-2: the investigation loop, the per-run agent factory, timing -------------
+
+[[mutant]]
+id = "M9B2-1"
+source = "0027 §4 / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "a name outside the eight is rejected before dispatch"
+kills = [
+    "tests/test_m9b2_loop.py::test_an_unknown_tool_is_rejected_before_dispatch_and_is_no_step",
+]
+old = '''
+        if use.name not in TOOL_FUNCTIONS:
+            text = rejected_tool_text(use.name)'''
+new = '''
+        if False:
+            text = rejected_tool_text(use.name)'''
+
+[[mutant]]
+id = "M9B2-2"
+source = "0027 §14.2 / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "a known tool with invalid arguments is dispatched and is one step"
+kills = [
+    "tests/test_m9b2_loop.py::test_a_known_tool_with_invalid_arguments_is_one_step_with_invalid_argument",
+]
+old = '''
+        if use.name not in TOOL_FUNCTIONS:
+            text = rejected_tool_text(use.name)'''
+new = '''
+        if use.name not in TOOL_FUNCTIONS or "name" not in use.input:
+            text = rejected_tool_text(use.name)'''
+
+[[mutant]]
+id = "M9B2-3"
+source = "0027 §4 / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "a 16th tool request is STEP_LIMIT, never dispatched"
+kills = [
+    "tests/test_m9b2_loop.py::test_a_sixteenth_tool_request_is_step_limit_and_never_dispatched",
+]
+old = '''
+            if len(trajectory) == MAX_STEPS:  # §4: the 16th request is not dispatched'''
+new = '''
+            if len(trajectory) > MAX_STEPS:  # §4: the 16th request is not dispatched'''
+
+[[mutant]]
+id = "M9B2-4"
+source = "0027 §4 / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "step 15 is dispatched and gets a final provider call; STEP_LIMIT never below 15"
+kills = [
+    "tests/test_m9b2_loop.py::test_fourteen_steps_then_a_fifteenth_tool_then_the_answer",
+    "tests/test_m9b2_loop.py::test_a_sixteenth_tool_request_is_step_limit_and_never_dispatched",
+]
+old = '''
+            if len(trajectory) == MAX_STEPS:  # §4: the 16th request is not dispatched'''
+new = '''
+            if len(trajectory) == MAX_STEPS - 1:  # §4: the 16th request is not dispatched'''
+
+[[mutant]]
+id = "M9B2-5"
+source = "0027 M9B-1 review closure / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "no successful response 17"
+kills = [
+    "tests/test_m9b2_loop.py::test_a_nonterminal_sixteenth_response_with_fewer_steps_exhausts_the_budget",
+]
+old = '''
+            if responses >= MAX_PROVIDER_RESPONSES:  # no response left to read a result'''
+new = '''
+            if responses > MAX_PROVIDER_RESPONSES:  # no response left to read a result'''
+
+[[mutant]]
+id = "M9B2-6"
+source = "0027 M9B-1 review closure / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "failed attempts never spend the response budget"
+kills = [
+    "tests/test_m9b2_loop.py::test_failed_attempts_never_spend_the_response_budget",
+]
+old = '''
+            responses += 1
+'''
+new = '''
+            responses = len(self._recorder.entries)
+'''
+
+[[mutant]]
+id = "M9B2-7"
+source = "0027 M9B-1 review closure / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "the budget is checked before dispatch: no orphan final step"
+kills = [
+    "tests/test_m9b2_loop.py::test_a_nonterminal_sixteenth_response_with_fewer_steps_exhausts_the_budget",
+]
+old = '''
+            if responses >= MAX_PROVIDER_RESPONSES:  # no response left to read a result
+                raise ProviderResponseBudgetExceeded(
+                    f"successful response {responses} of {MAX_PROVIDER_RESPONSES} asked for a"
+                    f" tool after {len(trajectory)} of {MAX_STEPS} steps"
+                )
+            (use,) = uses
+            messages.append(response.assistant_message())
+            messages.append(self._tool_turn(use, trajectory))'''
+new = '''
+            (use,) = uses
+            messages.append(response.assistant_message())
+            messages.append(self._tool_turn(use, trajectory))
+            if responses >= MAX_PROVIDER_RESPONSES:  # no response left to read a result
+                raise ProviderResponseBudgetExceeded(
+                    f"successful response {responses} of {MAX_PROVIDER_RESPONSES} asked for a"
+                    f" tool after {len(trajectory)} of {MAX_STEPS} steps"
+                )'''
+
+[[mutant]]
+id = "M9B2-8"
+source = "§9 / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "retry exhaustion returns the trajectory, never None"
+kills = [
+    "tests/test_m9b2_loop.py::test_retry_exhaustion_record_has_a_non_null_trajectory",
+]
+old = '''
+                return AgentOutput(Termination.PROVIDER_FAILURE, None, len(trajectory)), trajectory'''
+new = '''
+                return AgentOutput(Termination.PROVIDER_FAILURE, None, len(trajectory)), None'''
+
+[[mutant]]
+id = "M9B2-9"
+source = "§9 / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "retry exhaustion is provider_failure, never an agent-stage infrastructure failure"
+kills = [
+    "tests/test_m9b2_loop.py::test_four_transient_failures_end_provider_failure_with_an_empty_trajectory",
+    "tests/test_m9b2_loop.py::test_retry_exhaustion_record_has_a_non_null_trajectory",
+]
+old = '''
+            except ProviderExhausted:'''
+new = '''
+            except ProviderResponseBudgetExceeded:'''
+
+[[mutant]]
+id = "M9B2-10"
+source = "0027 §3 / M9B-1 review / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "a tool_use response with several requests is never truncated"
+kills = [
+    "tests/test_m9b2_loop.py::test_a_tool_use_response_without_exactly_one_request_is_a_protocol_failure",
+]
+old = '''
+            if len(uses) != 1:  # 0027 §3: never the first of several, never none'''
+new = '''
+            if len(uses) < 1:  # 0027 §3: never the first of several, never none'''
+
+[[mutant]]
+id = "M9B2-11"
+source = "0027 §3 / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "a final answer that still asks for a tool fails loudly"
+kills = [
+    "tests/test_m9b2_loop.py::test_an_answer_that_still_asks_for_a_tool_is_a_protocol_failure",
+]
+old = '''
+                if uses:
+'''
+new = '''
+                if False:
+'''
+
+[[mutant]]
+id = "M9B2-12"
+source = "0027 §6 / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "the assistant turn is replayed as received, never rebuilt"
+kills = [
+    "tests/test_m9b2_loop.py::test_the_conversation_is_append_only_and_replays_the_provider_content",
+]
+old = '''
+            messages.append(response.assistant_message())'''
+new = '''
+            messages.append({"role": "assistant", "content": [{"type": "tool_use", "id": uses[0].id, "name": uses[0].name, "input": uses[0].input}]})'''
+
+[[mutant]]
+id = "M9B2-13"
+source = "M9B-1 surface / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "a dispatched result is shown only through tool_result_text"
+kills = [
+    "tests/test_m9b2_loop.py::test_a_known_tool_goes_through_dispatch_and_its_step_is_shown",
+]
+old = '''
+            text = tool_result_text(step, envelope)'''
+new = '''
+            text = str(envelope)'''
+
+[[mutant]]
+id = "M9B2-14"
+source = "0027 §14.2 / M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "every tool runs through dispatch (contracts.invoke)"
+kills = [
+    "tests/test_m9b2_loop.py::test_a_known_tool_goes_through_dispatch_and_its_step_is_shown",
+    "tests/test_m9b2_loop.py::test_a_known_tool_with_invalid_arguments_is_one_step_with_invalid_argument",
+]
+old = '''
+            envelope = dispatch(use.name, self._tool_context, use.input)'''
+new = '''
+            envelope = {"status": "ok", "data": TOOL_FUNCTIONS[use.name](self._tool_context, **use.input)}'''
+
+[[mutant]]
+id = "M9B2-15"
+source = "M9B-2 loop"
+target = "safeops/agent/loop.py"
+guard = "tool arguments that are not an object are a protocol failure"
+kills = [
+    "tests/test_m9b2_loop.py::test_tool_arguments_that_are_not_an_object_are_a_protocol_failure",
+]
+old = '''
+            if not isinstance(use.input, dict):  # the API sends an object; a record needs one'''
+new = '''
+            if False:  # the API sends an object; a record needs one'''
+
+[[mutant]]
+id = "M9B2-16"
+source = "0026 §6.2 / M9B-2 factory"
+target = "safeops/agent/loop.py"
+guard = "the adapter runs on the runner's monotonic clock"
+kills = [
+    "tests/test_m9b2_loop.py::test_the_production_factory_builds_one_client_per_run_on_the_runners_clock",
+    "tests/test_m9b2_loop.py::test_retry_backoff_is_inside_agent_seconds_and_outside_attempt_latency",
+]
+old = '''
+        adapter = AnthropicAdapter(client, monotonic=monotonic, sleep=sleep)'''
+new = '''
+        adapter = AnthropicAdapter(client, monotonic=time.perf_counter, sleep=sleep)'''
+
+[[mutant]]
+id = "M9B2-17"
+source = "0027 M9B-1 amendment / M9B-2 factory"
+target = "safeops/agent/loop.py"
+guard = "retries wait through the injected sleep, never a real one"
+kills = [
+    "tests/test_m9b2_loop.py::test_retry_backoff_is_inside_agent_seconds_and_outside_attempt_latency",
+]
+old = '''
+        adapter = AnthropicAdapter(client, monotonic=monotonic, sleep=sleep)'''
+new = '''
+        adapter = AnthropicAdapter(client, monotonic=monotonic, sleep=lambda s: None)'''
+
+[[mutant]]
+id = "M9B2-18"
+source = "0026 §4.5 / M9B-2 runner"
+target = "safeops/experiment/runner.py"
+guard = "the factory's recorder is over the run's own model_calls list"
+kills = [
+    "tests/test_m9b2_loop.py::test_the_factory_gets_this_runs_recorder_and_tool_context",
+]
+old = '''
+        recorder = ModelCallRecorder(data["model_calls"])'''
+new = '''
+        recorder = ModelCallRecorder([])'''
+
+[[mutant]]
+id = "M9B2-19"
+source = "0023 §16 / M9B-2 runner"
+target = "safeops/experiment/runner.py"
+guard = "not_before is the wall-clock reading before the load, not a monotonic value"
+kills = [
+    "tests/test_m9b2_loop.py::test_the_factory_gets_this_runs_recorder_and_tool_context",
+]
+old = '''
+        not_before = data["clock_before_load"].host_after'''
+new = '''
+        not_before = self._monotonic()'''
+
+[[mutant]]
+id = "M9B2-20"
+source = "0025 M8 closure / M9B-2 runner"
+target = "safeops/experiment/runner.py"
+guard = "the tools read the run's bound topology, never a reload"
+kills = [
+    "tests/test_m9b2_loop.py::test_the_factory_gets_this_runs_recorder_and_tool_context",
+]
+old = '''
+        tool_context = ToolContext.for_run(self._topology, not_before=not_before)'''
+new = '''
+        tool_context = ToolContext.for_reader(not_before)'''
+
+[[mutant]]
+id = "M9B2-21"
+source = "M9B-2 runner"
+target = "safeops/experiment/runner.py"
+guard = "each run gets its own agent; nothing per-run sits on the runner"
+kills = [
+    "tests/test_m9b2_loop.py::test_each_run_gets_its_own_agent",
+]
+old = '''
+        return self.agent_factory(recorder, tool_context)'''
+new = '''
+        self.agent = self.agent or self.agent_factory(recorder, tool_context)
+        return self.agent'''
+
+[[mutant]]
+id = "M9B2-22"
+source = "M9B-2 runner"
+target = "safeops/experiment/runner.py"
+guard = "without a factory the injected agent is used unchanged"
+kills = [
+    "tests/test_m9b2_loop.py::test_an_injected_agent_still_works_without_a_factory",
+]
+old = '''
+        if self.agent_factory is None:
+            return self.agent'''
+new = '''
+        if self.agent is None:
+            return self.agent'''
+
+[[mutant]]
+id = "M9B2-23"
+source = "M9B-2 runner"
+target = "safeops/experiment/runner.py"
+guard = "the runner takes exactly one agent source"
+kills = [
+    "tests/test_m9b2_loop.py::test_the_runner_takes_exactly_one_agent_source",
+]
+old = '''
+        if (agent is None) == (agent_factory is None):'''
+new = '''
+        if agent_factory is None and agent is None:'''
+
+[[mutant]]
+id = "M9B2-24"
+source = "0026 §6.2 / M9B-2 runner"
+target = "safeops/experiment/runner.py"
+guard = "agent_seconds is written however investigate ends"
+kills = [
+    "tests/test_m9b2_loop.py::test_a_non_transient_provider_error_record",
+]
+old = '''
+            try:
+                raw_output, trajectory = run_agent.investigate(context)
+            finally:
+                data["agent_seconds"] = self._monotonic() - agent_started'''
+new = '''
+            raw_output, trajectory = run_agent.investigate(context)
+            data["agent_seconds"] = self._monotonic() - agent_started'''
+
+[[mutant]]
+id = "M9B2-25"
+source = "0027 M9B-1 review / M9B-2 runner"
+target = "safeops/experiment/runner.py"
+guard = "agent_seconds is the raw monotonic difference, never rounded"
+kills = [
+    "tests/test_m9b2_loop.py::test_agent_seconds_is_the_raw_unrounded_difference",
+]
+old = '''
+                data["agent_seconds"] = self._monotonic() - agent_started'''
+new = '''
+                data["agent_seconds"] = round(self._monotonic() - agent_started, 3)'''
+
+[[mutant]]
+id = "M9B2-26"
+source = "0026 §6.2 / M9B-2 runner"
+target = "safeops/experiment/runner.py"
+guard = "a run discarded before the agent has no agent_seconds"
+kills = [
+    "tests/test_m9b2_loop.py::test_a_pre_agent_discard_has_no_agent_seconds_and_builds_no_agent",
+]
+old = '''
+            "model_calls": [],
+'''
+new = '''
+            "model_calls": [],
+            "agent_seconds": 0.0,
+'''
+
+[[mutant]]
+id = "M9B2-27"
+source = "M9B-2 wiring"
+target = "safeops/experiment/runner.py"
+guard = "build_runner constructs no provider client"
+kills = [
+    "tests/test_m9b2_loop.py::test_build_runner_constructs_no_provider_client",
+]
+old = '''
+        agent_factory=agent_factory(),'''
+new = '''
+        agent_factory=agent_factory(client=__import__("safeops.models.adapter", fromlist=["make_client"]).make_client()),'''
+
+[[mutant]]
+id = "M9B2-28"
+source = "M9B-2 wiring"
+target = "safeops/experiment/runner.py"
+guard = "build_runner wires the per-run factory, not a runner-lifetime Agent"
+kills = [
+    "tests/test_m9b2_loop.py::test_build_runner_constructs_no_provider_client",
+]
+old = '''
+        agent_factory=agent_factory(),'''
+new = '''
+        agent=Agent(adapter=None, recorder=None, tool_context=None),'''
+
+[[mutant]]
+id = "M9B2-29"
+source = "0026 §6.2 / M9B-2 writer"
+target = "safeops/experiment/records.py"
+guard = "the measured agent_seconds reaches the record"
+kills = [
+    "tests/test_m9b2_loop.py::test_normal_zero_tool_completion_record",
+]
+old = '''
+                "agent_seconds": None if agent_seconds is None else float(agent_seconds),'''
+new = '''
+                "agent_seconds": None,'''
+
+[[mutant]]
+id = "M9B2-30"
+source = "0026 §1, §3 / M9B-2 provenance"
+target = "safeops/experiment/records.py"
+guard = "the adapter provenance reaches the record"
+kills = [
+    "tests/test_m9b2_loop.py::test_build_runner_records_the_adapter_provenance_of_what_is_sent",
+]
+old = '''
+            **copy.deepcopy(self._adapter or {}),
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M9B2-31"
+source = "0026 §1 / M9B-2 provenance"
+target = "safeops/models/request.py"
+guard = "the recorded provenance is read off the request actually sent"
+kills = [
+    "tests/test_m9b2_loop.py::test_build_runner_records_the_adapter_provenance_of_what_is_sent",
+]
+old = '''
+    return request_provenance(build_request([{"role": "user", "content": "provenance"}]))'''
+new = '''
+    return request_provenance(
+        build_request([{"role": "user", "content": "p"}], tools=tool_definitions()[:7])
+    )'''
+
+[[mutant]]
+id = "M9B2-32"
+source = "0025 D§3.2 / 0027 M9B-2 review: an empty answer is model_refusal and ends on end_turn"
+target = "safeops/experiment/schema.py"
+guard = "a model_refusal record may end on end_turn (an empty or whitespace answer)"
+kills = [
+    "tests/test_m9b2_loop.py::test_an_empty_answer_is_a_model_refusal_record",
+    "tests/test_m9a_records.py::test_each_outcome_ends_on_its_own_stop_reason",
+]
+old = '''
+    ProposalStatus.MODEL_REFUSAL: frozenset({"refusal", "end_turn"}),'''
+new = '''
+    ProposalStatus.MODEL_REFUSAL: frozenset({"refusal"}),'''

@@ -209,7 +209,8 @@ def test_silent_non_injection_is_caught(harness, tmp_path: Path) -> None:
 
 
 def test_run_reaches_the_agent_with_a_symptom_only_alert(env) -> None:
-    """The real runner, end to end, up to the first stub (the agent, Milestone 9)."""
+    """The real runner, end to end, up to the agent. The agent is real since Milestone 9B-2,
+    so a stand-in that captures its context and stops like a stub replaces it: no provider."""
     from safeops.context import IncidentRuntimeContext
     from safeops.experiment.runner import RunUnit, build_runner
     from safeops.stubs import NotImplementedStage
@@ -222,12 +223,13 @@ def test_run_reaches_the_agent_with_a_symptom_only_alert(env) -> None:
         seen["alert"] = real_build(verification)
         return seen["alert"]
 
-    def investigate(context):
-        seen["context"] = context
-        raise NotImplementedStage("Agent.investigate", 9)
+    class StandIn:
+        def investigate(self, context):
+            seen["context"] = context
+            raise NotImplementedStage("Agent.investigate", 9)
 
     runner.alerts.build_alert = capture
-    runner.agent.investigate = investigate
+    runner.agent, runner.agent_factory = StandIn(), None
     try:
         with pytest.raises(NotImplementedStage) as exc:
             runner.run(RunUnit("bad-deployment-config", 0, 0))

@@ -28,6 +28,8 @@ which imports the kubectl-backed tools (decision 0025, M8A-2 amendment).
 from __future__ import annotations
 
 import ast
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -296,6 +298,41 @@ def test_the_milestone_9_provider_surface_reaches_nothing_forbidden() -> None:
     assert new <= reachable and "safeops.tools.reader" in reachable
     assert not _leaks(reachable, FORBIDDEN), sorted(_leaks(reachable, FORBIDDEN))
     assert new <= set(_protected_modules(REPO_ROOT))
+
+
+def test_the_milestone_9_loop_reaches_nothing_forbidden() -> None:
+    """Milestone 9B-2: the real investigation loop is walked through everything it uses (the
+    adapter, the request, the prompt, the dispatcher, the tools, the reader client) and
+    reaches no evaluator state. Its per-run dependencies are constructor arguments, so the
+    import graph is the whole of what it can reach."""
+    reachable = reachable_modules(REPO_ROOT, "safeops", ("safeops.agent.loop",))
+    assert {
+        "safeops.agent.loop",
+        "safeops.agent.prompt",
+        "safeops.agent.output",
+        "safeops.models.adapter",
+        "safeops.models.request",
+        "safeops.tools.definitions",
+        "safeops.tools.canonical",
+        "safeops.tools.reader",
+        "safeops.domain",
+    } <= reachable
+    assert not _leaks(reachable, FORBIDDEN), sorted(_leaks(reachable, FORBIDDEN))
+
+
+@pytest.mark.parametrize("module", ["safeops.agent.loop", "safeops.experiment.runner"])
+def test_importing_the_loop_or_the_runner_loads_no_provider_sdk(module: str) -> None:
+    """Decision 0029 rule 3, carried through the wiring: the SDK is imported only when a run's
+    adapter is built. A fresh interpreter, since this process has loaded it in other tests."""
+    probe = (
+        f"import sys, {module}\n"
+        "loaded = sorted(m for m in ('anthropic', 'httpx2') if m in sys.modules)\n"
+        "print(','.join(loaded))\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, cwd=REPO_ROOT, check=True
+    )
+    assert out.stdout.strip() == "", out.stdout
 
 
 @pytest.mark.parametrize(

@@ -960,14 +960,17 @@ def _passed_baseline(ss: SteadyState | None) -> bool:
 # overlap is many orders of magnitude larger than this.
 LATENCY_ROUNDING_S = 1e-6
 
-# 0027 §7: the stop reason that ends each kind of investigation. A parsed status other than
-# provider_failure comes from a final response with exactly this stop reason.
-_FINAL_STOP_REASON = {
-    ProposalStatus.VALID_ACTION: "end_turn",
-    ProposalStatus.NO_ACTION: "end_turn",
-    ProposalStatus.INVALID_OUTPUT: "end_turn",
-    ProposalStatus.MODEL_REFUSAL: "refusal",
-    ProposalStatus.STEP_LIMIT: "tool_use",  # the 16th tool request, not dispatched (§4)
+# 0027 §7: the stop reasons that can end each kind of investigation. A parsed status other
+# than provider_failure comes from a final response with one of these stop reasons.
+# model_refusal has two: a refusal stop, and (decision 0025 D§3.2, its "returned an empty
+# answer") an end_turn whose text is empty or whitespace. The record stores no answer text, so
+# which of the two it was is not checked here; the parser decides it (Milestone 9B-2 review).
+_FINAL_STOP_REASONS = {
+    ProposalStatus.VALID_ACTION: frozenset({"end_turn"}),
+    ProposalStatus.NO_ACTION: frozenset({"end_turn"}),
+    ProposalStatus.INVALID_OUTPUT: frozenset({"end_turn"}),
+    ProposalStatus.MODEL_REFUSAL: frozenset({"refusal", "end_turn"}),
+    ProposalStatus.STEP_LIMIT: frozenset({"tool_use"}),  # the 16th request, not dispatched (§4)
 }
 
 
@@ -1015,9 +1018,9 @@ def _ledger_route_problems(
         )
     if status == ProposalStatus.PROVIDER_FAILURE and not exhausted:
         p.append("provider_failure needs a last call that exhausted its four attempts")
-    expected = _FINAL_STOP_REASON.get(status)
-    if expected is not None and (last.outcome != "response" or last.stop_reason != expected):
-        p.append(f"{status} ends on a response with stop_reason {expected}")
+    expected = _FINAL_STOP_REASONS.get(status)
+    if expected is not None and (last.outcome != "response" or last.stop_reason not in expected):
+        p.append(f"{status} ends on a response with stop_reason {' or '.join(sorted(expected))}")
     return p
 
 

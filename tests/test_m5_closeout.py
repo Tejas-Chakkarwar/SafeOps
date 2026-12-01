@@ -31,7 +31,9 @@ def good(tmp_path) -> dict:
 
 
 def _clocks(r, wall_offsets: list[float], mono: list[float]):
-    """Make the runner's and writer's wall clocks and the runner's monotonic clock scripted."""
+    """Make the runner's and writer's wall clocks and the runner's monotonic clock scripted.
+    The runner reads its monotonic clock at the start, around investigate (agent_seconds,
+    Milestone 9B-2), and at finalize."""
     from tests.conftest import FIXED_TIME
 
     walls = iter(FIXED_TIME + timedelta(seconds=s) for s in wall_offsets)
@@ -44,7 +46,7 @@ def _clocks(r, wall_offsets: list[float], mono: list[float]):
 def test_a_backwards_wall_clock_step_keeps_the_record_and_its_monotonic_duration(tmp_path) -> None:
     r = _runner(tmp_path)
     # started_at at +0 s; the runtime context's `now` at -3600 s; finalized_at at -3500 s.
-    _clocks(r, [0, -3600, -3500], [1000.0, 1123.5])
+    _clocks(r, [0, -3600, -3500], [1000.0, 1010.0, 1020.0, 1123.5])
     r.run(UNIT)
     (rec,) = _records(tmp_path)  # valid, in the dataset, not rejected
     assert rec["finalized_at"] < rec["started_at"]  # the step is visible from the timestamps
@@ -53,7 +55,7 @@ def test_a_backwards_wall_clock_step_keeps_the_record_and_its_monotonic_duration
 
 def test_a_forward_wall_clock_jump_does_not_inflate_wall_seconds(tmp_path) -> None:
     r = _runner(tmp_path)
-    _clocks(r, [0, 7200, 7300], [50.0, 92.25])
+    _clocks(r, [0, 7200, 7300], [50.0, 60.0, 70.0, 92.25])
     r.run(UNIT)
     (rec,) = _records(tmp_path)
     assert rec["totals"]["wall_seconds"] == 42.25
@@ -61,7 +63,7 @@ def test_a_forward_wall_clock_jump_does_not_inflate_wall_seconds(tmp_path) -> No
 
 def test_a_negative_monotonic_duration_fails_loudly(tmp_path) -> None:
     r = _runner(tmp_path)
-    _clocks(r, [0, 10, 20], [500.0, 499.0])
+    _clocks(r, [0, 10, 20], [500.0, 500.0, 500.0, 499.0])
     with pytest.raises(ValueError, match="monotonic elapsed time is negative"):
         r.run(UNIT)
     assert _records(tmp_path) == []
@@ -72,11 +74,12 @@ def test_raw_monotonic_samples_never_reach_the_record(tmp_path) -> None:
 
     r = _runner(tmp_path)
     # 600 s apart: the fabricated recovery windows (up to 97.5 s) lie inside the run (0028).
-    _clocks(r, [0, 10, 20], [987654.321, 988254.321])
+    _clocks(r, [0, 10, 20], [987654.321, 987664.321, 987674.321, 988254.321])
     r.run(UNIT)
     (path,) = (tmp_path / "runs").glob("*.json")
     text = path.read_text()
-    assert "987654" not in text and "988254" not in text and "monotonic" not in text
+    assert all(raw not in text for raw in ("987654", "987664", "987674", "988254"))
+    assert "monotonic" not in text
     assert not any("monotonic" in f for f in RECORD_FIELDS)
 
 
@@ -219,7 +222,9 @@ def test_the_writer_refuses_a_missing_started_at(tmp_path) -> None:
 
 def test_a_supplied_started_at_is_kept_exactly(tmp_path) -> None:
     r = _runner(tmp_path)
-    _clocks(r, [0, 10, 20], [0.0, 60.0])  # long enough to hold the 32.5 s recovery window
+    _clocks(
+        r, [0, 10, 20], [0.0, 10.0, 20.0, 60.0]
+    )  # long enough to hold the 32.5 s recovery window
     r.run(UNIT)
     (rec,) = _records(tmp_path)
     assert rec["started_at"] == "2026-11-19T18:00:00Z"

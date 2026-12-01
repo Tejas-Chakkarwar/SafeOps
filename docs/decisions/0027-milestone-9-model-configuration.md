@@ -509,3 +509,116 @@ The Milestone 10 pilot reports how many runs terminated at the provider-response
 Response-budget discards leave cohort G, and their exclusion is correlated with model protocol compliance rather than random. A non-zero rate is therefore an experimental-validity signal, not merely an infrastructure statistic.
 
 The count is taken by importing `PROVIDER_RESPONSE_BUDGET_ERROR_PREFIX` from its production definition. Any change follows the monotonic rule above (raise freely, lower only with a re-freeze) and is reported through the usual milestone amendment.
+
+## Amendment, 2026-12-01: Milestone 9B-2: the investigation loop, offline
+
+The real loop (`safeops/agent/loop.py`) and its runner integration, verified offline only. It is the real SDK over an in-process transport, the real dispatcher over a fake reader client, and the real runner, parser, writer and version-3 validator (`tests/test_m9b2_loop.py`). **Nothing here is live verification, a final cache proof or a final surface freeze:** all three are Milestone 9B-3's.
+
+### The loop
+
+```text
+messages = [incident_message(context)]                      §11: append-only
+repeat:
+    response = adapter.call(build_request(messages), recorder)
+        ProviderExhausted        -> PROVIDER_FAILURE, the trajectory so far (never None)
+    stop_disposition(stop_reason)                              §7; harness limits raise
+    refusal                      -> REFUSAL (category only in the ledger, may be null)
+    end_turn                     -> ANSWER, the text unmodified (one grammar: the parser's)
+                                    a tool request in it: ProviderProtocolError
+    tool_use, requests != 1      -> ProviderProtocolError (§3: never the first of several)
+    tool_use, 15 steps           -> STEP_LIMIT, not dispatched (§4)
+    tool_use, response 16        -> ProviderResponseBudgetExceeded, not dispatched
+    name not in TOOL_FUNCTIONS   -> rejected_tool_text(name), no step
+    name in TOOL_FUNCTIONS       -> dispatch(name, tool_context, args): one TrajectoryStep,
+                                    tool_result_text(step, envelope)
+    append response.assistant_message(), then the tool_result turn
+```
+
+The precedence at successful response 16 is the review closure's, in its order: a terminal response ends normally, then 15 steps give `STEP_LIMIT`, then anything else raises the budget exception before any dispatch. Request 17 is never made.
+
+### Runtime facts, each with an offline test
+
+- **The step (§4).** Steps are numbered 1..15. A dispatched typed error is a step: `invalid_argument` from the contracts, or a cluster error such as `command_failed`. A rejected unknown name is not a step and never reaches `dispatch`. Retries and provider requests are not steps. The 15th result is shown to the model, which is called once more. A 16th request gives `STEP_LIMIT` with exactly 15 steps, and `STEP_LIMIT` below 15 cannot occur.
+- **The budget.** It counts the loop's successful responses, one per `adapter.call` that returned. Failed attempts never count: a test runs 15 steps and an answer with three transient failures interleaved, which is 16 responses and 19 rows.
+- **Protocol shapes.** Three cases raise `ProviderProtocolError`, a new `ProviderError` subclass in `safeops/models/adapter.py`:
+  - a `tool_use` response with zero or several tool requests;
+  - an `end_turn` response that still carries a tool request;
+  - tool arguments that are not an object (the API sends objects; a stored `TrajectoryStep` needs one).
+
+  Each is an agent-stage `infrastructure_failure` through the runner's ordinary fallback, with the ledger kept and the trajectory null. There is no new discard cause and no `_cause` branch, as with the budget exception.
+- **Retries.** Retry exhaustion is `provider_failure` at `route_proposal`, with a non-null trajectory: `[]` when the first call is exhausted, and the steps so far after them. Non-transient failures, harness limits (`max_tokens`, `model_context_window_exceeded`), unexpected stop reasons, an exhausted budget and protocol failures raise. Each becomes an agent-stage `infrastructure_failure` with the ledger kept and the trajectory null (Case C). The stored error begins with the exception's class name, so `PROVIDER_RESPONSE_BUDGET_ERROR_PREFIX` identifies budget discards.
+- **Replay (§6).** Each assistant turn is `response.assistant_message()`, the received blocks unmodified, thinking signatures included. The tool arguments are copies (M9B-1 review fix), so a dispatch that mutated them cannot change the replayed turn (a test). Thinking appears in no `AgentOutput`, trajectory step, ledger row or stored record (tests), and the loop's exception messages carry only counts and names.
+- **Configuration (§10).** Every request in an investigation carries identical values except `messages` (a test).
+- **Tools and the runner.** The loop uses the committed `TOOL_FUNCTIONS` and `dispatch` and has no tool map of its own. The run's `ToolContext` is `ToolContext.for_run(<the bound condition's topology>, not_before=<the clock reading before the load>)`, which closes decision 0025's Milestone 9 obligation in the production run path. The tool output bounds are unchanged; nothing from HolmesGPT's spill-to-disk or compaction was adopted.
+
+### The provider-visible surface
+
+**No M9B-1 element changed.** `SYSTEM_PROMPT`, the incident message, the eight tool definitions, `tool_result_text`, `rejected_tool_text` and the request and cache shape are as 9B-1 left them. `prompt_hash` (`sha256:ae56bf65…a6275`) and `tool_schema_hash` (`sha256:d77966a3…c041b`) are unchanged.
+
+One element 9B-1 did not define is now defined: the user turn answering a tool request is
+
+```json
+{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "<id>", "content": "<tool_result_text or rejected_tool_text>"}]}
+```
+
+It carries string content and no `is_error` flag; the envelope's own `status` says ok or error. Neither hash covers it. This is the offline candidate carried into 9B-3's live acceptance, and the surface is not frozen here.
+
+### An unintended live run during development
+
+Before the offline guard existed, one run of the offline suite made real requests. Both conditions were present on the development machine:
+
+- the test helper `offline_runner_factory` builds the production runner, which now carries the production agent factory;
+- the shell held a real `ANTHROPIC_API_KEY`, and a working `safeops-reader` credential.
+
+So `tests/test_cli.py`'s stub test ran the real loop:
+
+- **Provider:** 8 successful `claude-sonnet-5-5` responses.
+- **Cluster:** 7 read-only tool steps through the reader credential.
+- **Outcome:** `no_action`. Nothing was executed, and the environment, workload and injector were fakes.
+- **The record:** rejected, and kept only in pytest's temporary directory.
+
+It is not acceptance evidence and counts toward no 9B-3 budget. Two fixes followed:
+
+- `tests/conftest.py` now removes the provider credentials and endpoint from every test's environment, and makes the SDK's real HTTP transport refuse every request. It raises a `BaseException`, so neither the SDK nor the adapter retries or converts it. Live provider tests must opt in (`SAFEOPS_PROVIDER_TESTS=1`).
+- `offline_runner_factory` replaces the production factory with one that refuses. A test proves a real client's request cannot leave the process.
+
+### Carried to Milestone 9B-3
+
+- **Live-provider acceptance.** Run the reviewed offline candidate, with a ceiling of 12 live requests: one multi-turn investigation with two tools (up to 3), the final cache proof (up to 3: creation, same-prefix read, different incident on the same static prefix), and the rest for bounded retries or one rerun. At 12, stop and report.
+- **Changes found live.** If live acceptance needs a provider-visible change: make it, rerun the affected offline tests, recompute the hashes, invalidate the acceptance results that depended on the old surface, and rerun only those. Every extra request counts against the same 12.
+- **Freeze and closure.** Only then the final surface freeze, the final cache-prefix proof (Phase 0's 2,030-token measurement is historical only), the live-cluster proof, and Milestone 9's closure.
+
+The Milestone 10 measurement of budget terminations stands as the review closure recorded it.
+
+## Amendment, 2026-12-01: Milestone 9B-2 adversarial review
+
+A review of the 9B-2 diff before its first commit. One correctness bug and two stale live tests were found and fixed. No provider-visible change; `prompt_hash` and `tool_schema_hash` are unchanged.
+
+**Fixed: an empty answer could not be recorded.**
+- **The two rules.** Decision 0025 D§3.2 maps an `end_turn` answer whose text is empty or whitespace to `model_refusal`. The version-3 validator required every `model_refusal` to end on a `refusal` stop reason (§7's table, as 9A encoded it).
+- **What broke.** The real loop passes the text through unmodified, so an empty final answer produced a record the validator rejected. The record went to `rejected/` and the run was lost. 9B-2's offline tests had covered empty text only at the parser.
+- **The fix.** `_FINAL_STOP_REASONS` lets `model_refusal` end on `refusal` or `end_turn`, implementing 0025's existing rule; nothing new was decided. The record stores no answer text, so which of the two applied is the parser's decision and is not re-derived from the record. A refusal stop still ends only `model_refusal`.
+- **Tests.** `test_an_empty_answer_is_a_model_refusal_record`, through the real runner and writer, and the extended `test_each_outcome_ends_on_its_own_stop_reason`. Mutant `M9B2-32`.
+
+**Fixed: two live tests assumed the agent was still a stub.** Neither runs offline, so the offline suite could not catch them.
+- `tests/cluster/test_fault_live.py` patched `runner.agent.investigate`, but the production runner's `agent` is now `None` (it has a factory). It now injects a stand-in agent.
+- `tests/cluster/test_records_live.py`'s acceptance-command test expected the CLI to stop at the `Agent.investigate` stub. It would instead have run the real loop against the provider. It now injects a stub into the real wiring, so `make cluster-test` makes no provider request.
+
+**Reviewed, no defect:**
+- the step-15 and response-16 precedence;
+- protocol shapes;
+- retry exhaustion with and without steps;
+- Case C shapes;
+- the ledger's identity with the runner's list;
+- `agent_seconds` on every path;
+- `not_before`;
+- adapter provenance against the bytes sent;
+- the replay and its argument copies;
+- zero-tool `valid_action` through the real extractor and read-path check;
+- a refusal after steps;
+- a 15-step `valid_action` citing every step;
+- CF5.
+
+**Hardening, not changed:**
+- `ToolContext.for_run` re-reads `config/cluster.yaml` for each run, while the executor uses the copy loaded at wiring. A change to that file within one runner's lifetime could scope the tools and the executor to different namespaces. The fix would change 9B-1's `for_run` signature, so it is recorded here rather than made now.
+- Each run's provider client is released when the run's agent goes out of scope. It is not closed explicitly.

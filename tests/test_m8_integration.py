@@ -539,7 +539,7 @@ def test_the_writers_provenance_comes_from_the_loaded_policy(tmp_path) -> None:
     assert plain.capture_provenance(UNIT)["gate_feature_version"] == 1  # AgentProvenance's
 
 
-def test_m8b1_implements_the_executor_and_m8b2_and_m9_stubs_remain() -> None:
+def test_m8b1_implements_the_executor_and_m9_implements_the_agent() -> None:
     assert stub_milestone(ExperimentRunner._executed_action) is None
     assert stub_milestone(ActionExecutor.apply) is None
     for transport in (UnwiredWriter.preflight, UnwiredWriter.write):
@@ -550,8 +550,8 @@ def test_m8b1_implements_the_executor_and_m8b2_and_m9_stubs_remain() -> None:
     from safeops.agent.loop import Agent
     from safeops.experiment.sequence import first_stub
 
-    assert stub_milestone(Agent.investigate) == 9
-    assert first_stub().qualname == "Agent.investigate"
+    assert stub_milestone(Agent.investigate) is None  # Milestone 9B-2
+    assert first_stub() is None
 
 
 # --- review fixes: one evidence form; a readable policy failure ---------------------------

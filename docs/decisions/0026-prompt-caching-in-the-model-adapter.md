@@ -467,3 +467,75 @@ No schema, runner or 9A rule changed.
 3. **Non-transient errors take the infrastructure path:** closed by decision 0027's 9B-1 amendment.
 4. **`step_limit` and 15 steps:** closed by decision 0027's 9B-1 amendment. The rule holds for every version-3 `step_limit` record, ledger or not.
 5. **R2 and operator aborts:** closed above.
+
+## Amendment, 2026-12-01: Milestone 9B-2: runner integration, timing and the per-run agent
+
+Offline only. No provider request and no cluster command is evidence for anything here (see decision 0027's Milestone 9B-2 amendment for the one accidental exception, and why it is not evidence).
+
+### The ledger is the runner's, as built
+
+- **Where the list lives.** `ExperimentRunner.run` creates `data["model_calls"] = []` at the start of every run, as since 9A.
+- **Who appends to it.** At the agent stage, `_agent_for_run` builds `ModelCallRecorder(data["model_calls"])` over that very list, and the agent's adapter appends one row per attempt to it.
+- **Survival.** Nothing is copied back. Rows survive a normal return, retries, retry exhaustion, a non-transient failure, a harness limit, an exhausted response budget, a protocol failure and every later stage.
+- **Pinned by** a test asserting the recorder's list *is* the list finalized (`test_the_factory_gets_this_runs_recorder_and_tool_context`).
+
+### The per-run agent: an optional factory, and `investigate(context)` unchanged
+
+- **`investigate` is unchanged.** `Agent.investigate(context)` still takes the `IncidentRuntimeContext` only and returns `(raw_model_output, trajectory)` (§6, the wall's surface).
+- **The real `Agent` gets its operational dependencies through keyword-only constructor arguments, for one run:**
+  - the provider adapter;
+  - the runner's recorder;
+  - the run's `ToolContext`;
+  - the monotonic clock.
+- **No rebinding.** There is no setter or bind method, and nothing per-run is stored on a runner-lifetime object.
+- **The runner takes exactly one agent source.** `agent=` is the historical injected instance, used unchanged by every run. `agent_factory=` is a `Callable[[ModelCallRecorder, ToolContext], Agent]` called once per run at the agent stage. Passing both, or neither, is a `TypeError`.
+- **Fabricated agents still work.** Every test that injects `agent=...` runs unchanged, and the injected path builds no recorder, no `ToolContext` and no client.
+- **`ToolContext` is built only on the factory path.** `ToolContext.for_run` constructs the reader client, whose credential exists only on a bootstrapped machine.
+
+### Wiring builds no provider client
+
+- **`build_runner()` passes `agent_factory=safeops.agent.loop.agent_factory()`.** Calling `agent_factory()` only returns the factory. Each invocation, at a run's agent stage, builds that run's `AnthropicAdapter`, and so its client (`make_client()`), and then its `Agent`.
+- **The point is not credentials.** The locked SDK (2.14.0) constructs a client without a key and fails only at request time, so "no key" proves nothing.
+- **The point is to keep two things out of wiring:**
+  - creating a live HTTP client and its connection pool;
+  - making the adapter's `monotonic=` and `sleep=` seams runner-global instead of per-run.
+- **The two boundaries together.** Importing the provider code creates no client (decision 0029 rule 3), and constructing the runner creates no client.
+- **Pinned by** `test_build_runner_constructs_no_provider_client`. It patches `safeops.models.adapter.make_client` and `anthropic.Anthropic.__init__` to raise, and wiring still succeeds.
+- **Explicit client injection stays available.** `agent_factory(client=...)` is used by the offline tests.
+- **Not done here.** Sharing one client across runs would be a separate reviewed optimisation.
+
+### `agent_seconds` (§6.2), as built
+
+- **What it measures.** The runner reads its `_monotonic` immediately before `run_agent.investigate(context)` and again in a `finally`. That covers provider streaming, SafeOps retry backoff, tool execution and loop processing, and nothing outside the call.
+- **Written raw.** The difference is the raw monotonic delta, never rounded (0027's 9B-1 review). The writer takes it as a new writer input (`RECORD_FIELDS` gains `agent_seconds`) and stores it in the existing `totals.agent_seconds`. No schema field was added.
+- **When it is null.** Only when `investigate` was never invoked:
+  - a pre-agent discard;
+  - a failure building this run's `ToolContext` or agent.
+  The version-3 rule that a pre-agent discard has null `agent_seconds` holds.
+- **Injected agents are timed too.** A fabricated injected agent is invoked, so its run is timed. Two live tests that asserted null for 9A's fabricated agent now assert `0 <= agent_seconds <= wall_seconds`.
+
+### Two clock families, deliberately separate
+
+- **Wall-clock datetimes.**
+  - `ToolContext.not_before` is `data["clock_before_load"].host_after`: the later host reading of the clock probe taken immediately before `start_workload` (decision 0023 §16).
+  - The incident's `now` is the runner's `_wall_clock`.
+  - Never a monotonic reading.
+- **Monotonic durations.**
+  - `wall_seconds` and `agent_seconds` come from the runner's `_monotonic`.
+  - Each attempt's `latency_ms` comes from the adapter's `monotonic`.
+  - Each tool step's `latency_ms` comes from the agent's `monotonic`.
+- **Production.** `agent_factory()` defaults both the adapter and the agent to `time.monotonic` and `time.sleep`. The runner's `_monotonic` default is `time.monotonic`, the same clock (a test pins the identity).
+- **Tests.** The offline tests hand one fake clock to the runner, the adapter and the agent, plus a fake `sleep` that records each wait and advances that clock. Timing is then exact, and the 2.0, 4.0 and 8.0 s backoff is asserted without waiting. Both rules are checked on stored records:
+  - `agent_seconds <= wall_seconds`;
+  - CF1, `sum(latency_ms)/1000 <= agent_seconds + LATENCY_ROUNDING_S` (1e-6).
+
+### Adapter provenance in production records
+
+- **The value.** `ProvenanceSource(adapter=...)` merges the six adapter fields into each record's provenance: `provider`, `model_id`, `model_parameters`, `prompt_hash`, `tool_schema_hash`, `cache_policy`.
+- **Where it comes from.** `build_runner` passes `safeops.models.request.surface_provenance()`, which is `request_provenance` read off a request `build_request` builds. Only `messages` varies within an investigation (0027 §10), and nothing recorded depends on it.
+- **Pinned by** an end-to-end test asserting that every request body the offline provider received hashes to the record's `prompt_hash` and `tool_schema_hash`, with the same `model_id` and `cache_policy`.
+- **Without an adapter.** An injected agent with no provider still records null adapter provenance, as before.
+
+### CF5 unchanged
+
+A `KeyboardInterrupt` during `investigate`, after an attempt and a dispatched step, still writes no record. R2 starts only when `investigate` returns a trajectory (`test_an_operator_abort_before_r2_writes_no_record`).

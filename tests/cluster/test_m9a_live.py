@@ -105,7 +105,8 @@ def _check_v3_evidence(raw: dict) -> None:
     """What every real completed version-3 record carries (decisions 0026, 0028)."""
     assert raw["schema_version"] == 3
     assert raw["model_calls"] == [] and raw["totals"]["tokens_in"] == 0  # no model in 9A
-    assert raw["totals"]["agent_seconds"] is None  # Milestone 9B measures it
+    # Measured around the (fabricated) agent since Milestone 9B-2, inside the run.
+    assert 0 <= raw["totals"]["agent_seconds"] <= raw["totals"]["wall_seconds"]
     # The fault-verification window: the held observation's own measurement.
     w = raw["fault_verification_window"]
     held = [o for o in raw["fault_verification"]["observations"] if o["held"]]

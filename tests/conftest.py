@@ -106,6 +106,40 @@ def _never_write_the_real_executor_audit(tmp_path, monkeypatch):
     assert _audit_state() == before, "a test touched the real data/executor_audit/"
 
 
+class LiveProviderRequestRefused(BaseException):
+    """An offline test tried to send a real HTTP request. A BaseException, so neither the SDK
+    (which wraps an Exception into a retryable APIConnectionError) nor the adapter converts it:
+    it ends the test at once, with no attempt row and no retry."""
+
+
+@pytest.fixture(autouse=True)
+def _never_reach_a_live_provider(monkeypatch):
+    """No test may send a real provider request (Milestone 9B-2: the real agent exists, and a
+    developer shell may hold a real ANTHROPIC_API_KEY and a working reader credential).
+    - The provider credentials and endpoint are removed from the environment, so a real client
+      has no key (the SDK then refuses before sending). Tests that drive the SDK set their own
+      placeholder and an in-process transport.
+    - The SDK's real network transport refuses every request; `httpx2.MockTransport` (the
+      offline provider) is a different class and is untouched.
+    A later live-provider test opts out with SAFEOPS_PROVIDER_TESTS=1."""
+    import os
+
+    if os.environ.get("SAFEOPS_PROVIDER_TESTS") == "1":
+        yield
+        return
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    import httpx2
+
+    def refuse(self, request):
+        raise LiveProviderRequestRefused(
+            f"an offline test sent a real request to {request.url.host}"
+        )
+
+    monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", refuse)
+    yield
+
+
 def clock_reading(offset_s: int = 0, at: datetime = FIXED_TIME):
     """A fabricated host/cluster clock reading (decision 0023): a 40 ms create round trip
     starting at `at`, with the server clock `offset_s` whole seconds ahead."""
@@ -266,6 +300,13 @@ def offline_writer(runs_dir) -> RunRecordWriter:
     return RunRecordWriter(runs_dir=runs_dir, provenance=FixedProvenance())
 
 
+def _offline_runner_has_no_provider(recorder, tool_context):
+    raise AssertionError(
+        "offline_runner_factory has no provider: inject an agent, or a factory over the"
+        " offline provider"
+    )
+
+
 @pytest.fixture
 def offline_runner_factory(tmp_path):
     """build_runner() with every implemented, cluster-touching stage replaced by a fake;
@@ -283,6 +324,10 @@ def offline_runner_factory(tmp_path):
         r.injector = FakeInjector()
         r.alerts._namespace = "testbed"  # no cluster config read in offline tests
         r.records = offline_writer(tmp_path / "runs")  # never the repo's data/runs/
+        # Never the production agent factory: it builds a real provider client and a real
+        # reader client. A test that reaches the agent injects its own agent or a factory over
+        # the offline provider (tests/test_m9b2_loop.py).
+        r.agent_factory = _offline_runner_has_no_provider
         return r
 
     return factory

@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 import safeops.experiment.runner as runner_module
 from safeops.cli import EXIT_CLUSTER, EXIT_NOT_IMPLEMENTED, EXIT_USAGE, app
 from safeops.experiment.sequence import RUN_SEQUENCE
+from safeops.stubs import stub
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ACCEPTANCE_ARGS = ["run", "--fault", "bad-deployment-config", "--seed", "0", "--trial", "0"]
@@ -18,18 +19,28 @@ ACCEPTANCE_ARGS = ["run", "--fault", "bad-deployment-config", "--seed", "0", "--
 cli = CliRunner()
 
 
-def test_run_stops_readably_at_the_first_real_stub(monkeypatch, offline_runner_factory) -> None:
-    """decision 0004 (updated at Milestone 3): `safeops run` executes every implemented
-    stage, here faked so no cluster is touched, and stops at the first stub with one
-    readable line and no traceback. At Milestone 1 that stub was reset_environment."""
-    from safeops.experiment.sequence import first_stub
+class StubAgent:
+    @stub(milestone=9)
+    def investigate(self, context):
+        """A placeholder: no run stage is a stub any more (Milestone 9B-2)."""
 
-    monkeypatch.setattr(runner_module, "build_runner", offline_runner_factory)
-    stage = first_stub()
+
+def test_run_stops_readably_at_a_stub(monkeypatch, offline_runner_factory) -> None:
+    """decision 0004 (updated at Milestone 3): `safeops run` executes every implemented
+    stage, here faked so no cluster is touched, and stops at a stub with one readable line
+    and no traceback. At Milestone 1 that stub was reset_environment; from Milestone 4 to 9 it
+    was Agent.investigate. Every run stage is implemented now, so the stub is injected."""
+
+    def offline_with_a_stub():
+        r = offline_runner_factory()
+        r.agent, r.agent_factory = StubAgent(), None
+        return r
+
+    monkeypatch.setattr(runner_module, "build_runner", offline_with_a_stub)
     result = cli.invoke(app, ACCEPTANCE_ARGS)
     assert result.exit_code == EXIT_NOT_IMPLEMENTED
     assert result.stderr.strip().splitlines() == [
-        f"safeops run: {stage.qualname} is not implemented yet (Milestone {stage.milestone})."
+        "safeops run: StubAgent.investigate is not implemented yet (Milestone 9)."
         " Run unit: fault_id=bad-deployment-config, fault_seed=0, trial_index=0."
     ]
     assert "Traceback" not in result.output
@@ -64,11 +75,8 @@ def test_dry_run_lists_every_stage_and_runs_nothing(monkeypatch: pytest.MonkeyPa
     assert f"{len(RUN_SEQUENCE)} stages" in result.stdout
     from safeops.experiment.sequence import first_stub
 
-    stage = first_stub()
-    assert (
-        f"First stub in sequence order: {stage.qualname} (Milestone {stage.milestone})."
-        in result.stdout
-    )
+    assert first_stub() is None  # Milestone 9B-2: no run stage is a stub
+    assert "First stub" not in result.stdout
 
 
 # Libraries whose import could open a cluster or provider connection. The dry-run must not

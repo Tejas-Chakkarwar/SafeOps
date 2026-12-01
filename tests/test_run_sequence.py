@@ -5,6 +5,7 @@ on every branch, with every call matching the callee's declared signature.
 from __future__ import annotations
 
 import inspect
+import types
 import typing
 
 import pytest
@@ -15,11 +16,20 @@ from safeops.stubs import NotImplementedStage
 
 UNIT = RunUnit(fault_id="bad-deployment-config", fault_seed=0, trial_index=0)
 
-# Constructor argument -> component class, taken from the real type hints.
+
+def _component(hint):
+    """An optional component's class (`Agent | None` -> Agent)."""
+    classes = [a for a in typing.get_args(hint) if a is not type(None)]
+    return classes[0] if isinstance(hint, types.UnionType) and len(classes) == 1 else hint
+
+
+# Constructor argument -> component class, taken from the real type hints. The traced runner
+# uses the injected-agent path; agent_factory (the per-run path, Milestone 9B-2) is its
+# alternative, so it is not also passed.
 COMPONENTS = {
-    name: cls
+    name: _component(cls)
     for name, cls in typing.get_type_hints(ExperimentRunner.__init__).items()
-    if name != "return"
+    if name not in ("return", "agent_factory")
 }
 
 
@@ -114,20 +124,26 @@ def test_every_stage_resolves_to_a_real_method() -> None:
         assert stage.milestone is None or 2 <= stage.milestone <= 17, stage.qualname
 
 
-def test_runner_stops_at_first_stub_in_sequence_order(offline_runner_factory) -> None:
-    """Implemented cluster stages are faked (offline); the first remaining stub raises."""
-    expected = first_stub()
-    assert expected is not None
+def test_a_stage_that_is_still_a_stub_stops_the_run_loudly(offline_runner_factory) -> None:
+    """The mechanism, now that no run stage is a stub: a stub after the pre-run check raises
+    NotImplementedStage with its stage and milestone, and writes no record (R1)."""
+    from safeops.stubs import stub
+
+    class StubAgent:
+        @stub(milestone=9)
+        def investigate(self, context):
+            """A placeholder."""
+
+    r = offline_runner_factory()
+    r.agent, r.agent_factory = StubAgent(), None
     with pytest.raises(NotImplementedStage) as exc:
-        offline_runner_factory().run(UNIT)
-    assert exc.value.stage == expected.qualname
-    assert exc.value.milestone == expected.milestone
+        r.run(UNIT)
+    assert exc.value.milestone == 9 and exc.value.stage.endswith("investigate")
+    assert not (r.records.runs_dir).exists() or not any(r.records.runs_dir.rglob("*.json"))
 
 
-def test_milestone4_first_stub_is_the_agent() -> None:
-    """After Milestone 4 injection, fault verification, the settled post-fault snapshot, the
-    alert and the runtime context are real; the next stub is the agent (Milestone 9).
-    (Milestone 1: reset_environment, decision 0004; Milestone 3: FaultInjector.inject.)"""
-    stage = first_stub()
-    assert stage is not None
-    assert (stage.qualname, stage.milestone) == ("Agent.investigate", 9)
+def test_milestone9_leaves_no_run_stage_a_stub() -> None:
+    """Milestone 9B-2 implemented Agent.investigate, the last stub in the run sequence. (Milestone
+    1: reset_environment, decision 0004; Milestone 3: FaultInjector.inject; Milestone 4 left
+    the agent, Milestone 9, as the first stub.)"""
+    assert first_stub() is None

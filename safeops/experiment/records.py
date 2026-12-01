@@ -20,6 +20,7 @@ safeops.cluster and the environment modules are imported inside methods.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import fcntl
 import hashlib
@@ -110,6 +111,7 @@ class ProvenanceSource:
         kubectl=None,
         is_pilot_run: bool = True,
         topology_hash: str | None = None,
+        adapter: dict | None = None,
     ) -> None:
         self._root = repo_root
         self._run = runner
@@ -121,6 +123,10 @@ class ProvenanceSource:
         # Every run before the Milestone 14 freeze is a pilot run, excluded from the final
         # evaluation (§10.8). The campaign runner turns this off after the freeze.
         self.is_pilot_run = is_pilot_run
+        # The model adapter's provenance (version 3, decision 0026 §1, §3): build_runner passes
+        # safeops.models.request.surface_provenance(), read off the request builder the agent
+        # sends with. None (injected agents with no provider, offline writers): all null.
+        self._adapter = None if adapter is None else dict(adapter)
 
     def _cmd(self, *args: str) -> str | None:
         try:
@@ -193,9 +199,10 @@ class ProvenanceSource:
             "image_digests": digests,
             "running_images": running,
             "is_pilot_run": self.is_pilot_run,
-            # The model adapter's cache policy (version 3, decision 0026 §3): null until the
-            # adapter exists, like the rest of the agent's provenance above.
+            # The model adapter's cache policy (version 3, decision 0026 §3): null without an
+            # adapter, like the rest of the agent's provenance above.
             "cache_policy": None,
+            **copy.deepcopy(self._adapter or {}),
         }
 
 
@@ -232,6 +239,9 @@ RECORD_FIELDS = frozenset(
         # recovery windows the effectiveness verifier measured (decision 0028 §3).
         "model_calls",
         "recovery_windows",
+        # Milestone 9B-2: the monotonic duration of investigate (totals.agent_seconds), or
+        # absent when the agent was never invoked.
+        "agent_seconds",
     }
 )
 
@@ -305,6 +315,13 @@ class RunRecordWriter:
             raise ValueError(
                 f"monotonic elapsed time is negative ({wall_seconds}s): the clock source is broken"
             )
+        # Measured by the runner around investigate on the same monotonic clock, never derived
+        # here; None when the agent was never invoked (0026 §6.2).
+        agent_seconds = f["agent_seconds"]
+        if agent_seconds is not None and (
+            not isinstance(agent_seconds, int | float) or isinstance(agent_seconds, bool)
+        ):
+            raise TypeError("agent_seconds is a monotonic duration in seconds, or None")
         finalized_at = self._clock()
         provenance = dict(f["provenance"])
         fault = f["fault"]
@@ -453,7 +470,7 @@ class RunRecordWriter:
             "totals": {
                 "tokens_in": tokens_in,
                 "tokens_out": tokens_out,
-                "agent_seconds": None,
+                "agent_seconds": None if agent_seconds is None else float(agent_seconds),
                 "wall_seconds": float(wall_seconds),
             },
             "reset_verified": f["reset_verified"],

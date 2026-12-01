@@ -996,13 +996,20 @@ def test_review_topology_is_read_only() -> None:
 
 
 def test_review2_a_stub_after_the_agent_starts_still_stops_the_load(offline_runner_factory) -> None:
-    """Finding 1: every Milestone 4 run ends at the agent stub; the load must not outlive it."""
-    from safeops.stubs import NotImplementedStage
+    """Finding 1: every Milestone 4 run ended at the agent stub; the load must not outlive a
+    stub there. The agent is real since Milestone 9B-2, so the stub is injected."""
+    from safeops.stubs import NotImplementedStage, stub
+
+    class StubAgent:
+        @stub(milestone=9)
+        def investigate(self, context):
+            """A placeholder."""
 
     r = offline_runner_factory()
+    r.agent, r.agent_factory = StubAgent(), None
     r.workload = _LoadRecorder()
     with pytest.raises(NotImplementedStage):
-        r.run(RunUnit("bad-deployment-config", 0, 0))  # stops at Agent.investigate
+        r.run(RunUnit("bad-deployment-config", 0, 0))  # stops at the injected stub
     assert r.workload.events == ["start", "stop"]
 
 

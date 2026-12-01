@@ -96,6 +96,14 @@ class UnexpectedStopReason(ProviderError):
     reason 0027 §7 does not map. Fails loudly; the response's row is already recorded."""
 
 
+class ProviderProtocolError(ProviderError):
+    """A successful response whose shape breaks the frozen protocol: a `tool_use` stop
+    without exactly one tool request (0027 §3, Milestone 9B-1 review), a final answer that
+    still asks for a tool, or tool arguments that are not an object. An agent-stage
+    infrastructure failure: never truncated to a first request, never skipped, never
+    invalid_output. Its row is already recorded."""
+
+
 class IncompleteStream(Exception):
     """The stream ended without a final stop reason: the SDK then returns a message with
     `stop_reason` None instead of raising. Treated like a dropped connection."""

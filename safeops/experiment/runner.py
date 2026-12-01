@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from safeops.agent.loop import Agent
@@ -50,7 +51,9 @@ from safeops.features.policy import load_policy
 from safeops.gate.always_act import AlwaysActGate
 from safeops.gate.protocol import Gate, GateDecision
 from safeops.gate.shadow import ShadowGateScorer
+from safeops.models.adapter import ModelCallRecorder
 from safeops.stubs import NotImplementedStage
+from safeops.tools.reader import ToolContext
 from safeops.topology import ServiceTopology, load_topology_condition
 from safeops.verify.effectiveness import EffectivenessVerifier
 from safeops.verify.harm import HarmChecker
@@ -106,7 +109,7 @@ class ExperimentRunner:
         workload: WorkloadGenerator,
         injector: FaultInjector,
         alerts: AlertGenerator,
-        agent: Agent,
+        agent: Agent | None = None,
         parser: ProposalParser,
         extractor: RiskFeatureExtractor,
         shadow_gates: ShadowGateScorer,
@@ -116,12 +119,20 @@ class ExperimentRunner:
         harm: HarmChecker,
         records: RunRecordWriter,
         topology: ServiceTopology | None = None,
+        agent_factory: Callable[[ModelCallRecorder, ToolContext], Agent] | None = None,
     ) -> None:
+        # Exactly one agent source. `agent`: one injected instance used by every run, as before
+        # (fabricated agents, legacy doubles). `agent_factory`: called once per run at the
+        # agent stage with that run's recorder (over its own model_calls list) and ToolContext,
+        # so per-run state never sits on a runner-lifetime object (Milestone 9B-2).
+        if (agent is None) == (agent_factory is None):
+            raise TypeError("ExperimentRunner takes exactly one of agent and agent_factory")
         self.environment = environment
         self.workload = workload
         self.injector = injector
         self.alerts = alerts
         self.agent = agent
+        self.agent_factory = agent_factory
         self.parser = parser
         self.extractor = extractor
         self.shadow_gates = shadow_gates
@@ -164,7 +175,8 @@ class ExperimentRunner:
             "provenance": self.records.capture_provenance(unit),
             "action_attempted": False,
             # The provider-attempt ledger is the runner's, so it survives however the agent
-            # stage ends (decision 0026 §4.5). Milestone 9A has no provider: it stays [].
+            # stage ends (decision 0026 §4.5): the agent factory's recorder appends to this very
+            # list. An injected agent without a provider leaves it [].
             "model_calls": [],
         }
 
@@ -242,7 +254,15 @@ class ExperimentRunner:
             stage = RunStage.RUNTIME_CONTEXT
             context = data["_runtime_context"] = self._runtime_context(alert)
             stage = RunStage.AGENT
-            raw_output, trajectory = self.agent.investigate(context)
+            run_agent = self._agent_for_run(data)
+            # 0026 §6.2: the monotonic time inside investigate, provider calls, backoff and
+            # tools included; written however investigate ends, raw (never rounded), and only
+            # once it was invoked (a run discarded before it keeps agent_seconds null).
+            agent_started = self._monotonic()
+            try:
+                raw_output, trajectory = run_agent.investigate(context)
+            finally:
+                data["agent_seconds"] = self._monotonic() - agent_started
             data["trajectory"] = trajectory  # from here on, R2: a record however it ends
             stage = RunStage.PARSE
             # Decision 0025 D§3.1: checked at stage parse, after the trajectory is recorded,
@@ -526,6 +546,21 @@ class ExperimentRunner:
             self._topology = load_topology()
         return IncidentRuntimeContext(alert=alert, topology=self._topology, now=self._wall_clock())
 
+    def _agent_for_run(self, data: dict):
+        """The agent this run investigates with: the injected instance, unchanged; or one the
+        factory builds now, for this run only, from
+        - a recorder over this run's own model_calls list, so every provider attempt is the
+          runner's however the agent stage ends (0026 §4.5);
+        - this run's ToolContext: the bound topology (never a reload) and, as `not_before`, the
+          host wall clock read just before the load started (0023 §16), a datetime, never a
+          monotonic reading."""
+        if self.agent_factory is None:
+            return self.agent
+        recorder = ModelCallRecorder(data["model_calls"])
+        not_before = data["clock_before_load"].host_after
+        tool_context = ToolContext.for_run(self._topology, not_before=not_before)
+        return self.agent_factory(recorder, tool_context)
+
     def _gate_eligible_action(self, proposal):
         """The proposed action for valid_action, else None (§7.1; decision 0025 D§4).
 
@@ -613,8 +648,10 @@ def _cause(exc: BaseException, data: dict, aborted: bool) -> str:
 
 def build_runner() -> ExperimentRunner:
     """Wire the default components. Constructing them has no side effects."""
+    from safeops.agent.loop import agent_factory
     from safeops.cluster import load_cluster_config
     from safeops.faults.spec import FAULTS_DIR
+    from safeops.models.request import surface_provenance
 
     # One generator, shared: the injector and the effectiveness verifier both measure on the
     # load this run started (decisions 0015, 0024).
@@ -655,7 +692,9 @@ def build_runner() -> ExperimentRunner:
             workload=workload, faults_dir=FAULTS_DIR, topology=condition.topology
         ),
         alerts=AlertGenerator(),
-        agent=Agent(),
+        # The real investigation, built per run at the agent stage (Milestone 9B-2). Wiring
+        # builds no adapter and no provider client: agent_factory() only returns the factory.
+        agent_factory=agent_factory(),
         parser=ProposalParser(),
         extractor=extractor,
         shadow_gates=shadow_gates,
@@ -665,7 +704,9 @@ def build_runner() -> ExperimentRunner:
         harm=HarmChecker(),
         records=RunRecordWriter(  # one spec source for both
             faults_dir=FAULTS_DIR,
-            provenance=ProvenanceSource(topology_hash=condition.sha256),
+            provenance=ProvenanceSource(
+                topology_hash=condition.sha256, adapter=surface_provenance()
+            ),
             read_path=ReadPathCheck(extractor, shadow_gates, condition),
         ),
         topology=condition.topology,

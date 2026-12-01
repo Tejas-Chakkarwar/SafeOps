@@ -198,13 +198,20 @@ def after_tool(*calls: dict) -> list[dict]:
 
 
 def with_calls(rec: dict, calls: list[dict], totals: bool = True) -> dict:
-    """A record carrying `calls`, with its totals derived the 0026 way (or left alone)."""
+    """A record carrying `calls`, with its totals derived the 0026 way (or left alone). The
+    fabricated attempts ran inside the investigation, so a measured agent_seconds (Milestone
+    9B-2) is at least their latency (CF1); a null one stays null."""
     rec = _set(rec, ("model_calls",), calls)
     if totals:
         for key in ("tokens_in", "tokens_out"):
             values = [c[key] for c in calls]
             total = None if any(v is None for v in values) else sum(values)
             rec = _set(rec, ("totals", key), total)
+    agent_s = rec["totals"]["agent_seconds"]
+    latencies = [c.get("latency_ms") for c in calls]
+    if agent_s is not None and all(type(x) in (int, float) for x in latencies):
+        provider_s = sum(latencies) / 1000
+        rec = _set(rec, ("totals", "agent_seconds"), max(agent_s, provider_s))
     return rec
 
 
@@ -357,6 +364,7 @@ def test_stop_reasons_and_refusal_categories_are_open_sets(good, tmp_path) -> No
         ("no_action", "end_turn"),
         ("invalid_output", "end_turn"),
         ("model_refusal", "refusal"),
+        ("model_refusal", "end_turn"),  # an empty answer (0025 D§3.2; M9B-2 review)
         ("step_limit", "tool_use"),
     ],
 )
@@ -370,6 +378,8 @@ def test_each_outcome_ends_on_its_own_stop_reason(good, status, final) -> None:
     _check(with_calls(rec, [*tools, call(n, stop=final)]))
     other = "tool_use" if final != "tool_use" else "end_turn"
     _rejects(with_calls(rec, [*tools, call(n, stop=other)]), "ends on a response with")
+    if status != "model_refusal":  # only a refusal status can end on a refusal stop
+        _rejects(with_calls(rec, [*tools, call(n, stop="refusal")]), "ends on a response with")
     _rejects(with_calls(rec, [*tools, err(n)]), "ends on a response with")
 
 
@@ -437,17 +447,19 @@ def test_agent_seconds_lies_inside_the_run(good) -> None:
     _rejects(_set(good, ("totals", "agent_seconds"), wall + 1.0), "exceeds wall_seconds")
 
 
-def test_the_runner_owns_the_ledger_and_9a_leaves_it_empty_and_agent_seconds_null(
+def test_the_runner_owns_the_ledger_and_an_agent_without_a_provider_leaves_it_empty(
     tmp_path,
 ) -> None:
     """The ledger is runner state from the start of the run (0026 §4.5), so even an agent
-    stage that raises leaves a valid record; Milestone 9A has no provider, so it is []."""
+    stage that raises leaves a valid record; an injected agent with no provider leaves it [].
+    The agent was invoked, so agent_seconds is measured (Milestone 9B-2), here 0 on the
+    fabricated run clock."""
     r = _runner(tmp_path, agent=Agent(raises=RuntimeError("tool layer crashed")))
     with pytest.raises(PostAgentDiscard):
         r.run(UNIT)
     (rec,) = _records(tmp_path)
     assert rec["discard_reason"]["stage"] == "agent" and rec["trajectory"] is None
-    assert rec["model_calls"] == [] and rec["totals"]["agent_seconds"] is None
+    assert rec["model_calls"] == [] and rec["totals"]["agent_seconds"] == 0.0
 
 
 def test_the_writer_refuses_a_missing_ledger(tmp_path) -> None:

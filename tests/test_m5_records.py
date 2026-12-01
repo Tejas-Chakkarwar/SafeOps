@@ -1206,6 +1206,8 @@ def _strip_agent(rec: dict) -> dict:
     else:
         rec = _set(rec, ("totals", "tokens_in"), None)  # no trajectory, so no token totals
         rec = _set(rec, ("totals", "tokens_out"), None)
+    # Never invoked, so not timed (0026 §6.2; measured since Milestone 9B-2).
+    rec = _set(rec, ("totals", "agent_seconds"), None)
     return _set(rec, ("action_attempted",), False)
 
 
