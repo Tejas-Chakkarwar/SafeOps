@@ -399,3 +399,24 @@ In each case the response's row is already in the ledger, stop reason verbatim.
 5. take the final cache measurement (0026 §5 tests 14 and 15) only after the surface is final.
 
 No live request was made in 9B-1, so the final cache-prefix measurement is 9B-2's.
+
+## Amendment, 2026-12-01: Milestone 9B-1 review
+
+An adversarial review of the 9B-1 code after it was pushed (`d08c1c7`). Two fixes and one open question.
+
+**Fixed:**
+
+1. **Tool arguments no longer alias the replayed content.** `ProviderResponse.tool_uses` handed the loop the same `input` dict that sits inside the content replayed to the provider. Validating, recording or normalizing the arguments in 9B-2 could therefore have changed the next request's assistant turn without anything failing: the silent §6 failure. The inputs are now copies. Test, plus mutant `M9B1-29`.
+2. **The wire is now pinned, not only the request dict.** A test asserts that the SDK sends the request's `tools`, system block and cache markers unchanged. `tool_schema_hash` and the recorded cache policy therefore describe the bytes sent, not an intermediate structure.
+
+The push's CI failure was a test, not the code. `ToolContext.for_run` builds a real reader client, which needs the reader kubeconfig. That file exists only on a machine that ran `make cluster-up`. The test now injects a fake reader client, and the suite passes from a clean checkout.
+
+**Binding on 9B-2, found in review:**
+
+- **One `tool_use` block per `tool_use` response.** §3 freezes one tool per response, and nothing checks it yet. A response whose stop reason is `tool_use` but whose content has zero tool requests, or more than one, is a provider-protocol failure on the infrastructure path. It must never be truncated to the first request or skipped.
+- **No rounding of `agent_seconds`.** It is written as the raw monotonic difference, as `wall_seconds` is. The CF1 rule's tolerance (1e-6 s) covers float rounding only, so a value rounded to milliseconds would falsely reject legitimate records.
+
+**Open, an owner decision before the 9B-2 loop: bounding rejected requests.** §4 says a request rejected before dispatch consumes no step. Nothing else bounds the investigation, so a model that keeps naming tools that don't exist makes provider calls without end. That is a cost hazard, and a run that never terminates. The bound, and the outcome when it is hit, change what the funnel counts, so neither is chosen here. Two candidate shapes:
+
+- count a rejected request as a step, which changes §4;
+- or keep §4 and add a separate cap on rejected requests, with its own termination.

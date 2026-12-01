@@ -22,6 +22,7 @@ import yaml
 from safeops.agent import prompt as P
 from safeops.agent.output import MAX_STEPS, AgentOutput, Termination
 from safeops.agent.parser import PROPOSAL_KEYS, ProposalParser
+from safeops.cluster import Phase
 from safeops.context import Alert, IncidentRuntimeContext
 from safeops.enums import ActionType, ProposalStatus
 from safeops.features import evidence
@@ -37,7 +38,7 @@ from safeops.tools.definitions import (
 from safeops.tools.reader import ToolContext
 from safeops.topology import load_topology
 from tests.test_m6_tools import TOPOLOGY as TOOLS_TOPOLOGY
-from tests.test_m6_tools import ctx_for
+from tests.test_m6_tools import FakeReader, ctx_for
 
 ROOT = Path(__file__).resolve().parent.parent
 TOPOLOGY = load_topology()
@@ -326,6 +327,7 @@ def test_dispatch_runs_a_known_tool_and_refuses_an_unknown_name() -> None:
 def test_the_run_context_binds_the_run_topology_without_reloading(monkeypatch) -> None:
     """0025's Milestone 9 obligation: the tools get the run's bound topology, by identity,
     and config/topology.yaml is never read again."""
+    import safeops.tools.reader
     import safeops.topology
 
     bound = load_topology()  # the run's own object, read once before the run
@@ -333,9 +335,18 @@ def test_the_run_context_binds_the_run_topology_without_reloading(monkeypatch) -
     loads: list = []
     monkeypatch.setattr(safeops.topology, "load_topology", lambda *a, **k: loads.append(a))
     monkeypatch.setattr(safeops.topology, "load_topology_condition", lambda *a: loads.append(a))
+    # Offline: no reader kubeconfig exists on a clean checkout, so the client is a fake that
+    # records how for_run built it (the real constructor refuses a missing credential).
+    built: list = []
+
+    def reader(cfg, phase):
+        built.append(phase)
+        return FakeReader(lambda a: {})
+
+    monkeypatch.setattr(safeops.tools.reader, "Kubectl", reader)
     ctx = ToolContext.for_run(bound, datetime(2026, 11, 30, 18, 0, tzinfo=UTC))
     assert ctx.topology is bound and loads == []
-    assert ctx.kubectl.phase.name == "READER" and ctx.namespace == "testbed"
+    assert built == [Phase.READER] and ctx.namespace == "testbed"
 
 
 # --- the request and its hashes ----------------------------------------------------------------

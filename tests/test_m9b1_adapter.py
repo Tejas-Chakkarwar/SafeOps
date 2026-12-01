@@ -751,3 +751,29 @@ def test_backoff_is_outside_every_attempt_so_latencies_fit_the_investigation() -
 
 def test_the_attempt_record_shape_is_the_ledgers() -> None:
     assert set(AttemptRecord.failed(1.0).to_record(0)) == set(ModelCallUsage.model_fields)
+
+
+def test_tool_arguments_are_copies_so_replay_can_never_change() -> None:
+    """0027 §6: the loop validates, records and dispatches the arguments; none of that may
+    reach the content replayed to the provider, which must stay exactly as received."""
+    result, _ = run(Server(tool_turn()))
+    (use,) = result.tool_uses
+    use.input["namespace"] = "kube-system"
+    use.input["injected"] = True
+    (block,) = [b for b in result.assistant_message()["content"] if b.type == "tool_use"]
+    assert block.input == {"namespace": "testbed"}
+    assert result.tool_uses[0].input == {"namespace": "testbed"}
+
+
+def test_what_is_sent_is_exactly_what_is_hashed_and_recorded() -> None:
+    """The 0027 §14.2 guard at the wire: the SDK sends the request's tools, system block and
+    cache markers unchanged, so tool_schema_hash and the cache policy describe the bytes."""
+    from safeops.models.request import request_provenance, tool_schema_hash
+
+    server = Server(answer())
+    request = build_request(INCIDENT)
+    adapter(server).attempt(request, ModelCallRecorder())
+    (body,) = server.bodies
+    assert body["tools"] == request["tools"] and body["system"] == request["system"]
+    assert body["cache_control"] == request["cache_control"]
+    assert tool_schema_hash(body["tools"]) == request_provenance(request)["tool_schema_hash"]

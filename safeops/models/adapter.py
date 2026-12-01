@@ -36,6 +36,7 @@ provider client.
 
 from __future__ import annotations
 
+import copy
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -257,8 +258,10 @@ class ProviderResponse:
 
     @property
     def tool_uses(self) -> tuple[ToolUse, ...]:
+        """The tool requests, with their inputs copied: whatever the loop does with the
+        arguments can never alter the content replayed to the provider (0027 §6)."""
         return tuple(
-            ToolUse(block.id, block.name, block.input)
+            ToolUse(block.id, block.name, copy.deepcopy(block.input))
             for block in self.content
             if block.type == "tool_use"
         )

@@ -5533,3 +5533,16 @@ old = '''
 new = '''
             name: {"kind": spec.kind, "owner": spec.owner, "bounds": repr(spec.bounds)}
             for name, spec in t.resources.items()'''
+
+[[mutant]]
+id = "M9B1-29"
+source = "0027 §6 / M9B-1 review: tool arguments never alias the replayed content"
+target = "safeops/models/adapter.py"
+guard = "the loop's tool arguments are copies of the received tool_use input"
+kills = [
+    "tests/test_m9b1_adapter.py::test_tool_arguments_are_copies_so_replay_can_never_change",
+]
+old = '''
+            ToolUse(block.id, block.name, copy.deepcopy(block.input))'''
+new = '''
+            ToolUse(block.id, block.name, block.input)'''
