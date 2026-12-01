@@ -151,6 +151,70 @@ def _kubectl_guard_active() -> bool:
     return os.environ.get("SAFEOPS_CLUSTER_TESTS") != "1"
 
 
+# Milestone 9B-3 live-provider budget. The only hard ceiling on real provider requests across
+# the whole 9B-3 pass, enforced at the SDK's real transport (the seam every current production
+# request crosses: the provider path is synchronous, and nothing uses an async client or
+# transport). A request counts the moment it is about to reach that transport, whatever then
+# happens to it. The count carries across pytest processes only through
+# SAFEOPS_PROVIDER_REQUESTS_ALREADY_SPENT, which a rerun sets from the pass's external
+# reconstruction notes, never from memory. No request data is kept: only counts.
+LIVE_PROVIDER_CEILING = 12
+SPENT_ENV = "SAFEOPS_PROVIDER_REQUESTS_ALREADY_SPENT"
+
+
+class LiveProviderBudgetExhausted(BaseException):
+    """The 9B-3 ceiling is reached: refused locally, before the transport. A BaseException, so
+    no SDK, adapter, retry or outcome absorbs it."""
+
+
+def already_spent(raw: str | None) -> int:
+    """The validated starting count: an integer 0..LIVE_PROVIDER_CEILING; absent means 0."""
+    if raw is None or raw == "":
+        return 0
+    if not raw.isdigit() or not 0 <= int(raw) <= LIVE_PROVIDER_CEILING:
+        raise pytest.UsageError(f"{SPENT_ENV} must be an integer 0..{LIVE_PROVIDER_CEILING}")
+    return int(raw)
+
+
+class LiveProviderBudget:
+    def __init__(self, starting: int) -> None:
+        self.starting, self.sent, self.refused = starting, 0, 0
+
+    @property
+    def cumulative(self) -> int:
+        return self.starting + self.sent
+
+    def admit(self) -> None:
+        """Count one request about to reach the real transport, or refuse it."""
+        if self.cumulative >= LIVE_PROVIDER_CEILING:
+            self.refused += 1
+            raise LiveProviderBudgetExhausted(
+                f"the 9B-3 ceiling of {LIVE_PROVIDER_CEILING} provider requests is reached"
+            )
+        self.sent += 1
+
+
+def budgeted_transport(real, budget: LiveProviderBudget):
+    """`real` (an HTTPTransport.handle_request), admitted through `budget` first."""
+
+    def handle_request(self, request):
+        budget.admit()
+        return real(self, request)
+
+    return handle_request
+
+
+LIVE_BUDGET: LiveProviderBudget | None = None  # set in pytest_configure when the opt-in is on
+
+
+def pytest_configure(config) -> None:
+    global LIVE_BUDGET
+    import os
+
+    if os.environ.get("SAFEOPS_PROVIDER_TESTS") == "1":
+        LIVE_BUDGET = LiveProviderBudget(already_spent(os.environ.get(SPENT_ENV)))
+
+
 @pytest.fixture(autouse=True)
 def _never_reach_a_live_provider(monkeypatch):
     """No test may send a real provider request (Milestone 9B-2: the real agent exists, and a
@@ -160,8 +224,15 @@ def _never_reach_a_live_provider(monkeypatch):
       placeholder and an in-process transport.
     - The SDK's real network transport refuses every request, counted; `httpx2.MockTransport`
       (the offline provider) is a different class and is untouched.
-    A live-provider test opts out with SAFEOPS_PROVIDER_TESTS=1 (which opts out of nothing else)."""
+    A live-provider test opts out with SAFEOPS_PROVIDER_TESTS=1 (which opts out of nothing else),
+    and then every real request passes the 9B-3 budget instead."""
     if not _provider_guard_active():
+        import httpx2
+
+        real = httpx2.HTTPTransport.handle_request
+        monkeypatch.setattr(
+            httpx2.HTTPTransport, "handle_request", budgeted_transport(real, LIVE_BUDGET)
+        )
         yield
         return
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"):
@@ -213,6 +284,13 @@ def _never_run_a_real_kubectl(monkeypatch):
 
 
 def pytest_terminal_summary(terminalreporter) -> None:
+    if LIVE_BUDGET is not None:
+        b = LIVE_BUDGET
+        terminalreporter.write_line(
+            f"live provider requests: starting {b.starting}, sent {b.sent},"
+            f" cumulative {b.cumulative}, remaining {LIVE_PROVIDER_CEILING - b.cumulative},"
+            f" refused at the ceiling {b.refused} (ceiling {LIVE_PROVIDER_CEILING})"
+        )
     for guard, c in GUARD_COUNTS.items():
         terminalreporter.write_line(
             f"{guard} guard refusals: expected {c['expected']} / actual {c['actual']}"

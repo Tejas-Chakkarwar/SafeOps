@@ -6174,3 +6174,44 @@ old = '''
             cfg = self._cluster if self._cluster is not None else load_cluster_config()'''
 new = '''
             cfg = load_cluster_config()'''
+
+# --- Milestone 9B-3: the live-provider budget (test infrastructure, killed offline) -------------
+
+[[mutant]]
+id = "M9B3-1"
+source = "0027 M9B-3: the 12-request ceiling"
+target = "tests/conftest.py"
+guard = "request 13 is refused before the real transport"
+kills = [
+    "tests/test_m9b3_harness.py::test_the_ceiling_is_twelve_and_request_thirteen_never_reaches_the_transport",
+]
+old = '''
+        if self.cumulative >= LIVE_PROVIDER_CEILING:'''
+new = '''
+        if self.cumulative > LIVE_PROVIDER_CEILING:'''
+
+[[mutant]]
+id = "M9B3-2"
+source = "0027 M9B-3: the 12-request ceiling"
+target = "tests/conftest.py"
+guard = "requests already spent in an earlier session count against the ceiling"
+kills = [
+    "tests/test_m9b3_harness.py::test_requests_already_spent_carry_into_a_new_session",
+]
+old = '''
+        self.starting, self.sent, self.refused = starting, 0, 0'''
+new = '''
+        self.starting, self.sent, self.refused = 0, 0, 0'''
+
+[[mutant]]
+id = "M9B3-3"
+source = "0027 M9B-3: provider and cluster live capabilities are independent"
+target = "tests/conftest.py"
+guard = "the provider opt-in never turns off the kubectl guard"
+kills = [
+    "tests/test_m9b3_harness.py::test_the_two_live_capabilities_are_independent",
+]
+old = '''
+    return os.environ.get("SAFEOPS_CLUSTER_TESTS") != "1"'''
+new = '''
+    return os.environ.get("SAFEOPS_CLUSTER_TESTS") != "1" and os.environ.get("SAFEOPS_PROVIDER_TESTS") != "1"'''

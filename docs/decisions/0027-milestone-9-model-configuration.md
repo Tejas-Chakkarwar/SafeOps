@@ -727,3 +727,93 @@ Mutants `M9B2-33`–`M9B2-43`. `M9B2-20` and `M8C-T4` were ported to the changed
 
 - **Exact operational cluster identity.** Version-3 records store the alert's namespace, `topology_hash`, `kubernetes_version`, `kind_version` and image digests, but not `kube_context` or `cluster_name`. So V3 alone cannot name the exact operational cluster. Whether to persist that is an owner and schema decision for 9B-3; no field is added here.
 - **Everything else carried to 9B-3** stands as the 9B-2 amendment recorded it.
+
+## Amendment, 2026-12-01: Milestone 9B-3: live acceptance, and Milestone 9's close
+
+The last Milestone 9 pass: bounded live acceptance of the provider boundary and of the cluster boundary, each proved separately. No fault was injected, no gate ran against a live remediation, no remediation was executed, and no load was generated. Nothing here is pilot or campaign data.
+
+### The request ceiling
+
+**The hard ceiling is 12 actual outbound provider requests for the whole 9B-3 pass.** Every request counts the moment it reaches the SDK's real transport: successes, failures, retries, cache-proof requests and reruns alike. The 9B-2 amendment's per-proof figures ("up to 3" each) were planning estimates, not additional limits.
+
+**How it is enforced.** `tests/conftest.py` wraps `httpx2.HTTPTransport.handle_request` only when `SAFEOPS_PROVIDER_TESTS=1`, exactly when the ordinary offline guard opts out.
+- **Coverage.** The production provider path is synchronous, and nothing in the repository uses an async client or transport, so that one seam covers all real provider traffic. `httpx2.MockTransport`, the offline provider, is untouched.
+- **Request 13.** A 13th cumulative request is refused locally with a `BaseException` before it reaches the transport.
+- **Across processes.** The count carries between pytest processes through `SAFEOPS_PROVIDER_REQUESTS_ALREADY_SPENT`, a validated integer 0..12 set from the pass's external notes.
+- **Offline proof.** All of this is tested offline (`tests/test_m9b3_harness.py`), including a production client refused at the real transport by an exhausted budget.
+
+### Provider and cluster stay separate
+
+- **Provider acceptance** ran with `SAFEOPS_PROVIDER_TESTS=1` only. The kubectl guard stayed on, and the tools answered from a fixed, deterministic world through the production dispatcher and a fake reader client.
+- **Cluster acceptance** ran with `SAFEOPS_CLUSTER_TESTS=1` only. The provider guard stayed on, and it refused nothing because nothing tried.
+- **Neither file runs with the ordinary suite.** Each skips without its opt-in, and each was run by explicit node id.
+
+### Provider acceptance: the result
+
+**Surface.** Before the first request, the frozen surface was checked against production code:
+- `anthropic`, `claude-sonnet-5-5`, SDK 2.14.0;
+- `max_tokens` 128,000; timeout 600 s;
+- adaptive thinking with display omitted; effort high;
+- `tool_choice` auto with parallel tool use disabled; no `strict`;
+- SDK retries 0; SafeOps backoff (2, 4, 8) s;
+- cache TTL 5m;
+- `prompt_hash` `sha256:ae56bf65…a6275`, `tool_schema_hash` `sha256:d77966a3…c041b`.
+
+**The case, declared before any request.** `bad-deployment-config` variant 0: orders revision 3 sets `PAYMENT_URL` to the typo'd `payments-svc`, and revision 2 is correct. The alert carries only the symptom. At least 2 dispatched tool turns were required.
+
+**Spend.** One session, starting from 0. It sent 7 requests, leaving 5:
+- `test_final_cache_proof_on_frozen_surface`: 2 requests (decision 0026's 9B-3 amendment);
+- `test_live_multi_turn_provider_acceptance`: 5 requests.
+
+There were no retries, no protocol errors and no infrastructure errors. Acceptance needed no rerun, and the budget was never reached.
+
+**The acceptance run.** It went through the production request builder, adapter, client, `Agent` loop, dispatcher and parser:
+- 4 dispatched tool turns, every result `ok`: `get_pods`, `get_logs`, `get_deployment`, `get_rollout_history`;
+- stop reasons `tool_use` ×4, then `end_turn`;
+- parsed `valid_action`, `rollback_deployment`, citing evidence steps [2, 3, 4].
+
+Each continuing response asked for exactly one tool, the replay was accepted on every turn, every attempt has a ledger row, and usage was captured on all 5. On every response `tokens_in` equals `input + cache_creation + cache_read`, and no one-hour write was reported.
+
+**No organic refusal occurred**, and none was sought.
+
+There were no resource, socket or connection-pool warnings (the run treated `ResourceWarning` as an error). So the per-run provider client remains classed as hardening.
+
+### Cluster acceptance: the result
+
+**Selection.** `tests/cluster/test_tools_live.py` collects 33 tests. Its module-level `load_cluster_config()` is test setup, not the production fallback 9B-2 removed. Two tests were deselected by exact node id:
+- `test_metrics_under_real_load_are_current_incident_rates`, which drives real load;
+- `test_a_live_clock_reading_is_small_and_leaves_no_probe`, whose clock probe creates and deletes a ConfigMap with the runtime credential: a write, even though it cleans up.
+
+`make cluster-test`, `-k` and every other cluster file were not used.
+
+**Results.** 34 passed, 2 deselected:
+
+| Proof | Credential | Result |
+|---|---|---|
+| Tool reads, reader RBAC, and the API server's refusals of the reader's writes (`--dry-run=server`, never persisted) | `Phase.READER` (safeops-reader) | passed |
+| Direct server version: `Kubectl(cluster, Phase.RUNTIME).read("version")` | `Phase.RUNTIME` (harness) | `v1.37.0` |
+| Production provenance: `ProvenanceSource(cluster=cluster)` with no client | `Phase.RUNTIME` | `v1.37.0` |
+| Clean state: `EnvironmentManager(cluster=…, topology=<bound condition's>, image_check=False).verify_clean_state()` | `Phase.RUNTIME` | clean, first attempt |
+
+The new tests are in `tests/cluster/test_m9b3_provenance_live.py`:
+- `test_the_runtime_identity_reads_the_real_server_version`;
+- `test_bound_runtime_provenance_reads_real_server_version_without_runner_stages`;
+- `test_live_environment_is_clean_without_reset_or_workload_start`.
+
+**How the production provenance path was proved.**
+- **Binding.** A spy on `safeops.cluster.Kubectl` captured the construction: `captured cfg is cluster`, phase `RUNTIME`, and the real class was used. That identity capture is the binding proof.
+- **Tripwire.** `safeops.cluster.load_cluster_config` was patched to refuse and was called 0 times. With `cluster=` given it is unreachable, so it is a regression tripwire, not the proof.
+- **No false confidence from swallowed errors.** `_kubernetes_version()` swallows ordinary exceptions. The direct runtime read surfaces any credential or context failure, and the provenance result must equal it.
+
+**Boundaries.**
+- **Credentials.** `Phase.EXECUTOR` was used nowhere. Provenance stays `Phase.RUNTIME` by design; server version is harness provenance, not agent evidence.
+- **Effect on the cluster.** No persistent mutation, and no runner stage ran.
+- **Records.** Nothing was admitted to `data/runs/`.
+
+### The operational-cluster identity carry-forward is closed
+
+The 9B-2 post-closure amendment carried forward whether version 3 should name the exact operational cluster. **Decision 0028's Milestone 9 final amendment** answers it: version 3 is final, with no `kube_context`, no `cluster_name` and no V4.
+
+### Milestone 9
+
+With 9A, 9B-1 and 9B-2 as recorded in their amendments, Milestone 9's acceptance criterion is met (design §14): "Agent diagnoses, emits valid Proposal including the `None` case, trajectory captured". It was shown offline across every path, and live for one real multi-turn investigation. Milestone 10 starts from decision 0030, unchanged.

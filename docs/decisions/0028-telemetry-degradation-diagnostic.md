@@ -290,3 +290,24 @@ The order in production is run start, then verification start, then each window'
 - **Real verifier on a scripted clock** (`test_m7_effectiveness`, `test_m9a_records`). The runner now reads that same scripted clock, as production does.
 
 No assertion about run outcomes changed, and no production timing changed. The real-run live tests assert the bound on real records.
+
+## Amendment, 2026-12-01: Milestone 9 final: version 3 is final, with no operational-cluster aliases
+
+**Decided with the project owner, at Milestone 9's close.** Version 3, as Milestone 9 leaves it, is final. No V4 is created. The shape and producer are those of 9A through 9B-2:
+- the provider ledger;
+- the workload and recovery windows;
+- the cache policy;
+- the adapter provenance;
+- `totals.agent_seconds`.
+
+**Version 3 intentionally does not persist `kube_context` or `cluster_name`.** It records no exact operational-cluster identity. The reasons:
+
+1. **They are aliases, not identity.** They are operator and configuration names, not stable identifiers of a cluster instance. The same names can point at a rebuilt or different cluster.
+2. **They would reopen a contract other decisions rely on.** Adding them reopens version 3 after its contract was settled for Milestone 9, and decision 0030 builds on that contract. `schema.py` forbids reserving fields in advance.
+3. **They wouldn't prove it anyway.** An alias recorded in a run does not prove which physical cluster the run touched.
+4. **What the experiment needs is already enforced: internal coherence.** Every run-owned Kubernetes consumer derives from one runner-bound `ClusterConfig` (decision 0027's 9B-2 post-closure amendment). The record keeps the scientific provenance needed to interpret a run: the alert's namespace, `topology_hash`, `kubernetes_version`, `kind_version` and the image digests.
+5. **Out of scope.** Comparisons across heterogeneous operational clusters are outside the current design.
+
+**Experiments deliberately spanning heterogeneous operational clusters need a new provenance and schema decision before any such data is collected.**
+
+This closes the carry-forward decision 0027 raised in its 9B-2 post-closure amendment. Versions 1 and 2 are unchanged.

@@ -551,3 +551,36 @@ Found while writing decision 0030. This decision cites **§12** three times as t
 In the design as frozen (Revision 5.1) the run record is **§11.8**. §12 is "Testbed and topology". The three citations are off by a section renumbering that predates this decision. The original text above stands as written; read all three as **§11.8**.
 
 Nothing in this decision's substance depends on the number. §4.7's rule holds unchanged: store tokens, derive cost at analysis time from versioned pricing, no `cost_usd` field. Decision 0030 §2 restates that rule on this authority and §10 records how the stale pointer was found. No schema version, no field and no frozen value changes here.
+
+## Amendment, 2026-12-01: Milestone 9B-3: the final cache proof
+
+The final cache measurement on the final provider surface. It supersedes the Phase-0 measurements, which are historical only.
+
+**Conditions.**
+
+| | |
+|---|---|
+| Provider | `anthropic` |
+| Model | `claude-sonnet-5-5` |
+| SDK | `anthropic` 2.14.0 |
+| `prompt_hash` | `sha256:ae56bf65d3e436fcc76b020483cc2e514523430c4c544dd3e2937fdf620a6275` |
+| `tool_schema_hash` | `sha256:d77966a32c6decba6f4d101cc05f92929f7f8e6215c76255c6da8bd8addc041b` |
+| Cache policy | `{enabled: true, strategy: system-explicit-plus-automatic-v1, ttl: 5m}` |
+
+- **Path.** Production code throughout: the request builder, the adapter and the production client.
+- **Requests.** Two identical requests, for an incident other than the acceptance case. These were 2 of the 9B-3 pass's 12-request budget (`tests/test_m9b3_provider_live.py::test_final_cache_proof_on_frozen_surface`, decision 0027's 9B-3 amendment).
+
+**Observed.**
+
+| Request | `input_tokens` | `output_tokens` | `cache_creation_input_tokens` | `cache_read_input_tokens` | `ephemeral_5m_input_tokens` | `ephemeral_1h_input_tokens` |
+|---|---|---|---|---|---|---|
+| 1 | 4 | 50 | 4,921 | 0 | 4,921 | 0 |
+| 2 | 4 | 50 | 0 | 4,921 | 0 | 0 |
+
+- **Cache creation and read.** Request 1 wrote the prefix to the cache; request 2 read the same 4,921 tokens back, with nothing written.
+- **The prefix is cacheable.** 4,921 tokens is the system block, the tools and the incident.
+- **One TTL.** Every response with a TTL split reported 0 one-hour tokens. This held on both cache-proof responses and all five acceptance responses.
+- **The split matched.** On all seven responses, `ephemeral_5m_input_tokens + ephemeral_1h_input_tokens` equalled the flat `cache_creation_input_tokens`. This is an observation about the provider's accounting, not a SafeOps invariant.
+- **§4.1 arithmetic held.** On every response, the ledger's `tokens_in` equalled `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`: 4,925 on both cache-proof responses.
+
+**A limit on what the record can show.** The SDK exposes the TTL-split creation counters when a response arrives. Version 3 stores only the aggregate `cache_creation_input_tokens`. So "no mixed TTL" is acceptance evidence, not something a later version-3 record can re-derive. Introducing any provider or server-tool configuration capable of mixed-TTL writes requires schema review before use. No price was looked up and no cost computed (decision 0030 owns that).
