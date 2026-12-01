@@ -192,8 +192,12 @@ class FaultInjector:
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         no_new_window_after_s: float = VERIFY_NO_NEW_WINDOW_AFTER_S,
+        cluster=None,
     ) -> None:
         self._kubectl = kubectl
+        # The runner's bound ClusterConfig (build_runner): the runtime client is built from it
+        # at first use. None (standalone and tests): config/cluster.yaml, read at first use.
+        self._cluster = cluster
         self._workload = workload
         self._faults_dir = faults_dir
         self._topology = topology
@@ -206,7 +210,8 @@ class FaultInjector:
         if self._kubectl is None:
             from safeops.cluster import Kubectl, Phase, load_cluster_config
 
-            self._kubectl = Kubectl(load_cluster_config(), Phase.RUNTIME)
+            cfg = self._cluster if self._cluster is not None else load_cluster_config()
+            self._kubectl = Kubectl(cfg, Phase.RUNTIME)
         return self._kubectl
 
     def _ns(self) -> str:
@@ -214,6 +219,8 @@ class FaultInjector:
             k = self._k()
             if getattr(k, "cfg", None) is not None:
                 self._namespace = k.cfg.namespace
+            elif self._cluster is not None:
+                self._namespace = self._cluster.namespace
             else:
                 from safeops.cluster import load_cluster_config
 

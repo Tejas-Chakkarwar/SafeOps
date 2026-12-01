@@ -273,8 +273,12 @@ class WorkloadGenerator:
         settings: WorkloadSettings | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        cluster=None,
     ) -> None:
         self._proxy_obj = proxy
+        # The runner's bound ClusterConfig (build_runner); None (standalone CLI commands and
+        # tests): config/cluster.yaml, read at first use.
+        self._cluster = cluster
         self._settings = settings
         self._clock = clock
         self._sleep = sleep
@@ -290,7 +294,8 @@ class WorkloadGenerator:
         if self._proxy_obj is None:
             from safeops.cluster import WorkloadProxy, load_cluster_config
 
-            self._proxy_obj = WorkloadProxy(load_cluster_config())
+            cfg = self._cluster if self._cluster is not None else load_cluster_config()
+            self._proxy_obj = WorkloadProxy(cfg)
         return self._proxy_obj
 
     def start_workload(self) -> None:

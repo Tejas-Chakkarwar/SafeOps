@@ -4660,9 +4660,9 @@ kills = [
     "tests/test_m8_topology_closure.py::test_a_built_run_keeps_its_bound_topology_everywhere_after_a_range_only_change",
 ]
 old = '''
-        environment=EnvironmentManager(topology=condition.topology),'''
+        environment=EnvironmentManager(topology=condition.topology, cluster=cluster),'''
 new = '''
-        environment=EnvironmentManager(),'''
+        environment=EnvironmentManager(cluster=cluster),'''
 
 [[mutant]]
 id = "M8C-T5"
@@ -5844,9 +5844,9 @@ kills = [
     "tests/test_m9b2_loop.py::test_the_factory_gets_this_runs_recorder_and_tool_context",
 ]
 old = '''
-        tool_context = ToolContext.for_run(self._topology, not_before=not_before)'''
+        tool_context = ToolContext(reader, self._topology, not_before)'''
 new = '''
-        tool_context = ToolContext.for_reader(not_before)'''
+        tool_context = ToolContext(reader, __import__("safeops.topology", fromlist=["x"]).load_topology(), not_before)'''
 
 [[mutant]]
 id = "M9B2-21"
@@ -6017,3 +6017,160 @@ old = '''
     ProposalStatus.MODEL_REFUSAL: frozenset({"refusal", "end_turn"}),'''
 new = '''
     ProposalStatus.MODEL_REFUSAL: frozenset({"refusal"}),'''
+
+# --- Milestone 9B-2 post-closure review: one bound ClusterConfig, lazy credentials -------
+
+[[mutant]]
+id = "M9B2-33"
+source = "0026/0027 M9B-2 post-closure: bound ClusterConfig"
+target = "safeops/experiment/runner.py"
+guard = "the factory path requires a bound cluster at construction"
+kills = [
+    "tests/test_m9b2_cluster_binding.py::test_a_factory_without_a_cluster_is_refused_at_construction",
+]
+old = '''
+        if agent_factory is not None and cluster is None:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M9B2-34"
+source = "0026/0027 M9B-2 post-closure: bound ClusterConfig"
+target = "safeops/experiment/runner.py"
+guard = "build_runner gives the runner its one loaded cluster config"
+kills = [
+    "tests/test_m9b2_cluster_binding.py::test_the_one_loaded_config_reaches_every_run_owned_consumer",
+]
+old = '''
+        topology=condition.topology,
+        cluster=cluster,
+    )'''
+new = '''
+        topology=condition.topology,
+        cluster=__import__("safeops.cluster", fromlist=["x"]).load_cluster_config(),
+    )'''
+
+[[mutant]]
+id = "M9B2-35"
+source = "0026/0027 M9B-2 post-closure: bound ClusterConfig"
+target = "safeops/experiment/runner.py"
+guard = "build_runner gives the injector the bound cluster config"
+kills = [
+    "tests/test_m9b2_cluster_binding.py::test_the_injectors_first_cluster_use_builds_from_the_bound_config",
+]
+old = '''
+            workload=workload, faults_dir=FAULTS_DIR, topology=condition.topology, cluster=cluster
+'''
+new = '''
+            workload=workload, faults_dir=FAULTS_DIR, topology=condition.topology
+'''
+
+[[mutant]]
+id = "M9B2-36"
+source = "0026/0027 M9B-2 post-closure: bound ClusterConfig"
+target = "safeops/experiment/runner.py"
+guard = "build_runner gives the version provenance the bound cluster config"
+kills = [
+    "tests/test_m9b2_cluster_binding.py::test_the_version_provenance_builds_from_the_bound_config",
+]
+old = '''
+                topology_hash=condition.sha256, adapter=surface_provenance(), cluster=cluster
+'''
+new = '''
+                topology_hash=condition.sha256, adapter=surface_provenance()
+'''
+
+[[mutant]]
+id = "M9B2-37"
+source = "0026/0027 M9B-2 post-closure: bound ClusterConfig"
+target = "safeops/experiment/runner.py"
+guard = "build_runner gives the environment the bound cluster config"
+kills = [
+    "tests/test_m9b2_cluster_binding.py::test_the_environment_load_and_alert_use_the_bound_config",
+]
+old = '''
+        environment=EnvironmentManager(topology=condition.topology, cluster=cluster),'''
+new = '''
+        environment=EnvironmentManager(topology=condition.topology),'''
+
+[[mutant]]
+id = "M9B2-38"
+source = "0026/0027 M9B-2 post-closure: bound ClusterConfig"
+target = "safeops/experiment/runner.py"
+guard = "build_runner gives the load generator the bound cluster config"
+kills = [
+    "tests/test_m9b2_cluster_binding.py::test_the_environment_load_and_alert_use_the_bound_config",
+]
+old = '''
+    workload = WorkloadGenerator(cluster=cluster)'''
+new = '''
+    workload = WorkloadGenerator()'''
+
+[[mutant]]
+id = "M9B2-39"
+source = "0026/0027 M9B-2 post-closure: bound ClusterConfig"
+target = "safeops/experiment/runner.py"
+guard = "build_runner resolves no Kubernetes credential"
+kills = [
+    "tests/test_m9b2_cluster_binding.py::test_build_runner_resolves_no_kubernetes_credential",
+]
+old = '''
+    cluster = load_cluster_config()
+    # One generator'''
+new = '''
+    cluster = load_cluster_config()
+    Kubectl(cluster, Phase.READER)
+    # One generator'''
+
+[[mutant]]
+id = "M9B2-40"
+source = "0026/0027 M9B-2 post-closure: bound ClusterConfig"
+target = "safeops/experiment/runner.py"
+guard = "the agent-stage reader is built from the runner's bound config, not a reload"
+kills = [
+    "tests/test_m9b2_cluster_binding.py::test_the_agent_stage_reader_builds_from_the_bound_config",
+]
+old = '''
+        reader = Kubectl(self._cluster, Phase.READER)
+        tool_context = ToolContext(reader, self._topology, not_before)'''
+new = '''
+        tool_context = ToolContext.for_run(self._topology, not_before=not_before)'''
+
+[[mutant]]
+id = "M9B2-41"
+source = "0026/0027 M9B-2 post-closure: bound ClusterConfig"
+target = "safeops/faults/injector.py"
+guard = "the injector's runtime client is built from its bound config"
+kills = [
+    "tests/test_m9b2_cluster_binding.py::test_the_injectors_first_cluster_use_builds_from_the_bound_config",
+]
+old = '''
+            cfg = self._cluster if self._cluster is not None else load_cluster_config()'''
+new = '''
+            cfg = load_cluster_config()'''
+
+[[mutant]]
+id = "M9B2-42"
+source = "0026/0027 M9B-2 post-closure: bound ClusterConfig"
+target = "safeops/experiment/records.py"
+guard = "the version probe's client is built from the bound config"
+kills = [
+    "tests/test_m9b2_cluster_binding.py::test_the_version_provenance_builds_from_the_bound_config",
+]
+old = '''
+                cfg = self._cluster if self._cluster is not None else load_cluster_config()'''
+new = '''
+                cfg = load_cluster_config()'''
+
+[[mutant]]
+id = "M9B2-43"
+source = "0026/0027 M9B-2 post-closure: bound ClusterConfig"
+target = "safeops/environment/workload.py"
+guard = "the load generator's proxy is built from its bound config"
+kills = [
+    "tests/test_m9b2_cluster_binding.py::test_the_environment_load_and_alert_use_the_bound_config",
+]
+old = '''
+            cfg = self._cluster if self._cluster is not None else load_cluster_config()'''
+new = '''
+            cfg = load_cluster_config()'''

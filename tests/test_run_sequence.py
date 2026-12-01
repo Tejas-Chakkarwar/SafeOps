@@ -25,11 +25,12 @@ def _component(hint):
 
 # Constructor argument -> component class, taken from the real type hints. The traced runner
 # uses the injected-agent path; agent_factory (the per-run path, Milestone 9B-2) is its
-# alternative, so it is not also passed.
+# alternative, so it is not also passed, and cluster (a configuration value only that path
+# needs) is left out too.
 COMPONENTS = {
     name: _component(cls)
     for name, cls in typing.get_type_hints(ExperimentRunner.__init__).items()
-    if name not in ("return", "agent_factory")
+    if name not in ("return", "agent_factory", "cluster")
 }
 
 

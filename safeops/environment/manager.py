@@ -292,6 +292,7 @@ class EnvironmentManager:
         stabilization_timeout_s: float = STABILIZATION_TIMEOUT_S,
         settle_timeout_s: float = SETTLE_TIMEOUT_S,
         topology: ServiceTopology | None = None,
+        cluster=None,
     ) -> None:
         self._kubectl = kubectl
         self._node = node
@@ -302,7 +303,9 @@ class EnvironmentManager:
         self._sleep = sleep
         self.stabilization_timeout_s = stabilization_timeout_s
         self.settle_timeout_s = settle_timeout_s
-        self._cfg = None
+        # The runner's bound ClusterConfig (build_runner); None (standalone CLI commands and
+        # tests): config/cluster.yaml, read at first use.
+        self._cfg = cluster
         # build_runner injects the run's bound TopologyCondition topology (decision 0025, M8
         # closure amendment): snapshot projection and desired-state validation then use the
         # object whose bytes produced the record's topology_hash. None (standalone CLI commands

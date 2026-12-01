@@ -622,3 +622,108 @@ A review of the 9B-2 diff before its first commit. One correctness bug and two s
 **Hardening, not changed:**
 - `ToolContext.for_run` re-reads `config/cluster.yaml` for each run, while the executor uses the copy loaded at wiring. A change to that file within one runner's lifetime could scope the tools and the executor to different namespaces. The fix would change 9B-1's `for_run` signature, so it is recorded here rather than made now.
 - Each run's provider client is released when the run's agent goes out of scope. It is not closed explicitly.
+
+## Amendment, 2026-12-01: Milestone 9B-2 post-closure corrections
+
+From an independent review of `f523c05`, which found the 9B-2 core sound and left four items before 9B-3. Offline only: no provider request, no kubectl process and no fault. `prompt_hash` (`sha256:ae56bf65…a6275`) and `tool_schema_hash` (`sha256:d77966a3…c041b`) are unchanged, and no provider-visible byte changed.
+
+### The incident's test, named precisely
+
+The accidental live run recorded in the 9B-2 amendment above went through `tests/test_cli.py::test_run_stops_readably_at_the_first_real_stub`. At that time, that test built its runner with `offline_runner_factory`, which reached the production agent factory. The test is now `tests/test_cli.py::test_run_stops_readably_at_a_stub`, and it injects a `StubAgent`. Its current implementation cannot reach the provider path. The incident's facts are unchanged:
+
+- 8 provider responses;
+- 7 read-only reader steps;
+- no mutation;
+- not acceptance evidence.
+
+### Offline escape guards, counted
+
+`tests/conftest.py` has two autouse guards and counts every refusal they make. The two self-tests are in `tests/test_offline_guards.py`. Each declares the one refusal it provokes, through the `offline_guards` fixture. The session fails (`pytest_sessionfinish`) unless actual equals expected for both guards. An escape attempt that some test caught and swallowed therefore still fails the suite, and so does a self-test that no longer reaches its guard. `make test` prints both counts. Each guard raises a `BaseException`, so no SDK, adapter, `ToolError`, tool envelope, trajectory step or retry absorbs it. Only counts are kept, never request data.
+
+| | Provider | kubectl |
+|---|---|---|
+| **Seam** | `httpx2.HTTPTransport.handle_request` (the SDK's real transport) refuses with `LiveProviderRequestRefused`. The provider environment (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`) is removed. `httpx2.MockTransport`, the offline provider, is untouched. | `Kubectl.__init__` is wrapped. After construction, a runner that is the real `subprocess.run` is replaced by a counted refusal (`LiveKubectlRefused`); a test's own fake runner is kept. |
+| **Why that seam** | It is where every real request leaves the SDK. | `runner=subprocess.run` is a default bound when the function is defined, and the executor's reader transport passes `subprocess.run` explicitly. Patching `subprocess.run` or the defaults would reach neither. Every kubectl process, and the identity check's `docker port`, runs through that runner. |
+| **Self-test** | The production client (`make_client`, SDK retries 0) with a placeholder key sends one request through the SDK, which is refused once. | A real production `Kubectl`, built with its default runner, runs one `read`, which is refused once. |
+| **Opt-out** | `SAFEOPS_PROVIDER_TESTS=1` | `SAFEOPS_CLUSTER_TESTS=1`, which `make cluster-test` already sets |
+| **Counts in a full `make test`** | expected 1, actual 1 | expected 1, actual 1 |
+
+The two opt-outs are independent.
+
+The review ran the suite in a shell holding a real `ANTHROPIC_API_KEY`. A temporary test that swallowed one undeclared kubectl refusal passed itself but failed the session with exit 1.
+
+### One bound ClusterConfig per runner; Kubernetes credentials stay lazy
+
+**The defect: a production wiring omission.** `build_runner()` already loaded one `ClusterConfig`, but threaded it only into the executor's transports. Every other run-owned consumer obtained cluster configuration independently, at its own first use, by reading `config/cluster.yaml` again:
+
+- the agent-stage reader (`ToolContext.for_run`);
+- the injector's runtime client (`FaultInjector._k`);
+- the Kubernetes-version provenance probe (`ProvenanceSource._kubernetes_version`);
+- the environment (`EnvironmentManager.cfg`: reset, snapshots, verification);
+- the load generator (`WorkloadGenerator._proxy`);
+- the alert's namespace (`AlertGenerator.namespace`).
+
+The last three were found by tracing every `load_cluster_config()` caller, beyond the four the review named.
+
+A change to that file within one runner's lifetime could therefore have scoped the fault, the reset, the agent's reads, the version recorded and the executor to different clusters or namespaces. The fallback loaders themselves are not the defect: they serve standalone commands and tests and remain.
+
+**The fix.** `build_runner()` loads the configuration once and passes that same object to all of them:
+
+| Consumer | Change |
+|---|---|
+| `ExperimentRunner` | new optional keyword `cluster=`, kept as `_cluster` |
+| `FaultInjector` | new `cluster=` |
+| `ProvenanceSource` | new `cluster=` |
+| `EnvironmentManager` | new `cluster=`, its existing `_cfg` slot |
+| `WorkloadGenerator` | new `cluster=` |
+| `AlertGenerator` | `namespace=cluster.namespace` |
+| the executor's transports | already received it |
+
+Existing `kubectl=` and `proxy=` injection seams are unchanged, and so are the standalone fallbacks. A test traces each consumer by identity, not equality.
+
+**The factory needs the cluster, checked at construction.** `ExperimentRunner` raises `TypeError("ExperimentRunner with agent_factory requires cluster")` when an `agent_factory` is passed without a `cluster`. It is refused at construction, so a miswired runner never resets, loads or injects anything. The injected-agent path (`agent=`) still needs no cluster, and no historical fixture changed.
+
+**The agent stage.** With the cluster guaranteed, `_agent_for_run` builds the run's reader client directly as `Kubectl(self._cluster, Phase.READER)`, then `ToolContext(reader, bound topology, not_before)`. It no longer calls `ToolContext.for_run`, which is unchanged and remains for standalone use. This supersedes the 9B-2 amendment's `ToolContext.for_run(...)` wording. `not_before` remains per run (`clock_before_load.host_after`), and each run gets a fresh reader client from the same bound config.
+
+**The construction boundary.** `ClusterConfig` is a frozen value; holding it resolves nothing. `Kubectl.__init__` resolves its phase credential (`kubeconfig_for`). Building a reader or runtime `Kubectl` while wiring would do three bad things:
+
+- make `build_runner()` depend on live credential files;
+- break clean-checkout, construction-only uses;
+- let an expired token fail unrelated commands.
+
+So every phase client is still built lazily, at its first cluster use, from the bound value. Runner wiring builds no provider client and resolves no Kubernetes credential. It binds configuration values only.
+
+**Tests and mutants.** `tests/test_m9b2_cluster_binding.py` covers:
+
+- the constructor invariant, both sides;
+- `build_runner()` with every phase credential missing: it succeeds, no `Kubectl` is built and no credential is resolved;
+- identity flow;
+- per-run `not_before`;
+- an A/B proof: after wiring under config A, every later config load raises, and each first-use path still reaches its client or lookup built from A:
+  - the injector's `_k()`;
+  - the agent stage's reader and `ToolContext`;
+  - the version lookup;
+  - the environment;
+  - the load proxy.
+
+Mutants `M9B2-33`–`M9B2-43`. `M9B2-20` and `M8C-T4` were ported to the changed lines, with the same guards.
+
+**Typing.** `runner.py` imports `ClusterConfig` at runtime rather than under `TYPE_CHECKING`. It already imports `CommandError`, `Kubectl` and `Phase` from `safeops.cluster`, so no module edge is added. Two existing tests resolve `typing.get_type_hints(ExperimentRunner.__init__)`, which an annotation-only name would break.
+
+### Re-verified, unchanged
+
+- **The empty-answer fix.** It is real, and it predates 9B-2: the version-3 validator was written while no real loop existed, and the real loop exposed it. Only `model_refusal` gained `end_turn`, and no other status gained `refusal`. All ten cases are pinned by `test_each_outcome_ends_on_its_own_stop_reason` (`M9B2-32`).
+- **`ProviderProtocolError`.** It is raised in the loop, outside `adapter.call`, so it is never retried. It routes through `_cause`'s unchanged fallback to `infrastructure_failure`.
+- **The loop bounds.** The precedence, 15 steps and 16 responses, is as frozen.
+- **The two repaired live tests.**
+  - `test_fault_live` injects a stand-in through `agent=`. It still proves the real runner reaches the agent with a symptom-only alert and stops the load.
+  - The acceptance-command test injects a `StubAgent` into the real wiring. It still proves a stub abort writes no record and stops the load, with no provider request.
+
+### Hardening, carried forward
+
+- **The per-run provider client is never closed explicitly.** It is released when the run's agent goes out of scope. No leak, warning or repeat-run failure has been observed (two runs on one runner are tested).
+
+### Carried to Milestone 9B-3
+
+- **Exact operational cluster identity.** Version-3 records store the alert's namespace, `topology_hash`, `kubernetes_version`, `kind_version` and image digests, but not `kube_context` or `cluster_name`. So V3 alone cannot name the exact operational cluster. Whether to persist that is an owner and schema decision for 9B-3; no field is added here.
+- **Everything else carried to 9B-3** stands as the 9B-2 amendment recorded it.

@@ -112,8 +112,12 @@ class ProvenanceSource:
         is_pilot_run: bool = True,
         topology_hash: str | None = None,
         adapter: dict | None = None,
+        cluster=None,
     ) -> None:
         self._root = repo_root
+        # The runner's bound ClusterConfig (build_runner): the version probe's client is built
+        # from it at first use. None (standalone): config/cluster.yaml, read at first use.
+        self._cluster = cluster
         self._run = runner
         self._kubectl = kubectl
         # The bound topology condition's hash (build_runner: TopologyCondition.sha256), so the
@@ -142,7 +146,8 @@ class ProvenanceSource:
             if self._kubectl is None:
                 from safeops.cluster import Kubectl, Phase, load_cluster_config
 
-                self._kubectl = Kubectl(load_cluster_config(), Phase.RUNTIME)
+                cfg = self._cluster if self._cluster is not None else load_cluster_config()
+                self._kubectl = Kubectl(cfg, Phase.RUNTIME)
             out = self._kubectl.read("version", "-o", "json")
             return json.loads(out)["serverVersion"]["gitVersion"]
         except Exception:

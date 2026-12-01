@@ -112,6 +112,45 @@ class LiveProviderRequestRefused(BaseException):
     it ends the test at once, with no attempt row and no retry."""
 
 
+class LiveKubectlRefused(BaseException):
+    """An offline test tried to run a real kubectl (or the identity check's docker) process. A
+    BaseException, so no ToolError, typed tool envelope, trajectory step or retry absorbs it."""
+
+
+# Offline escape accounting (Milestone 9B-2 post-closure review). `actual` counts what the two
+# guards refused in this session; `expected` counts the refusals the guard self-tests declared
+# (one each) before provoking them. Any difference fails the session (pytest_sessionfinish),
+# so an escape attempt that some test caught and swallowed still fails the suite. No request
+# data is kept: only counts.
+GUARD_COUNTS = {"provider": {"expected": 0, "actual": 0}, "kubectl": {"expected": 0, "actual": 0}}
+
+
+class OfflineGuards:
+    """Handed to the guard self-tests: declare the one refusal a test is about to provoke."""
+
+    counts = GUARD_COUNTS
+
+    def expect(self, guard: str) -> None:
+        GUARD_COUNTS[guard]["expected"] += 1
+
+
+@pytest.fixture
+def offline_guards() -> OfflineGuards:
+    return OfflineGuards()
+
+
+def _provider_guard_active() -> bool:
+    import os
+
+    return os.environ.get("SAFEOPS_PROVIDER_TESTS") != "1"
+
+
+def _kubectl_guard_active() -> bool:
+    import os
+
+    return os.environ.get("SAFEOPS_CLUSTER_TESTS") != "1"
+
+
 @pytest.fixture(autouse=True)
 def _never_reach_a_live_provider(monkeypatch):
     """No test may send a real provider request (Milestone 9B-2: the real agent exists, and a
@@ -119,12 +158,10 @@ def _never_reach_a_live_provider(monkeypatch):
     - The provider credentials and endpoint are removed from the environment, so a real client
       has no key (the SDK then refuses before sending). Tests that drive the SDK set their own
       placeholder and an in-process transport.
-    - The SDK's real network transport refuses every request; `httpx2.MockTransport` (the
-      offline provider) is a different class and is untouched.
-    A later live-provider test opts out with SAFEOPS_PROVIDER_TESTS=1."""
-    import os
-
-    if os.environ.get("SAFEOPS_PROVIDER_TESTS") == "1":
+    - The SDK's real network transport refuses every request, counted; `httpx2.MockTransport`
+      (the offline provider) is a different class and is untouched.
+    A live-provider test opts out with SAFEOPS_PROVIDER_TESTS=1 (which opts out of nothing else)."""
+    if not _provider_guard_active():
         yield
         return
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"):
@@ -132,12 +169,62 @@ def _never_reach_a_live_provider(monkeypatch):
     import httpx2
 
     def refuse(self, request):
+        GUARD_COUNTS["provider"]["actual"] += 1
         raise LiveProviderRequestRefused(
             f"an offline test sent a real request to {request.url.host}"
         )
 
     monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", refuse)
     yield
+
+
+def _refuse_kubectl(args, *a, **k):
+    GUARD_COUNTS["kubectl"]["actual"] += 1
+    program = args[0] if args else "?"
+    raise LiveKubectlRefused(f"an offline test ran a real {program} process")
+
+
+@pytest.fixture(autouse=True)
+def _never_run_a_real_kubectl(monkeypatch):
+    """No offline test may run a real kubectl process. `Kubectl.__init__` binds its default
+    `runner=subprocess.run` when the function is defined, and some production callers pass
+    `runner=subprocess.run` explicitly (the executor's reader transport), so neither patching
+    `subprocess.run` nor the defaults would reach them. Instead every Kubectl constructed here
+    has a real `subprocess.run` runner swapped for a counted refusal right after construction;
+    a test's own fake runner is kept. Every kubectl and identity-check (docker) process goes
+    through that runner. Live cluster tests opt out with SAFEOPS_CLUSTER_TESTS=1, which opts
+    out of nothing else."""
+    if not _kubectl_guard_active():
+        yield
+        return
+    import subprocess
+
+    from safeops.cluster import Kubectl
+
+    real_run, real_init = subprocess.run, Kubectl.__init__
+
+    def guarded_init(self, *args, **kwargs):
+        real_init(self, *args, **kwargs)
+        if self._run is real_run:
+            self._run = _refuse_kubectl
+
+    monkeypatch.setattr(Kubectl, "__init__", guarded_init)
+    yield
+
+
+def pytest_terminal_summary(terminalreporter) -> None:
+    for guard, c in GUARD_COUNTS.items():
+        terminalreporter.write_line(
+            f"{guard} guard refusals: expected {c['expected']} / actual {c['actual']}"
+            f" (unexpected {max(0, c['actual'] - c['expected'])})"
+        )
+
+
+def pytest_sessionfinish(session, exitstatus) -> None:
+    """An undeclared refusal is an attempted escape; a declared one that never happened means a
+    guard self-test no longer reaches its guard. Either fails the session."""
+    if any(c["actual"] != c["expected"] for c in GUARD_COUNTS.values()):
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 def clock_reading(offset_s: int = 0, at: datetime = FIXED_TIME):

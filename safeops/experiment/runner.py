@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from safeops.agent.loop import Agent
 from safeops.agent.output import AgentOutput
 from safeops.agent.parser import ParsedProposal, ProposalParser
-from safeops.cluster import CommandError
+from safeops.cluster import ClusterConfig, CommandError, Kubectl, Phase
 from safeops.enums import ExecutionStatus, ProposalStatus, RunStage
 from safeops.environment.manager import (
     MAX_RESET_ERROR,
@@ -120,6 +120,7 @@ class ExperimentRunner:
         records: RunRecordWriter,
         topology: ServiceTopology | None = None,
         agent_factory: Callable[[ModelCallRecorder, ToolContext], Agent] | None = None,
+        cluster: ClusterConfig | None = None,
     ) -> None:
         # Exactly one agent source. `agent`: one injected instance used by every run, as before
         # (fabricated agents, legacy doubles). `agent_factory`: called once per run at the
@@ -127,6 +128,11 @@ class ExperimentRunner:
         # so per-run state never sits on a runner-lifetime object (Milestone 9B-2).
         if (agent is None) == (agent_factory is None):
             raise TypeError("ExperimentRunner takes exactly one of agent and agent_factory")
+        # The factory path builds each run's reader client from the runner's bound cluster
+        # configuration, so it can't exist without one. Refused here, at construction, before
+        # any run can reset, load or inject anything (Milestone 9B-2 post-closure review).
+        if agent_factory is not None and cluster is None:
+            raise TypeError("ExperimentRunner with agent_factory requires cluster")
         self.environment = environment
         self.workload = workload
         self.injector = injector
@@ -146,6 +152,10 @@ class ExperimentRunner:
         # writer's ReadPathCheck holds, so it is fixed before any provenance is captured.
         # None (legacy doubles only): loaded at the first runtime context, unbound.
         self._topology = topology
+        # The one ClusterConfig build_runner loaded (a pure value: no credential is resolved by
+        # holding it). The agent stage builds each run's reader client from it, never from a
+        # later read of config/cluster.yaml. None only on the injected-agent path.
+        self._cluster = cluster
         self._wall_clock = lambda: datetime.now(UTC)
         self._new_run_id = uuid.uuid4
         self._monotonic = time.monotonic  # elapsed time; never serialized
@@ -551,14 +561,17 @@ class ExperimentRunner:
         factory builds now, for this run only, from
         - a recorder over this run's own model_calls list, so every provider attempt is the
           runner's however the agent stage ends (0026 §4.5);
-        - this run's ToolContext: the bound topology (never a reload) and, as `not_before`, the
-          host wall clock read just before the load started (0023 §16), a datetime, never a
-          monotonic reading."""
+        - this run's ToolContext: a reader client built now from the runner's bound cluster
+          configuration (the reader credential is resolved here, at first use, never at
+          wiring), the bound topology (never a reload) and, as `not_before`, the host wall
+          clock read just before this run's load started (0023 §16), a datetime, never a
+          monotonic reading. The constructor guarantees the factory path has a cluster."""
         if self.agent_factory is None:
             return self.agent
         recorder = ModelCallRecorder(data["model_calls"])
         not_before = data["clock_before_load"].host_after
-        tool_context = ToolContext.for_run(self._topology, not_before=not_before)
+        reader = Kubectl(self._cluster, Phase.READER)
+        tool_context = ToolContext(reader, self._topology, not_before)
         return self.agent_factory(recorder, tool_context)
 
     def _gate_eligible_action(self, proposal):
@@ -647,15 +660,23 @@ def _cause(exc: BaseException, data: dict, aborted: bool) -> str:
 
 
 def build_runner() -> ExperimentRunner:
-    """Wire the default components. Constructing them has no side effects."""
+    """Wire the default components. Constructing them has no side effects: no provider client,
+    no Kubernetes credential resolved, no Kubectl built."""
     from safeops.agent.loop import agent_factory
     from safeops.cluster import load_cluster_config
     from safeops.faults.spec import FAULTS_DIR
     from safeops.models.request import surface_provenance
 
+    # One cluster configuration, read once (Milestone 9B-2 post-closure review): a pure value,
+    # threaded into every run-owned consumer that reaches the cluster (the runner's agent-stage
+    # reader, the injector, the environment, the load generator, the alert's namespace, the
+    # executor's transports, the Kubernetes-version provenance), so none of them reads
+    # config/cluster.yaml again during a run. Each builds its phase's Kubectl, and so resolves
+    # that phase's credential, lazily at its first cluster use, never here.
+    cluster = load_cluster_config()
     # One generator, shared: the injector and the effectiveness verifier both measure on the
     # load this run started (decisions 0015, 0024).
-    workload = WorkloadGenerator()
+    workload = WorkloadGenerator(cluster=cluster)
     # One policy condition, loaded once: the extractor, the shadow scorer and the record
     # writer (provenance and write-time checks) share these exact objects (decision 0025 D§7.1).
     policy = load_policy()
@@ -672,7 +693,6 @@ def build_runner() -> ExperimentRunner:
     from safeops.executor.audit import JsonlExecutorAudit
     from safeops.executor.kubernetes import KubernetesReaderTransport, KubernetesWriterTransport
 
-    cluster = load_cluster_config()
     audit = JsonlExecutorAudit()
     executor = ActionExecutor(
         semantics=policy.action_semantics,
@@ -686,12 +706,12 @@ def build_runner() -> ExperimentRunner:
     # 0025, M8 closure amendment): the environment's snapshot projection and desired-state
     # check, and the injector's fault-spec validation, never a later read of topology.yaml.
     return ExperimentRunner(
-        environment=EnvironmentManager(topology=condition.topology),
+        environment=EnvironmentManager(topology=condition.topology, cluster=cluster),
         workload=workload,
         injector=FaultInjector(
-            workload=workload, faults_dir=FAULTS_DIR, topology=condition.topology
+            workload=workload, faults_dir=FAULTS_DIR, topology=condition.topology, cluster=cluster
         ),
-        alerts=AlertGenerator(),
+        alerts=AlertGenerator(namespace=cluster.namespace),
         # The real investigation, built per run at the agent stage (Milestone 9B-2). Wiring
         # builds no adapter and no provider client: agent_factory() only returns the factory.
         agent_factory=agent_factory(),
@@ -705,9 +725,10 @@ def build_runner() -> ExperimentRunner:
         records=RunRecordWriter(  # one spec source for both
             faults_dir=FAULTS_DIR,
             provenance=ProvenanceSource(
-                topology_hash=condition.sha256, adapter=surface_provenance()
+                topology_hash=condition.sha256, adapter=surface_provenance(), cluster=cluster
             ),
             read_path=ReadPathCheck(extractor, shadow_gates, condition),
         ),
         topology=condition.topology,
+        cluster=cluster,
     )

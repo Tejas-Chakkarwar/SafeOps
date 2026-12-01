@@ -30,6 +30,7 @@ from safeops.agent.output import (
 )
 from safeops.agent.parser import ProposalParser
 from safeops.agent.prompt import incident_message, rejected_tool_text, tool_result_text
+from safeops.cluster import load_cluster_config
 from safeops.context import IncidentRuntimeContext
 from safeops.enums import ProposalStatus
 from safeops.experiment import runner as runner_module
@@ -64,7 +65,7 @@ from safeops.models.request import (
 from safeops.tools import definitions
 from safeops.tools.contracts import CONTRACTS
 from safeops.tools.reader import ToolContext
-from tests.conftest import FakeEnvironment, FakeInjector, FakeWorkload, LiveProviderRequestRefused
+from tests.conftest import FakeEnvironment, FakeInjector, FakeWorkload
 from tests.m8_fixtures import CONDITION
 from tests.test_m5_records import ROLLBACK, UNIT, Fixed, Rec, Recovers
 from tests.test_m6_tools import FakeReader
@@ -73,6 +74,7 @@ from tests.test_m9b1_adapter import PLACEHOLDER, Clock, Server, ok, status, stre
 from tests.test_m9b1_surface import ground_truth_strings
 
 TOPOLOGY = CONDITION.topology
+CLUSTER = load_cluster_config()  # a pure value: holding it resolves no credential
 NOW = datetime(2026, 11, 30, 18, 1, tzinfo=UTC)
 LOAD_START = datetime(2026, 11, 30, 17, 55, tzinfo=UTC)
 REQUEST_S = 1.5  # fake seconds each provider request takes on the shared clock
@@ -88,16 +90,18 @@ def placeholder_key(monkeypatch) -> None:
 
 @pytest.fixture(autouse=True)
 def readers(monkeypatch) -> list:
-    """ToolContext.for_run builds its reader client here: a fake, never the real reader
-    credential (a developer machine may hold one that works)."""
+    """The runner's agent stage (and ToolContext.for_run) build their reader client here: a
+    fake that keeps the ClusterConfig it was built from, never the real reader credential (a
+    developer machine may hold one that works)."""
     built: list = []
 
     def reader(cfg, phase):
         built.append(FakeReader(cluster))
-        built[-1].phase = phase
+        built[-1].phase, built[-1].built_from = phase, cfg
         return built[-1]
 
     monkeypatch.setattr(safeops.tools.reader, "Kubectl", reader)
+    monkeypatch.setattr(runner_module, "Kubectl", reader)
     return built
 
 
@@ -754,6 +758,7 @@ class Rig:
             injector=injector or FakeInjector(),
             alerts=AlertGenerator(namespace="testbed"),
             agent_factory=factory,
+            cluster=CLUSTER,  # the factory path requires the runner's bound cluster config
             parser=ProposalParser(),
             extractor=extractor,
             shadow_gates=shadow,
@@ -810,6 +815,7 @@ def test_the_factory_gets_this_runs_recorder_and_tool_context(tmp_path, readers)
     assert tool_context.not_before == reading.host_after  # the wall clock before the load
     assert isinstance(tool_context.not_before, datetime) and tool_context.not_before.tzinfo
     assert tool_context.kubectl is readers[0] and readers[0].phase.value == "reader"
+    assert readers[0].built_from is rig.runner._cluster is CLUSTER  # the bound config
     assert agent._recorder is recorder and agent._tool_context is tool_context
 
 
@@ -1071,15 +1077,3 @@ def test_build_runner_records_the_adapter_provenance_of_what_is_sent(monkeypatch
         adapter=surface_provenance(),
     ).collect()
     assert {k: collected[k] for k in sent} == sent
-
-
-def test_offline_tests_cannot_reach_a_real_provider(monkeypatch) -> None:
-    """The conftest guard: a real client's request never leaves the process."""
-    client = adapter_module.make_client()
-    with pytest.raises(BaseException) as exc:
-        with client.messages.stream(
-            model="claude-sonnet-5-5", max_tokens=1, messages=[{"role": "user", "content": "x"}]
-        ) as stream:
-            stream.get_final_message()
-    # conftest is importable as both `conftest` and `tests.conftest`: compare by name.
-    assert type(exc.value).__name__ == LiveProviderRequestRefused.__name__
