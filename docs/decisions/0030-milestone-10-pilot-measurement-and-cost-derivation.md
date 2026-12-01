@@ -1,6 +1,6 @@
 # 0030 — Milestone 10: what the pilot measures, and how LLM cost is derived without entering the record
 
-**Status:** Accepted (2026-12-01), before Milestone 10. Settles how the pilot's cost number is computed, what else the pilot must report, and which carried requirements Milestone 10 discharges. Adds no field to any schema version.
+**Status:** Accepted (2026-12-01), before Milestone 10. Settles how the pilot's cost number is computed, what else the pilot must report, and which carried requirements Milestone 10 discharges. Adds no field to any schema version. **Amended 2026-12-01 (review of `8277db9`):** §5's completeness rule is per priced class, not per attempt; the canonical rate edition and the `k` freeze are stated. See the amendment at the end.
 **Design refs:** §10.1 (the experimental unit and `k`), §10.5 (metrics, one denominator), §10.8 (freeze discipline), §14 (Milestone 10's done-when, verbatim), §15 rules 3 and 5, §18 open questions 2 and 4; decisions 0021, 0022, 0024, 0025, 0026, 0027, 0028
 
 ## Why this exists
@@ -94,6 +94,8 @@ Every analysis output carries the `rate_card_id`, `effective_date`, `retrieved_a
 
 ## 5. Cost completeness is a reported field, not a footnote
 
+> **Superseded in part by the 2026-12-01 amendment below.** The three definitions in this section are correct for `provider_error` attempts and incomplete for responses with an unknown cache counter. Implement the amendment's per-class rule.
+
 A `provider_error` attempt carries null counters by design: no response came back, so no usage did either, and `ModelCallUsage._attempt_shape` refuses invented zeros. The attempt itself is visible in the ledger; only its billable usage is unknown. If a stream died after the model had generated output, those tokens were probably billed and the record cannot see them.
 
 Measured cost is therefore a **lower bound** whenever a run contains such an attempt, and analysis says so structurally rather than in prose:
@@ -172,3 +174,61 @@ Milestone 10 is done when §14's criterion holds and, additionally:
 6. `k` is chosen from observed variance, with the statistic and the variance recorded;
 7. every carried requirement in §8 is discharged or explicitly re-carried with a reason;
 8. the analysis output records the rate-card identity it used.
+
+## Amendment, 2026-12-01: cost completeness per priced class, the canonical rate edition, and the `k` freeze
+
+From an independent review of this decision after `8277db9`. One correctness item and three clarifications. No schema version, field or frozen value changes, and nothing here touches Milestone 9.
+
+### 1. Cost completeness is per priced class, not per attempt
+
+**The defect.** §5 motivates incomplete cost only from `provider_error` attempts. That is not the only source. A **successful response can carry unknown input usage**, and version 3 does not merely permit this, it requires it. `ModelCallUsage._attempt_shape` (`safeops/experiment/schema.py`):
+
+```python
+caches = (self.cache_read_input_tokens, self.cache_creation_input_tokens)
+if None in caches:
+    if self.tokens_in is not None:
+        problems.append("tokens_in is unknown when a cache counter is unknown")
+```
+
+and the production adapter emits exactly that row (`safeops/models/adapter.py`, `usage_record`):
+
+```python
+tokens_in = None if read is None or created is None else u.input_tokens + created + read
+```
+
+The SDK types both cache counters as optional (0026 §4.1, §4.4). So an implementation reading §5 literally would compute `unknown_usage_attempts` as the count of `provider_error` rows, and report `cost_complete = true` for a run whose uncached input cost cannot be recovered.
+
+**What such a row actually loses.** Not everything. The validator requires `tokens_out` on every response, so output cost stays recoverable, and whichever cache counter is non-null keeps its class recoverable. What is lost is the unknown counter's class and **uncached input**, because §4 derives it as `tokens_in − cache_creation_input_tokens − cache_read_input_tokens` and `tokens_in` is null. Completeness is therefore a property of priced classes within an attempt, not of the attempt as a whole. A definition phrased as "no billable usage can be recovered" would exclude this case and reproduce the defect.
+
+**The rule Milestone 10 implements:**
+
+```text
+An attempt is usage-incomplete when ANY priced class required by the rate
+formula cannot be recovered from that attempt's stored counters.
+
+unknown_usage_attempts = the number of usage-incomplete attempts in the run
+cost_complete          = unknown_usage_attempts == 0
+measured_cost_usd      = the sum over recoverable classes only
+```
+
+`measured_cost_usd` **never substitutes zero for an unrecoverable class.** A `provider_error` attempt remains usage-incomplete in all four classes, so §5's lower-bound reasoning, its zero-lower-bound warning and its two-population rule all stand unchanged. This amendment widens what counts as incomplete. It changes nothing else in §5.
+
+### 2. The canonical rate edition is the one effective when the run occurred
+
+§4 keys the lookup on `effective_date` and permits later repricing, but never says which edition produces the canonical figure. Two conforming implementations would answer different questions.
+
+**Canonical valuation uses the rate-card edition effective at the run's `started_at`** (`schema.py`, an `AwareDatetime` already on every record). Naming the field makes the rule mechanical rather than a judgment call at analysis time.
+
+Repricing the same corpus under a later edition is permitted as a **secondary analysis, labelled as repriced and as-of that edition.** It never replaces the historical-cost figure and the two are never presented as the same number. Every analysis output already carries the `rate_card_id`, `effective_date`, `retrieved_at` and `pricing_scope` it used (§4), which is what makes the distinction checkable.
+
+### 3. `k` is frozen before the campaign
+
+§7 chooses `k` from observed variance and §9 forbids choosing it by its effect on any reported rate. Neither forbids **re-estimating `k` from accumulating variance during the campaign**, which is optional stopping and inflates error rates whether or not anyone looked at a rate. Design §10.8's freeze list does not name `k`.
+
+**Once selected from the Milestone 10 pilot, `k` is frozen before the evaluation campaign begins.** It is not adapted during the campaign from variance, effectiveness, harm, escalation or any other observed outcome. §9's prohibition list is read to include this.
+
+### 4. Acceptance evidence against pilot measurement (§1 sharpened)
+
+§1 calls Milestone 10 "the first runs where the whole chain executes end to end with a real model". That is accurate as 0027 currently scopes Milestone 9B-3, whose live acceptance is one multi-turn investigation with two tools inside a 12-request ceiling, plus the final cache proof and the live-cluster proof. Those prove the **provider boundary and the cluster boundary separately**. No fault is injected, no gate runs, and no remediation is executed or verified.
+
+The distinction that matters is nonetheless **acceptance evidence against pilot measurement**, not first-ever live execution, and §1 is read that way: Milestone 10 is the first **pilot measurement** of the whole chain end to end with a real model. If 9B-3 is ultimately scoped to run one complete chain live, the sharpened reading is the one that holds and §1's original phrasing does not.
