@@ -418,3 +418,52 @@ Exhausted retries return normally (§4.5). The agent then returns its trajectory
 3. **Non-transient provider errors.** Version 3 already requires `provider_failure` to end on four exhausted attempts (the 2026-11-30 9A amendment). 9B's error mapping must therefore send a non-retryable error (for example 400, 401 or 403) down the agent-stage infrastructure path, not to `provider_failure`, with a test.
 4. **`step_limit` with a ledger.** 0027 §4 implies exactly 15 steps and a final `tool_use` response. Once 9B's loop exists, decide whether `step_limit` with a non-empty ledger should require `len(trajectory) == 15` in the record, with a test and a mutant.
 5. **R2 and operator aborts** are still open, as recorded in the Milestone 9A amendment above. An interrupt at the agent stage with a non-empty ledger and no tool step writes no record today, and version 1's `operator_abort` rule would refuse one. If 9B records such runs, that rule is relaxed by amendment first, before the adapter depends on it.
+
+## Amendment, 2026-11-30: Milestone 9B-1: provider latency (CF1), operator aborts (CF5), and the recorder
+
+Milestone 9B-1 built the adapter offline (`safeops/models/adapter.py`; decision 0027's 9B-1 amendment covers the request, the error classes and the provider-visible surface). This amendment closes the 9A carry-forwards that belong to this decision.
+
+### CF1: what `latency_ms` measures, and the nesting rule
+
+**Definition.** `latency_ms` is the monotonic time of one provider attempt, × 1000. It runs from immediately before `client.messages.stream(...)` is entered until `get_final_message()` has returned the complete message, or until the attempt raises. It covers connecting, the request, waiting for the response, and reading the whole stream. It excludes building the request, normalizing the response, recording the row, and the backoff wait before the next attempt. A failed attempt's latency runs to its raise. Tests with a fake clock pin both boundaries (`tests/test_m9b1_adapter.py`; mutant `M9B1-14` moves the start past the request).
+
+**The relation holds.** Attempts are sequential: one tool per response (0027 §3), retries in series, one thread. All of them happen inside `Agent.investigate`, and `agent_seconds` times exactly that call (§6.2) on the same monotonic clock. So whenever `agent_seconds` is set:
+
+```text
+sum(model_calls[*].latency_ms) / 1000  <=  agent_seconds  <=  wall_seconds
+```
+
+**Implemented now** as a version-3 rule (`schema._version_3_problems`, mutant `M9B1-6`). It is vacuous until 9B-2 populates `agent_seconds`, and it needs nothing else the record lacks. Its tolerance is 1e-6 s (`LATENCY_ROUNDING_S`), which absorbs only the float rounding of the milliseconds conversion; a real overlap is orders of magnitude larger. Failed attempts count: their latency is recorded and never null.
+
+**Binding on 9B-2:** the adapter's and the runner's monotonic readings must come from one clock. That holds by default (`time.monotonic`). A test that fakes one clock must fake both coherently, as the 9A review required for the recovery windows.
+
+### CF5: an operator abort before R2 writes no record (owner decision, 2026-11-30)
+
+The 9A amendment left open whether a non-empty ledger starts R2. **It does not.** The existing contract stands:
+
+- R2 starts at the first recorded trajectory step or the first action attempt (`runner._handle_failure`).
+- An interrupt before that re-raises and writes no record, even if provider attempts were made.
+- Version 1's rule that `operator_abort` exists only under R2 is unchanged, so a record of such an abort would be refused (`tests/test_m9b1_records.py`).
+
+An operator abort is not an experimental outcome, and the attempts of a run that was never recorded are not campaign evidence.
+
+Two consequences:
+
+- An abort is never Case C. That shape (a non-empty ledger and a null trajectory) remains exclusively the agent-stage `infrastructure_failure` discard.
+- The adapter records no row for an attempt cut short by a `BaseException`; the interrupt propagates untouched.
+
+No schema, runner or 9A rule changed.
+
+### The recorder (§4.5), as built
+
+`ModelCallRecorder(entries)` appends one row per attempt, in the `model_calls` shape, with `call_index` assigned in order. `AnthropicAdapter.attempt` records the row the moment the attempt ends, success or failure, before anything is raised. 9B-2 constructs the recorder over the runner's own `data["model_calls"]` list, which 9A already creates at the start of every run. A raise anywhere in the agent stage then leaves every row in the record, with no `finally` copy needed. Runner integration is 9B-2's.
+
+**Refusal categories** stay optional as frozen by the 9A review amendment. The adapter reads `stop_details.category` only when `stop_reason == "refusal"`. A category, a null category and an absent `stop_details` are all tested, offline only; no refusal was requested.
+
+### Carry-forwards, as they stand after 9B-1
+
+1. **Latency nesting:** closed above. Rule implemented; populating `agent_seconds` is 9B-2's.
+2. **The first organic refusal:** still 9B-2's, only if one occurs naturally.
+3. **Non-transient errors take the infrastructure path:** closed by decision 0027's 9B-1 amendment.
+4. **`step_limit` and 15 steps:** closed by decision 0027's 9B-1 amendment. The rule holds for every version-3 `step_limit` record, ledger or not.
+5. **R2 and operator aborts:** closed above.

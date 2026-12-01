@@ -29,6 +29,7 @@ from safeops.environment.workload import WindowMeasurement, load_workload_settin
 from safeops.experiment.runner import PostAgentDiscard
 from safeops.experiment.schema import (
     MAX_PROVIDER_ATTEMPTS,
+    MAX_STEPS,
     SCHEMA_VERSION,
     SCHEMA_VERSIONS,
     STAGE_PRODUCES,
@@ -59,6 +60,7 @@ from tests.test_m5_records import (
     _runner,
     _set,
     recovery_window,
+    steps_at_limit,
 )
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -215,6 +217,8 @@ def agent_outcome(good: dict, status: str) -> dict:
     rec = _set(rec, ("proposal_status",), status)
     rec = _set(rec, ("action_attempted",), False)
     rec = _set(rec, ("in_cohort_g",), False)
+    if status == "step_limit":  # 0027 §4: only after exactly MAX_STEPS dispatched steps
+        rec = _set(rec, ("trajectory",), [s.to_record() for s in steps_at_limit()])
     return _set(rec, ("outcome", "category"), None)
 
 
@@ -361,11 +365,12 @@ def test_each_outcome_ends_on_its_own_stop_reason(good, status, final) -> None:
     rec = good if status == "valid_action" else agent_outcome(good, status)
     if status == "no_action":
         rec = _set(rec, ("proposal",), {**good["proposal"], "recommended_action": None})
-    tools = [call(i, stop="tool_use") for i in range(2)]
-    _check(with_calls(rec, [*tools, call(2, stop=final)]))
+    n = MAX_STEPS if status == "step_limit" else 2  # one tool_use per step, at least
+    tools = [call(i, stop="tool_use") for i in range(n)]
+    _check(with_calls(rec, [*tools, call(n, stop=final)]))
     other = "tool_use" if final != "tool_use" else "end_turn"
-    _rejects(with_calls(rec, [*tools, call(2, stop=other)]), "ends on a response with")
-    _rejects(with_calls(rec, [*tools, err(2)]), "ends on a response with")
+    _rejects(with_calls(rec, [*tools, call(n, stop=other)]), "ends on a response with")
+    _rejects(with_calls(rec, [*tools, err(n)]), "ends on a response with")
 
 
 def test_only_a_tool_request_continues_the_loop(good) -> None:

@@ -39,6 +39,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, Field, ValidationError, model_validator
 
+from safeops.agent.output import MAX_PROVIDER_ATTEMPTS, MAX_STEPS
+
 # The agent-side types are the neutral runtime domain types (decision 0020): the same
 # classes the agent, parser, extractor and gates use, reused here, never duplicated.
 from safeops.domain import (  # noqa: F401  (re-exported: the record's agent-side fields)
@@ -314,8 +316,9 @@ class Totals(_Strict):
 
 # --- version 3 (decisions 0026 §3-§4, 0028 §3) ----------------------------------------------
 
-# §9: one initial request plus at most three retries per logical provider call (0026 §5.6).
-MAX_PROVIDER_ATTEMPTS = 4
+# §9: one initial request plus at most three retries per logical provider call (0026 §5.6),
+# and 0027 §4's step cap. Defined in the neutral safeops.agent.output, which the loop and the
+# adapter share; imported here so a record is judged by the same values (0027 §4 amendment).
 
 
 class CachePolicy(_Strict):
@@ -953,6 +956,10 @@ def _passed_baseline(ss: SteadyState | None) -> bool:
     )
 
 
+# Float rounding of a latency converted to milliseconds and back (CF1 rule below). Any real
+# overlap is many orders of magnitude larger than this.
+LATENCY_ROUNDING_S = 1e-6
+
 # 0027 §7: the stop reason that ends each kind of investigation. A parsed status other than
 # provider_failure comes from a final response with exactly this stop reason.
 _FINAL_STOP_REASON = {
@@ -986,6 +993,17 @@ def _ledger_route_problems(
     tool_turns = sum(c.outcome == "response" and c.stop_reason == "tool_use" for c in calls)
     if steps is not None and steps > tool_turns:
         p.append(f"{steps} trajectory steps, but only {tool_turns} tool_use responses")
+    # 0027 §4: "there is always at least one more call than there are steps". Each step was
+    # requested by an earlier response, and a returned trajectory means a later attempt ended
+    # the loop: the answer, a refusal, the undispatched 16th request, or an exhausted call's
+    # attempts. The runner records the trajectory only when investigate returns (stage agent),
+    # so a raise between a dispatched step and the next call leaves trajectory null and is
+    # never judged here: that premise is what makes the rule sound, not a convenience.
+    if steps is not None and len(calls) < steps + 1:
+        p.append(
+            f"{len(calls)} provider attempts for {steps} trajectory steps; at least one more"
+            " attempt than steps (0027 §4)"
+        )
     tail = calls[-MAX_PROVIDER_ATTEMPTS:]
     exhausted = len(tail) == MAX_PROVIDER_ATTEMPTS and all(
         c.outcome == "provider_error" for c in tail
@@ -1039,6 +1057,11 @@ def _version_3_problems(r: RunRecordV3) -> list[str]:
         p.append("a pre-agent discard never reached the agent, so model_calls is []")
     steps = None if r.trajectory is None else len(r.trajectory)
     p.extend(_ledger_route_problems(calls, r.proposal_status, steps))
+    # 0027 §4: the loop ends step_limit only after exactly MAX_STEPS dispatched tools; the
+    # 16th request is not dispatched, so it is never a step. Whatever the ledger holds: a
+    # step_limit with fewer or more steps is not the outcome 0027 §4 defines.
+    if r.proposal_status == ProposalStatus.STEP_LIMIT and steps != MAX_STEPS:
+        p.append(f"step_limit ends after exactly {MAX_STEPS} trajectory steps, not {steps}")
     adapter = (pv.provider, pv.model_id, pv.model_parameters, pv.prompt_hash, pv.tool_schema_hash)
     if calls and (None in adapter or pv.cache_policy is None):
         p.append("provider attempts exist but the model adapter's provenance is incomplete")
@@ -1058,6 +1081,17 @@ def _version_3_problems(r: RunRecordV3) -> list[str]:
             p.append("a pre-agent discard never invoked the agent, so agent_seconds is null")
         if t.agent_seconds is not None and t.agent_seconds > t.wall_seconds:
             p.append("agent_seconds exceeds wall_seconds, but the investigation is inside the run")
+        # 0026 §6.2 and its Milestone 9B-1 amendment (CF1): each latency_ms spans one attempt,
+        # from just before the stream opens to its final message or its raise, on the
+        # monotonic clock; attempts run one at a time, inside investigate. So together they fit
+        # in agent_seconds. The tolerance absorbs only the float rounding of the ms conversion.
+        if t.agent_seconds is not None:
+            provider_s = sum(c.latency_ms for c in calls) / 1000
+            if provider_s > t.agent_seconds + LATENCY_ROUNDING_S:
+                p.append(
+                    f"model_calls took {provider_s} s, more than agent_seconds"
+                    f" {t.agent_seconds}, but every attempt is inside the investigation"
+                )
         # 0028 §3: closed_at_s is measured from the start of verification on the same
         # monotonic clock as wall_seconds, and verification is inside the run. The windows are
         # in non-decreasing order (below), so the last one bounds them all.

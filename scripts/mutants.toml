@@ -5140,3 +5140,396 @@ old = '''
     if steps is not None and steps > tool_turns:'''
 new = '''
     if False:'''
+
+# --- Milestone 9B-1: record consequences of 0027 §4 (CF3), latency nesting (CF1), the adapter,
+# the retry policy, the provider-visible surface and its hashes (decisions 0026, 0027, 0029) ---
+
+[[mutant]]
+id = "M9B1-1"
+source = "0027 §4 / M9B-1: step_limit has exactly MAX_STEPS steps"
+target = "safeops/experiment/schema.py"
+guard = "a step_limit record has exactly 15 trajectory steps"
+kills = [
+    "tests/test_m9b1_records.py::test_step_limit_with_fewer_than_fifteen_steps_is_rejected",
+    "tests/test_m9b1_records.py::test_step_limit_with_more_than_fifteen_steps_is_rejected",
+]
+old = '''
+    if r.proposal_status == ProposalStatus.STEP_LIMIT and steps != MAX_STEPS:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M9B1-2"
+source = "0027 §4 / M9B-1: step_limit has exactly MAX_STEPS steps"
+target = "safeops/experiment/schema.py"
+guard = "the 16th request is never a step: more than 15 steps is refused too"
+kills = [
+    "tests/test_m9b1_records.py::test_step_limit_with_more_than_fifteen_steps_is_rejected",
+]
+old = '''
+    if r.proposal_status == ProposalStatus.STEP_LIMIT and steps != MAX_STEPS:'''
+new = '''
+    if r.proposal_status == ProposalStatus.STEP_LIMIT and steps < MAX_STEPS:'''
+
+[[mutant]]
+id = "M9B1-3"
+source = "0027 §4 / M9B-1: at least one more provider attempt than steps"
+target = "safeops/experiment/schema.py"
+guard = "a returned trajectory has at least len(trajectory) + 1 attempts"
+kills = [
+    "tests/test_m9b1_records.py::test_one_call_one_step_is_rejected",
+    "tests/test_m9b1_records.py::test_fifteen_calls_fifteen_steps_is_rejected_sixteen_accepted",
+]
+old = '''
+    if steps is not None and len(calls) < steps + 1:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M9B1-4"
+source = "0027 §4 / M9B-1: at least one more provider attempt than steps"
+target = "safeops/experiment/schema.py"
+guard = "as many attempts as steps is refused, not only fewer"
+kills = [
+    "tests/test_m9b1_records.py::test_one_call_one_step_is_rejected",
+    "tests/test_m9b1_records.py::test_fifteen_calls_fifteen_steps_is_rejected_sixteen_accepted",
+]
+old = '''
+    if steps is not None and len(calls) < steps + 1:'''
+new = '''
+    if steps is not None and len(calls) < steps:'''
+
+[[mutant]]
+id = "M9B1-5"
+source = "0027 §4 / M9B-1: MAX_STEPS is 15, defined once"
+target = "safeops/agent/output.py"
+guard = "the step cap the loop, the prompt and the schema share is 15"
+kills = [
+    "tests/test_m9b1_records.py::test_max_steps_is_the_one_neutral_constant_the_schema_uses",
+    "tests/test_m9b1_surface.py::test_prompt_hash_is_the_system_prompt_alone",
+]
+old = '''
+MAX_STEPS = 15'''
+new = '''
+MAX_STEPS = 14'''
+
+[[mutant]]
+id = "M9B1-6"
+source = "0026 §6.2 / M9B-1 CF1: provider latency lies inside agent_seconds"
+target = "safeops/experiment/schema.py"
+guard = "sum(model_calls latency_ms) / 1000 <= agent_seconds"
+kills = [
+    "tests/test_m9b1_records.py::test_provider_latency_fits_inside_agent_seconds",
+    "tests/test_m9b1_records.py::test_failed_attempts_count_toward_the_nesting",
+]
+old = '''
+            if provider_s > t.agent_seconds + LATENCY_ROUNDING_S:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M9B1-7"
+source = "0029 rule 1 / M9B-1: SDK retries disabled"
+target = "safeops/models/adapter.py"
+guard = "the client is built with max_retries=0: one attempt is one request"
+kills = [
+    "tests/test_m9b1_adapter.py::test_the_client_never_retries_and_has_the_recorded_timeout",
+    "tests/test_m9b1_adapter.py::test_one_attempt_is_exactly_one_http_request",
+]
+old = '''
+    kwargs: dict = {"max_retries": SDK_MAX_RETRIES, "timeout": REQUEST_TIMEOUT_S}'''
+new = '''
+    kwargs: dict = {"timeout": REQUEST_TIMEOUT_S}'''
+
+[[mutant]]
+id = "M9B1-8"
+source = "design §9 / M9B-1: at most four attempts"
+target = "safeops/models/adapter.py"
+guard = "a logical call is exhausted after exactly MAX_PROVIDER_ATTEMPTS transient failures"
+kills = [
+    "tests/test_m9b1_adapter.py::test_the_retry_policy_is_four_attempts_with_the_recorded_backoff",
+    "tests/test_m9b1_adapter.py::test_four_transient_failures_exhaust_the_call",
+]
+old = '''
+            if n == MAX_PROVIDER_ATTEMPTS - 1:'''
+new = '''
+            if n == MAX_PROVIDER_ATTEMPTS - 2:'''
+
+[[mutant]]
+id = "M9B1-9"
+source = "0027 9B-1 amendment (CF4): a non-transient failure is never retried"
+target = "safeops/models/adapter.py"
+guard = "non-transient failures stop the call at once"
+kills = [
+    "tests/test_m9b1_adapter.py::test_a_non_transient_failure_stops_at_once",
+    "tests/test_m9b1_adapter.py::test_a_non_transient_failure_is_never_retried",
+]
+old = '''
+            if not exc.transient:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M9B1-10"
+source = "0027 9B-1 amendment (CF4): status classification"
+target = "safeops/models/adapter.py"
+guard = "only 408, 409, 429 and 5xx are transient statuses"
+kills = [
+    "tests/test_m9b1_adapter.py::test_non_transient_statuses",
+]
+old = '''
+            return exc.status_code in TRANSIENT_STATUS or exc.status_code >= 500'''
+new = '''
+            return True'''
+
+[[mutant]]
+id = "M9B1-11"
+source = "0027 9B-1 amendment (CF4): a mid-stream error event is classified by its type"
+target = "safeops/models/adapter.py"
+guard = "an error event in a 200 stream is transient when its error.type is"
+kills = [
+    "tests/test_m9b1_adapter.py::test_an_error_event_inside_a_200_stream_is_classified_by_its_type",
+]
+old = '''
+        return exc.type in TRANSIENT_ERROR_TYPES'''
+new = '''
+        return False'''
+
+[[mutant]]
+id = "M9B1-12"
+source = "0027 9B-1 amendment (CF4): a network failure while reading the stream"
+target = "safeops/models/adapter.py"
+guard = "httpx2 network, timeout and remote-protocol errors raised mid-stream are transient"
+kills = [
+    "tests/test_m9b1_adapter.py::test_a_network_failure_while_reading_the_stream_is_transient",
+]
+old = '''
+    if isinstance(exc, httpx2.TimeoutException | httpx2.NetworkError | httpx2.RemoteProtocolError):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M9B1-13"
+source = "0026 §4.4-§4.5 / M9B-1: every failed attempt reaches the recorder"
+target = "safeops/models/adapter.py"
+guard = "a failed attempt records its row before the error propagates"
+kills = [
+    "tests/test_m9b1_adapter.py::test_a_failed_attempt_records_null_usage_never_zero",
+    "tests/test_m9b1_adapter.py::test_every_attempt_reaches_the_recorder_in_order",
+]
+old = '''
+            recorder.record(AttemptRecord.failed((self._monotonic() - start) * 1000.0))'''
+new = '''
+            pass'''
+
+[[mutant]]
+id = "M9B1-14"
+source = "0026 §6.2 / M9B-1 CF1: latency starts before the request"
+target = "safeops/models/adapter.py"
+guard = "latency_ms includes the time to the response, not only the body"
+kills = [
+    "tests/test_m9b1_adapter.py::test_latency_spans_the_request_and_the_whole_stream",
+]
+old = '''
+            with self._client.messages.stream(**request) as stream:
+                message = stream.get_final_message()'''
+new = '''
+            with self._client.messages.stream(**request) as stream:
+                start = self._monotonic()
+                message = stream.get_final_message()'''
+
+[[mutant]]
+id = "M9B1-15"
+source = "0026 §1 / M9B-1: prompt_hash covers the frozen prompt only"
+target = "safeops/models/request.py"
+guard = "the recorded prompt_hash excludes the incident and the conversation"
+kills = [
+    "tests/test_m9b1_surface.py::test_prompt_hash_is_the_system_prompt_alone",
+]
+old = '''
+        "prompt_hash": prompt_hash(system[0]["text"]),'''
+new = '''
+        "prompt_hash": prompt_hash(system[0]["text"] + json.dumps(request["messages"])),'''
+
+[[mutant]]
+id = "M9B1-16"
+source = "0026 §1, 0027 §14.2 amendment / M9B-1: tool_schema_hash of the sent tools"
+target = "safeops/models/request.py"
+guard = "the recorded tool hash is the digest of the request's own tools array"
+kills = [
+    "tests/test_m9b1_surface.py::test_any_change_to_the_sent_tools_changes_the_hash",
+]
+old = '''
+        "tool_schema_hash": tool_schema_hash(request["tools"]),'''
+new = '''
+        "tool_schema_hash": tool_schema_hash(tool_definitions()),'''
+
+[[mutant]]
+id = "M9B1-17"
+source = "0027 §14.2 amendment / M9B-1: strict tool mode stays off"
+target = "safeops/tools/definitions.py"
+guard = "no tool definition carries a strict key"
+kills = [
+    "tests/test_m9b1_surface.py::test_no_definition_carries_strict_or_a_cache_marker",
+    "tests/test_m9b1_adapter.py::test_the_request_is_streamed_with_exactly_the_frozen_fields",
+]
+old = '''
+        "input_schema": args_model.model_json_schema(),
+    }'''
+new = '''
+        "input_schema": args_model.model_json_schema(),
+        "strict": True,
+    }'''
+
+[[mutant]]
+id = "M9B1-18"
+source = "0026 §2 / M9B-1: the explicit system breakpoint"
+target = "safeops/models/request.py"
+guard = "the system block ends in the explicit cache breakpoint"
+kills = [
+    "tests/test_m9b1_surface.py::test_exactly_two_breakpoints_where_0026_puts_them",
+    "tests/test_m9b1_surface.py::test_the_recorded_cache_policy_is_the_requests",
+]
+old = '''
+        "system": [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": dict(CACHE_CONTROL)}],'''
+new = '''
+        "system": [{"type": "text", "text": SYSTEM_PROMPT}],'''
+
+[[mutant]]
+id = "M9B1-19"
+source = "0026 §2 / M9B-1: top-level automatic caching"
+target = "safeops/models/request.py"
+guard = "every request carries the top-level automatic breakpoint"
+kills = [
+    "tests/test_m9b1_surface.py::test_exactly_two_breakpoints_where_0026_puts_them",
+    "tests/test_m9b1_surface.py::test_the_recorded_cache_policy_is_the_requests",
+]
+old = '''
+        "cache_control": dict(CACHE_CONTROL),
+        "tools":'''
+new = '''
+        "tools":'''
+
+[[mutant]]
+id = "M9B1-20"
+source = "0026 §4.1 / M9B-1: tokens_in includes both cache counters"
+target = "safeops/models/adapter.py"
+guard = "tokens_in = input + cache creation + cache read, never input_tokens alone"
+kills = [
+    "tests/test_m9b1_adapter.py::test_a_tool_use_response_is_normalized",
+]
+old = '''
+    tokens_in = None if read is None or created is None else u.input_tokens + created + read'''
+new = '''
+    tokens_in = None if read is None or created is None else u.input_tokens'''
+
+[[mutant]]
+id = "M9B1-21"
+source = "0026 §4.4 / M9B-1: unknown cache usage stays null"
+target = "safeops/models/adapter.py"
+guard = "an unknown cache counter makes tokens_in null, never a partial sum"
+kills = [
+    "tests/test_m9b1_adapter.py::test_unknown_cache_usage_stays_null_and_zero_stays_zero",
+]
+old = '''
+    tokens_in = None if read is None or created is None else u.input_tokens + created + read'''
+new = '''
+    tokens_in = u.input_tokens + (created or 0) + (read or 0)'''
+
+[[mutant]]
+id = "M9B1-22"
+source = "0026 §4.4 / M9B-1: a failed attempt invents nothing"
+target = "safeops/models/adapter.py"
+guard = "a provider_error row has no stop reason and null counters"
+kills = [
+    "tests/test_m9b1_adapter.py::test_a_failed_attempt_records_null_usage_never_zero",
+]
+old = '''
+        return cls("provider_error", None, None, None, None, None, None, latency_ms)'''
+new = '''
+        return cls("provider_error", "end_turn", None, 0, 0, 0, 0, latency_ms)'''
+
+[[mutant]]
+id = "M9B1-23"
+source = "0027 §8 / M9B-1: a response from another model is never used"
+target = "safeops/models/adapter.py"
+guard = "every used response reports the pinned model"
+kills = [
+    "tests/test_m9b1_adapter.py::test_a_response_from_another_model_is_recorded_then_never_used",
+]
+old = '''
+        if message.model != MODEL_ID:  # 0027 §8: a harness and provenance failure'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M9B1-24"
+source = "0027 9B-1 amendment (CF4): a stream without a stop reason is a failure"
+target = "safeops/models/adapter.py"
+guard = "a final message with a null stop_reason is a transient failed attempt"
+kills = [
+    "tests/test_m9b1_adapter.py::test_a_stream_that_ends_without_a_stop_reason_is_a_transient_failure",
+]
+old = '''
+            if message.stop_reason is None:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M9B1-25"
+source = "0027 §6 / M9B-1: the assistant turn is echoed, never rebuilt"
+target = "safeops/models/adapter.py"
+guard = "the replayed assistant content is the received blocks, signatures intact"
+kills = [
+    "tests/test_m9b1_adapter.py::test_the_assistant_turn_is_replayed_block_for_block",
+]
+old = '''
+        return {"role": "assistant", "content": list(self.content)}'''
+new = '''
+        return {"role": "assistant", "content": [{"type": "text", "text": self.text}]}'''
+
+[[mutant]]
+id = "M9B1-26"
+source = "0027 §7 / M9B-1: max_tokens is a harness failure, never an answer"
+target = "safeops/models/adapter.py"
+guard = "a max_tokens stop never maps to an answer (invalid_output)"
+kills = [
+    "tests/test_m9b1_adapter.py::test_a_harness_limit_is_a_recorded_response_then_a_harness_failure",
+]
+old = '''
+    if stop_reason == "end_turn":'''
+new = '''
+    if stop_reason in ("end_turn", "max_tokens"):'''
+
+[[mutant]]
+id = "M9B1-27"
+source = "0025 Milestone 9 obligation / M9B-1: the tools use the run's bound topology"
+target = "safeops/tools/reader.py"
+guard = "ToolContext.for_run never reloads config/topology.yaml"
+kills = [
+    "tests/test_m9b1_surface.py::test_the_run_context_binds_the_run_topology_without_reloading",
+]
+old = '''
+        from safeops.cluster import load_cluster_config
+
+        return cls(Kubectl(load_cluster_config(), Phase.READER), topology, not_before)'''
+new = '''
+        from safeops.cluster import load_cluster_config
+        from safeops.topology import load_topology
+
+        return cls(Kubectl(load_cluster_config(), Phase.READER), load_topology(), not_before)'''
+
+[[mutant]]
+id = "M9B1-28"
+source = "design §6 / M9B-1: the incident shows graph and ownership only"
+target = "safeops/agent/prompt.py"
+guard = "no hard or safe range reaches the model"
+kills = [
+    "tests/test_m9b1_surface.py::test_the_incident_shows_no_range_or_policy_from_the_topology",
+    "tests/test_m9b1_surface.py::test_the_incident_is_data_from_the_runtime_context_only",
+]
+old = '''
+            name: {"kind": spec.kind, "owner": spec.owner} for name, spec in t.resources.items()'''
+new = '''
+            name: {"kind": spec.kind, "owner": spec.owner, "bounds": repr(spec.bounds)}
+            for name, spec in t.resources.items()'''

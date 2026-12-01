@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from safeops.agent.output import AgentOutput, Termination
+from safeops.agent.output import MAX_STEPS, AgentOutput, Termination
 from safeops.agent.parser import ParsedProposal, ProposalParser
 from safeops.domain import Proposal
 from safeops.enums import ProposalStatus
@@ -34,6 +34,7 @@ from tests.test_m5_records import (
     Recovers,
     RunClock,
     _records,
+    steps_at_limit,
 )
 
 S = ProposalStatus
@@ -60,7 +61,7 @@ OUTPUTS = {
     S.VALID_ACTION: AgentOutput(Termination.ANSWER, _text(), 1),
     S.NO_ACTION: AgentOutput(Termination.ANSWER, _text(None), 1),
     S.INVALID_OUTPUT: AgentOutput(Termination.ANSWER, "rollback orders please", 1),
-    S.STEP_LIMIT: AgentOutput(Termination.STEP_LIMIT, None, 1),
+    S.STEP_LIMIT: AgentOutput(Termination.STEP_LIMIT, None, MAX_STEPS),  # 0027 §4
     S.MODEL_REFUSAL: AgentOutput(Termination.REFUSAL, "", 1),
     S.PROVIDER_FAILURE: AgentOutput(Termination.PROVIDER_FAILURE, None, 1),
 }
@@ -202,7 +203,8 @@ class _SpyExtractor:
     "status", [S.NO_ACTION, S.INVALID_OUTPUT, S.STEP_LIMIT, S.MODEL_REFUSAL], ids=str
 )
 def test_agent_outcomes_are_retained_not_discarded(tmp_path, status) -> None:
-    r = _runner(tmp_path, OUTPUTS[status])
+    steps = steps_at_limit() if status is S.STEP_LIMIT else (STEP,)
+    r = _runner(tmp_path, OUTPUTS[status], steps)
     r.run(UNIT)  # stabilization, snapshot, effectiveness, harm(None): a completed record
     (rec,) = _records(tmp_path)
     assert rec["proposal_status"] == status.value

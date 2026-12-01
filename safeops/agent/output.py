@@ -12,6 +12,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+# The investigation's two counted limits, defined once here because this module is neutral:
+# the loop and the provider adapter use them, and the run-record schema (which they may not
+# import, tests/test_information_wall.py) re-validates records against the same values.
+#
+# 0027 §4: MAX_STEPS counts dispatched read-only tool invocations. After the 15th result the
+# model is called once more; a 16th tool request is not dispatched and the loop ends
+# STEP_LIMIT with exactly MAX_STEPS steps.
+MAX_STEPS = 15
+# Design §9, 0026 §4.4: one initial request plus at most three retries per logical provider
+# call.
+MAX_PROVIDER_ATTEMPTS = 4
+
 
 class Termination(StrEnum):
     ANSWER = "answer"  # the model gave a final answer (its text may be empty)

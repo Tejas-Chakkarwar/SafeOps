@@ -33,6 +33,7 @@ from tests.test_m5_records import (
     _runner,
     _set,
     _strip_agent,
+    steps_at_limit,
 )
 
 
@@ -165,6 +166,8 @@ def test_no_action_is_a_proposal_with_a_null_action(good) -> None:
 
 @pytest.mark.parametrize("status", ["invalid_output", "step_limit", "model_refusal"])
 def test_statuses_without_a_proposal_complete_without_one(good, status) -> None:
+    if status == "step_limit":  # 0027 §4: step_limit comes only after exactly 15 steps
+        good = _set(good, ("trajectory",), [s.to_record() for s in steps_at_limit()])
     _check(_completed_without_gate(good, status, None))
     with pytest.raises(RecordValidationError, match="a proposal is stored"):
         _check(_completed_without_gate(good, status, good["proposal"]))
@@ -292,7 +295,7 @@ def test_each_parser_status_then_a_later_failure_writes_a_valid_record(tmp_path,
         workload=FakeWorkload(),
         injector=FakeInjector(),
         alerts=base.alerts,
-        agent=Agent(),
+        agent=Agent(steps=steps_at_limit() if status == "step_limit" else None),
         parser=Fixed(Rec({"proposal_status": status, "proposal": proposal})),
         extractor=base.extractor,
         shadow_gates=base.shadow_gates,

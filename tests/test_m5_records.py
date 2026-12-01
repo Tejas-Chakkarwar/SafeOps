@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from safeops.agent.output import MAX_STEPS
 from safeops.cluster import CommandError
 from safeops.enums import RunStage
 from safeops.environment.manager import CleanStateResult, ConfigurationError
@@ -221,14 +222,20 @@ class Recovers:
         return self.result
 
 
+def steps_at_limit() -> list[Rec]:
+    """The trajectory a step_limit run has: exactly MAX_STEPS dispatched steps, numbered 1..15
+    (0027 §4). The 16th request was not dispatched, so it is not a step."""
+    return [Rec({**STEP.to_record(), "step": i}) for i in range(1, MAX_STEPS + 1)]
+
+
 class Agent:
-    def __init__(self, raises=None):
-        self.raises = raises
+    def __init__(self, raises=None, steps=None):
+        self.raises, self.steps = raises, steps
 
     def investigate(self, context):
         if self.raises:
             raise self.raises
-        return "raw model output", [STEP]
+        return "raw model output", list(self.steps) if self.steps is not None else [STEP]
 
 
 class Fixed:

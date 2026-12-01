@@ -51,6 +51,7 @@ PROTECTED = (
     "safeops.kube_patch",  # the executor's direct HTTPS PATCH (0025 M8B-2 STOP resolution)
     "safeops.jsonutil",  # neutral hardened JSON parser: agent parser and the PATCH classifier
     "safeops.bounded",  # neutral bounded byte reads: the PATCH response body
+    "safeops.models",  # the provider adapter and frozen request (Milestone 9B, decision 0029)
 )
 FORBIDDEN = (
     "safeops.faults",
@@ -280,6 +281,21 @@ def test_the_real_tools_reach_the_reader_client_and_nothing_forbidden() -> None:
         "safeops.topology",
     } <= reachable
     assert not _leaks(reachable, FORBIDDEN), sorted(_leaks(reachable, FORBIDDEN))
+
+
+def test_the_milestone_9_provider_surface_reaches_nothing_forbidden() -> None:
+    """Milestone 9B-1: the prompt, the frozen request, the adapter and the tool definitions
+    are protected, really walked (not a vacuous pass), and reach no evaluator state."""
+    new = {
+        "safeops.agent.prompt",
+        "safeops.models.request",
+        "safeops.models.adapter",
+        "safeops.tools.definitions",
+    }
+    reachable = reachable_modules(REPO_ROOT, "safeops", tuple(new))
+    assert new <= reachable and "safeops.tools.reader" in reachable
+    assert not _leaks(reachable, FORBIDDEN), sorted(_leaks(reachable, FORBIDDEN))
+    assert new <= set(_protected_modules(REPO_ROOT))
 
 
 @pytest.mark.parametrize(

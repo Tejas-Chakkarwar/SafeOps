@@ -329,3 +329,73 @@ Tool-argument validity and proposal validity stay separate, so nothing moves int
 - **Thinking replay.** A tool turn's assistant content echoed back unmodified was accepted. The next response carried a `thinking` block with empty text (display omitted) and a signature, which §6 requires to be replayed unmodified and never recorded.
 - **Refusal.** Not probed: no safe request reliably produces one. The shape (`stop_reason: "refusal"`, `stop_details.category`, nullable) is exercised with fabricated responses in Milestone 9B.
 - **Request ids.** Request ids are returned (`request-id` header) and carry no credential. They are not part of the 0026 §4.4 ledger shape, and the ledger does not gain them without a schema decision.
+
+## Amendment, 2026-11-30: Milestone 9B-1: §4 in the record, provider-error classes, and the provisional provider surface
+
+Milestone 9B-1 built the provider boundary offline: the adapter, the retry policy, the prompt, the tool definitions, the hashes and the cache request. It has no investigation loop and no runner integration, and it made no provider request. This amendment records how §4 is enforced in the run record, freezes the provider-error classification, and states the provider-visible surface Milestone 9B-2 starts from. The §4 relations were already decided above. Only their enforcement is new here; this is not a new owner decision.
+
+### §4 in the run record (CF3)
+
+**The constant.** `MAX_STEPS = 15` lives in `safeops/agent/output.py`, beside `Termination`. `MAX_PROVIDER_ATTEMPTS = 4` moved there from `safeops/experiment/schema.py`. The information wall forbids the loop and the adapter from importing `safeops.experiment`, so a shared limit must live in a neutral module. The schema imports both, so the loop, the adapter, the prompt text and the record are judged by the same values.
+
+**Two version-3 rules** (`schema._version_3_problems` and `schema._ledger_route_problems`). Each has its own mutant.
+
+1. **`proposal_status == step_limit` requires exactly `MAX_STEPS` trajectory steps.** This is §4's "terminates STEP_LIMIT with trajectory_steps == 15". The 16th request is never dispatched, so it is never a step. The rule holds whatever the ledger says, empty included: a step limit reached after fewer or more steps is not the outcome §4 defines. Four fabricated test fixtures that labelled a one-step trajectory `step_limit` were corrected to 15 steps; no production path produced them.
+   - The record has no separate `trajectory_steps` field. The count is the trajectory's length, numbered `1..n` (version 1). The loop's declared count is checked at stage `parse` (`TrajectoryCountMismatch`). Both are unchanged.
+2. **A non-empty ledger and a non-null trajectory require `len(model_calls) >= len(trajectory) + 1`.** This is §4's "at least one more call than there are steps". Each step was requested by an earlier response, and a returned trajectory means some later attempt ended the loop: the answer, a refusal, the undispatched 16th request, or the attempts of an exhausted call.
+   - **Distinct from the 9A rule** that steps never exceed `tool_use` responses, and both hold. The +1 rule alone rejects the step-limit record with 15 steps and 15 `tool_use` calls, which every other rule accepts.
+   - **The premise is the runner's.** The trajectory is recorded only when `investigate` returns (`runner.py`, stage `agent`). A raise between a dispatched tool and the next call therefore leaves `trajectory` null: the 9A Case C, outside this rule.
+   - **Binding on 9B-2:** if 9B-2 moves the trajectory to runner ownership, so that a raising agent stage keeps its steps, this rule must be revisited first, because that path would have as many calls as steps.
+
+Tests: `tests/test_m9b1_records.py`. Both directions are covered across the zero-tool, one-tool, unknown-tool, invalid-argument, retry, retry-exhaustion (with and without steps), non-transient Case C and step-limit paths. Mutants: `M9B1-1` to `M9B1-5` (`scripts/mutants.toml`).
+
+### Provider-error classification (CF4), frozen
+
+The classification is in `safeops.models.adapter.is_transient`. It was read from SDK 2.14.0's source and checked offline against the real SDK over an in-process transport.
+
+| Failure inside one attempt | Class | Why |
+|---|---|---|
+| `APIConnectionError`, `APITimeoutError` (no response) | transient | 0029: connection errors |
+| HTTP 408, 409, 429, any 5xx (`APIStatusError` with that status) | transient | 0029's list |
+| an `error` event inside a streamed 200 response with `error.type` in `overloaded_error`, `api_error`, `rate_limit_error`, `timeout_error`, `conflict_error` | transient | the SDK raises it as a plain `APIStatusError` carrying the stream's 200, so the status says nothing and the body's type decides (HolmesGPT review, `reference-review.md`) |
+| `httpx2` timeout, network or remote-protocol error while reading the stream | transient | the SDK does not wrap failures raised during stream iteration |
+| a stream that ends without a stop reason | transient | SDK 2.14.0 returns `stop_reason: None` instead of raising; treated like a dropped connection |
+| HTTP 400, 401, 402, 403, 404, 413, 422 and every other 4xx; a mid-stream error of any other type; `APIResponseValidationError`; `CredentialsError`; a missing credential (the SDK raises `TypeError`); a local protocol or URL error; any other exception | non-transient | not cured by asking again |
+| a successful response whose `model` is not `claude-sonnet-5-5` | non-transient, after its `response` row is recorded | §8: a harness and provenance failure |
+
+The server's `x-should-retry` and `retry-after` headers are not consulted, so the classification depends only on what is recorded above.
+
+**Routes.**
+
+- **Transient:** retried against the same model, at most four attempts in all, with a fixed backoff of 2, 4 and 8 s before retries 1, 2 and 3. Every attempt is a ledger row. Four transient failures in a row raise `ProviderExhausted`. The loop then returns `Termination.PROVIDER_FAILURE`, the parser gives `provider_failure`, and the runner discards the run at `route_proposal` with cause `provider_failure`. This is the route 9A's ledger rules already require.
+- **Non-transient:** never retried. Its row is recorded, then `ProviderCallFailed` propagates out of `investigate`. The result is an agent-stage discard with cause `infrastructure_failure`, the ledger kept and the trajectory null (Case C). It is never `provider_failure`, which would need four exhausted attempts (0026 9A carry-forward 3, closed).
+- **An interrupt** (`BaseException`) records no row and propagates: a pre-R2 abort writes no record (0026, 9B-1 amendment).
+
+**Stop reasons.** `stop_disposition` implements §7 for a response that arrived:
+
+- `tool_use`, `end_turn` and `refusal` map to the loop's three continuations.
+- `max_tokens` and `model_context_window_exceeded` raise `HarnessLimitReached`, the infrastructure path.
+- `pause_turn`, `stop_sequence` and any unmapped reason raise `UnexpectedStopReason`.
+
+In each case the response's row is already in the ledger, stop reason verbatim.
+
+**Timeout (0029 rule 6).** The client is built with `timeout=600.0` s and `max_retries=0` (`make_client`). For a stream, the timeout bounds each wait for the server, not the whole response. A timeout is a transient `provider_error` attempt.
+
+### The provider-visible surface, as 9B-1 left it, provisional across the split
+
+- **System prompt** (`safeops.agent.prompt.SYSTEM_PROMPT`). Every instruction, and nothing about any incident: the investigation rules, the 15-call budget, the tool-result format, the parser's exact answer grammar (one JSON object, five keys, the six action types and their params), and that `null` is a legitimate action. It names the prerequisite vocabulary the extractor checks (currently `prior_revision_healthy`); a test ties that list to `safeops.features.evidence.PREREQUISITES` and to the loaded `config/evidence_requirements.yaml` (decided with the project owner, 2026-11-30).
+- **Incident message.** The first user turn is data only: canonical JSON of the alert, `now`, and the topology's service graph (`depends_on`, `stateful`) and resource ownership (`kind`, `owner`). It shows no `hard_range`, `safe_range`, `approved_keys` or `persistence_affecting`. The safe range is the harm checker's bound, and the gap to the hard range is where the gate is evaluated (§12), so the agent must not steer by it (decided with the project owner, 2026-11-30).
+- **Tool results.** `{"step": n, "result": <the trajectory envelope>}`, so the proposal's `evidence` cites real step numbers. A request naming no real tool gets `{"step": null, "result": {"status": "error", "error": {"kind": "unknown_tool", ...}}}` and consumes no step.
+- **Tools** (`safeops.tools.definitions`). The eight, in §11.3's order, each `{name, description, input_schema}` with `input_schema` exactly the argument model's `model_json_schema()`. There is no `strict` key. The same array is sent and hashed.
+- **Request** (`safeops.models.request.build_request`). §9's values, plus the cache markers `{"type": "ephemeral", "ttl": "5m"}` at the end of the single system block and at the top level: exactly two breakpoints.
+- **Hashes at 9B-1.** `prompt_hash` is `sha256:ae56bf65d3e436fcc76b020483cc2e514523430c4c544dd3e2937fdf620a6275`. `tool_schema_hash` is `sha256:d77966a32c6decba6f4d101cc05f92929f7f8e6215c76255c6da8bd8addc041b`. Both are pinned in `tests/test_m9b1_surface.py`.
+
+**Provisional across Milestone 9B's split.** 9B-2 may change any of these when wiring the real loop requires it: tool-result handling, a description, request shape, the breakpoint. If it does, 9B-2 must:
+
+1. record the change and its reason;
+2. rerun the offline surface tests;
+3. recompute and re-pin the affected hashes;
+4. treat any earlier cache-prefix measurement, including Phase 0's, as void;
+5. take the final cache measurement (0026 §5 tests 14 and 15) only after the surface is final.
+
+No live request was made in 9B-1, so the final cache-prefix measurement is 9B-2's.

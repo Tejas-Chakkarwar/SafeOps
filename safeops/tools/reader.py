@@ -45,8 +45,20 @@ class ToolContext:
             raise ValueError("ToolContext.not_before must be timezone-aware")
 
     @classmethod
+    def for_run(cls, topology: ServiceTopology, not_before: datetime) -> ToolContext:
+        """The context a run's investigation uses (decision 0025, its Milestone 9 obligation):
+        safeops-reader's credential and the run's bound topology, the very object the run's
+        `TopologyCondition` holds. It never reads config/topology.yaml, so the tools can't
+        see a topology other than the one `provenance.topology_hash` identifies."""
+        from safeops.cluster import load_cluster_config
+
+        return cls(Kubectl(load_cluster_config(), Phase.READER), topology, not_before)
+
+    @classmethod
     def for_reader(cls, not_before: datetime) -> ToolContext:
-        """The real context: safeops-reader's credential and config/topology.yaml."""
+        """A standalone context: safeops-reader's credential and the current
+        config/topology.yaml. Outside any run's provenance (live tool tests); a run uses
+        for_run with its bound topology instead."""
         from safeops.cluster import load_cluster_config
         from safeops.topology import load_topology
 
