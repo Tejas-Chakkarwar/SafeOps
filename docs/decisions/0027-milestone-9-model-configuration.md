@@ -420,3 +420,92 @@ The push's CI failure was a test, not the code. `ToolContext.for_run` builds a r
 
 - count a rejected request as a step, which changes §4;
 - or keep §4 and add a separate cap on rejected requests, with its own termination.
+
+## Amendment, 2026-12-01: Milestone 9B-1 review closure: the successful-provider-response budget
+
+This closes the open question the Milestone 9B-1 review recorded above: nothing bounded an investigation's successful provider responses. Decided with the project owner, 2026-12-01.
+
+### Unchanged
+
+§4 is not rewritten, and every part of it stands:
+
+- `MAX_STEPS = 15`, and a step is one dispatched read-only tool invocation.
+- Provider calls consume no step.
+- A request rejected before dispatch (an unknown tool) consumes no step.
+- A known tool with invalid arguments is dispatched, returns `invalid_argument`, and consumes one step.
+- After the 15th result the model gets one more response, and a 16th tool request is not dispatched: `STEP_LIMIT` with exactly 15 steps.
+
+Rejected requests are not counted as steps. That would corrupt the trajectory's meaning and its evidence indices.
+
+### The new rule
+
+```text
+MAX_PROVIDER_RESPONSES = MAX_STEPS + 1 = 16        (safeops/agent/output.py)
+
+counted: model_calls rows with outcome == "response" (successful provider responses)
+not counted: outcome == "provider_error" (failed attempts; retries are bounded per call,
+             MAX_PROVIDER_ATTEMPTS)
+```
+
+**Provenance, stated accurately.** The 16-response cap is a new Milestone 9B cost and liveness hardening choice, motivated by the maximally productive shape of §4: one response per dispatched tool, plus the last. It is **not** a logical consequence of §4. §4 permits successful responses that create no step. Before this amendment, a run that wasted response 1 on an unknown tool could still use all 15 dispatched tools in 17 responses. The cap now prevents that.
+
+**The tradeoff, frozen:** a model that consumes provider-response turns on non-progressing or protocol-invalid responses may have fewer than MAX_STEPS dispatched diagnostic opportunities before infrastructure termination. This is intentional. MAX_STEPS is an upper bound on dispatched diagnostic work, not a guarantee that every investigation receives all 15 dispatched steps.
+
+**The stored budget may be raised but never lowered without re-freezing the record corpus.** `MAX_PROVIDER_RESPONSES` may be raised, but it must not be lowered without explicitly re-freezing the stored version-3 record corpus and its validation semantics. The version-3 rule judges every record against the in-force constant, so lowering it would retroactively invalidate records that were valid when written. Raising it keeps every earlier record valid. If evidence ever argues for lowering it, that is a schema and corpus compatibility decision, not a configuration edit.
+
+### Version-3 record rule
+
+```text
+count(model_calls where outcome == "response") <= MAX_PROVIDER_RESPONSES
+```
+
+`schema._version_3_problems`, mutant `M9B1-30`.
+
+- **Applies whatever the trajectory.** A budget discard has none, because `investigate` raised.
+- **An upper bound, separate from §4's +1 lower bound.** The +1 rule says there are enough attempts to explain a returned trajectory. This one says there are never more successful responses than the budget. Neither implies the other, and neither replaces the exact-15 `step_limit` rule.
+
+### Stable identity of an exhausted budget, without new vocabulary
+
+- **Exception.** `ProviderResponseBudgetExceeded` (`safeops/models/adapter.py`) is a dedicated `ProviderError`.
+  - It is deliberately **not** `HarnessLimitReached`. That class means `max_tokens` or `model_context_window_exceeded`, and sharing it would make the two failures indistinguishable in stored records.
+- **No new discard cause.** `DiscardCause` (versions 1 to 3) gains nothing, and the runner's `_cause` gains no branch: an unrecognized exception already falls through to `infrastructure_failure`.
+- **Stored identity.** The runner writes a discard's error as `f"{type(exc).__name__}: {exc}"`, so the stored record begins with the class name. That prefix is the authoritative identity:
+
+  ```python
+  PROVIDER_RESPONSE_BUDGET_ERROR_PREFIX = f"{ProviderResponseBudgetExceeded.__name__}: "
+  ```
+
+  It sits beside the exception and is derived from the class, never retyped. A test pins the derivation, so renaming the class is a deliberate contract change. The message after the prefix is descriptive only and is never used to classify a record.
+- **Consumers import the constant.** Milestone 10 analysis must identify these records by importing `PROVIDER_RESPONSE_BUDGET_ERROR_PREFIX` from `safeops.models.adapter`, never by copying the string. The information wall allows this direction: it forbids protected code (`safeops.models`) from reaching evaluator code, not `safeops.analysis` from importing a neutral contract. The drift test only ties the constant to the class; it cannot protect a copied literal.
+
+### Runtime contract for Milestone 9B-2, frozen now
+
+The loop never asks for a 17th successful response. At successful response 16, in this order:
+
+1. **A terminal response** (a final answer, or a refusal) ends the investigation normally.
+2. **A tool request with `len(trajectory) == MAX_STEPS`** gives `STEP_LIMIT` under §4, unchanged. The tool is not dispatched.
+3. **Any other non-terminal response with fewer than 15 steps** raises `ProviderResponseBudgetExceeded`. There is no response 17.
+   - A tool it asks for is **not dispatched**: there is no response left to read its result, so the read would be pointless and its step orphaned.
+4. **The existing fallback** records it as an agent-stage discard with cause `infrastructure_failure`, the ledger kept, `trajectory` null, and an error beginning with `PROVIDER_RESPONSE_BUDGET_ERROR_PREFIX`.
+   - It is never `provider_failure`: the provider worked.
+   - It is never `STEP_LIMIT`, which means exactly 15 dispatched steps.
+   - It is never `operator_abort`.
+   - It adds no proposal status.
+   - R2, Case C and the returned-trajectory architecture are unchanged.
+
+A non-transient provider error is still an agent-stage `infrastructure_failure` with a different class name. Retry exhaustion is still `provider_failure`.
+
+**Evidence today.** The test is `test_a_budget_discard_round_trips_through_the_real_writer`.
+
+- **Through the real runner and writer:** a fabricated agent raised `ProviderResponseBudgetExceeded`, and the writer recorded the prefixed error, stage `agent`, cause `infrastructure_failure` and a null trajectory.
+- **Fabricated after reading:** the 16 response rows (15 `tool_use`, then the 16th), which validate as version 3. The runner-owned ledger is not wired until Milestone 9B-2.
+
+**Provider-visible surface unchanged.** The budget is internal, and the prompt does not mention it. `prompt_hash` and `tool_schema_hash` keep their 9B-1 values.
+
+### Milestone 10 pilot measurement (carried forward)
+
+The Milestone 10 pilot reports how many runs terminated at the provider-response budget. If any pilot run did, `MAX_PROVIDER_RESPONSES` must be revisited before the Milestone 14 campaign freeze.
+
+Response-budget discards leave cohort G, and their exclusion is correlated with model protocol compliance rather than random. A non-zero rate is therefore an experimental-validity signal, not merely an infrastructure statistic.
+
+The count is taken by importing `PROVIDER_RESPONSE_BUDGET_ERROR_PREFIX` from its production definition. Any change follows the monotonic rule above (raise freely, lower only with a re-freeze) and is reported through the usual milestone amendment.

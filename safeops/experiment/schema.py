@@ -39,7 +39,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, Field, ValidationError, model_validator
 
-from safeops.agent.output import MAX_PROVIDER_ATTEMPTS, MAX_STEPS
+from safeops.agent.output import MAX_PROVIDER_ATTEMPTS, MAX_PROVIDER_RESPONSES, MAX_STEPS
 
 # The agent-side types are the neutral runtime domain types (decision 0020): the same
 # classes the agent, parser, extractor and gates use, reused here, never duplicated.
@@ -1062,6 +1062,16 @@ def _version_3_problems(r: RunRecordV3) -> list[str]:
     # step_limit with fewer or more steps is not the outcome 0027 §4 defines.
     if r.proposal_status == ProposalStatus.STEP_LIMIT and steps != MAX_STEPS:
         p.append(f"step_limit ends after exactly {MAX_STEPS} trajectory steps, not {steps}")
+    # 0027, M9B-1 review closure: the investigation's successful-response budget, whatever the
+    # trajectory (a budget discard has none). Failed attempts (provider_error) are not
+    # responses: retries are bounded per call above. An upper bound, separate from §4's +1
+    # lower bound, which says there are enough attempts to explain a returned trajectory.
+    responses = sum(c.outcome == "response" for c in calls)
+    if responses > MAX_PROVIDER_RESPONSES:
+        p.append(
+            f"{responses} successful provider responses, more than the investigation's"
+            f" budget of {MAX_PROVIDER_RESPONSES}"
+        )
     adapter = (pv.provider, pv.model_id, pv.model_parameters, pv.prompt_hash, pv.tool_schema_hash)
     if calls and (None in adapter or pv.cache_policy is None):
         p.append("provider attempts exist but the model adapter's provenance is incomplete")

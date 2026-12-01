@@ -77,6 +77,20 @@ class HarnessLimitReached(ProviderError):
     room. An infrastructure failure, never invalid_output and never provider_failure."""
 
 
+class ProviderResponseBudgetExceeded(ProviderError):
+    """The investigation used all MAX_PROVIDER_RESPONSES successful responses and the last
+    one neither ended it nor reached STEP_LIMIT (0027, M9B-1 review closure). The provider
+    works; SafeOps' response budget is spent. An agent-stage infrastructure failure through the
+    runner's ordinary fallback, never provider_failure and never STEP_LIMIT. Distinct from
+    HarnessLimitReached on purpose: the class name is how a stored record is counted."""
+
+
+# The stored identity of a response-budget discard. The runner writes a discard's error as
+# "<exception class>: <message>", so a record of this failure begins with exactly this prefix.
+# Derived from the class, never retyped: Milestone 10's count imports this constant.
+PROVIDER_RESPONSE_BUDGET_ERROR_PREFIX = f"{ProviderResponseBudgetExceeded.__name__}: "
+
+
 class UnexpectedStopReason(ProviderError):
     """`pause_turn` or `stop_sequence` (impossible in SafeOps' configuration), or a stop
     reason 0027 §7 does not map. Fails loudly; the response's row is already recorded."""

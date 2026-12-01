@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-# The investigation's two counted limits, defined once here because this module is neutral:
+# The investigation's three counted limits, defined once here because this module is neutral:
 # the loop and the provider adapter use them, and the run-record schema (which they may not
 # import, tests/test_information_wall.py) re-validates records against the same values.
 #
@@ -23,6 +23,15 @@ MAX_STEPS = 15
 # Design §9, 0026 §4.4: one initial request plus at most three retries per logical provider
 # call.
 MAX_PROVIDER_ATTEMPTS = 4
+# 0027, M9B-1 review closure: at most this many successful provider responses per
+# investigation (ledger rows with outcome "response"; failed attempts are bounded above, not
+# here). A cost and liveness bound: a response can produce no step (an unknown tool is rejected
+# before dispatch), so MAX_STEPS alone bounds nothing. Its value is the maximally productive
+# shape of 0027 §4, one response per step plus the last, but it is a new choice, not a
+# consequence of §4: a run that wastes responses gets fewer than MAX_STEPS steps. It may be
+# raised but never lowered without re-freezing stored version-3 records, which the schema
+# judges against this in-force value.
+MAX_PROVIDER_RESPONSES = MAX_STEPS + 1
 
 
 class Termination(StrEnum):

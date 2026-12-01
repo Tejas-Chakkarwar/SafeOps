@@ -13,9 +13,14 @@ import json
 
 import pytest
 
-from safeops.agent.output import MAX_STEPS, AgentOutput, Termination
+from safeops.agent.output import MAX_PROVIDER_RESPONSES, MAX_STEPS, AgentOutput, Termination
 from safeops.experiment.runner import PostAgentDiscard
 from safeops.experiment.schema import LATENCY_ROUNDING_S, validate_record_json
+from safeops.models.adapter import (
+    PROVIDER_RESPONSE_BUDGET_ERROR_PREFIX,
+    HarnessLimitReached,
+    ProviderResponseBudgetExceeded,
+)
 from safeops.tools.canonical import result_digest
 from tests.test_m5_records import (
     STEP,
@@ -66,9 +71,11 @@ def with_steps(rec: dict, n: int) -> dict:
     return _set(rec, ("trajectory",), [{**STEP.to_record(), "step": i} for i in range(1, n + 1)])
 
 
-def crashed(tmp_path) -> dict:
-    """Case C (the 9A review amendment): the agent stage raised, so no trajectory."""
-    r = _runner(tmp_path / "crash", agent=Agent(raises=RuntimeError("non-transient: 401")))
+def crashed(tmp_path, exc: Exception | None = None) -> dict:
+    """Case C (the 9A review amendment): the agent stage raised, so no trajectory. Written by
+    the real runner and writer; any ledger is attached afterwards with with_calls."""
+    exc = RuntimeError("non-transient: 401") if exc is None else exc
+    r = _runner(tmp_path / "crash", agent=Agent(raises=exc))
     with pytest.raises(PostAgentDiscard):
         r.run(UNIT)
     (rec,) = _records(tmp_path / "crash")
@@ -291,3 +298,110 @@ def test_an_operator_abort_record_with_a_ledger_and_no_trajectory_is_refused(tmp
     aborted = _set(rec, ("discard_reason", "cause"), "operator_abort")
     _rejects(with_calls(aborted, [*tools(1), err(1)]), "only under R2")
     _check(with_calls(rec, [*tools(1), err(1)]))  # the infrastructure_failure Case C is fine
+
+
+# --- the successful-provider-response budget (0027, M9B-1 review closure) -----------------------
+
+BUDGET = "successful provider responses, more than the investigation's budget"
+
+
+def responses(n: int, *, last: str = "tool_use", start: int = 0) -> list[dict]:
+    """n successful responses; every one before the last asks for a tool (the only response
+    that lets the loop continue), the last ends with `last`."""
+    return [*tools(n - 1, start), call(start + n - 1, stop=last)]
+
+
+def test_the_budget_is_one_response_per_step_plus_the_last() -> None:
+    from safeops.agent import output
+    from safeops.experiment import schema
+
+    assert MAX_PROVIDER_RESPONSES == MAX_STEPS + 1 == 16
+    assert schema.MAX_PROVIDER_RESPONSES is output.MAX_PROVIDER_RESPONSES
+
+
+def test_sixteen_responses_fifteen_steps_step_limit_validates(good) -> None:
+    """Shape A, the maximally productive investigation: 15 tool requests dispatched, the 16th
+    response asks for another tool, STEP_LIMIT. Budget, exact count and +1 all at their edge."""
+    rec = with_calls(limited(good), tools(MAX_PROVIDER_RESPONSES))
+    assert len(rec["trajectory"]) == MAX_STEPS and len(rec["model_calls"]) == 16
+    _check(rec)
+
+
+def test_a_budget_discard_round_trips_through_the_real_writer(tmp_path) -> None:
+    """Shape B, and the countability contract. What the real runner and writer produced: the
+    error (exception class, then message), the stage, the cause and the null trajectory. What
+    is fabricated afterwards: the 16 response rows, because the runner-owned ledger is not
+    wired until M9B-2. The 15 before the last ask for tools; the 16th asks for one more with
+    fewer than 15 steps, so the budget is spent."""
+    rec = crashed(tmp_path, ProviderResponseBudgetExceeded("16 successful provider responses"))
+    d = rec["discard_reason"]
+    assert (d["stage"], d["cause"], rec["trajectory"]) == ("agent", "infrastructure_failure", None)
+    assert d["error"].startswith(PROVIDER_RESPONSE_BUDGET_ERROR_PREFIX)
+    assert d["error"] == "ProviderResponseBudgetExceeded: 16 successful provider responses"
+    _check(with_calls(rec, responses(MAX_PROVIDER_RESPONSES)))
+
+
+def test_the_stored_prefix_is_derived_from_the_exception_class() -> None:
+    """Renaming the class must be a deliberate contract change: the prefix follows it, and
+    Milestone 10 imports the prefix rather than retyping it."""
+    assert PROVIDER_RESPONSE_BUDGET_ERROR_PREFIX == (f"{ProviderResponseBudgetExceeded.__name__}: ")
+    assert not issubclass(ProviderResponseBudgetExceeded, HarnessLimitReached)
+    assert not issubclass(HarnessLimitReached, ProviderResponseBudgetExceeded)
+
+
+def test_the_budget_adds_no_discard_cause() -> None:
+    """Historical vocabulary is unchanged: the budget discard is infrastructure_failure, which
+    the runner's existing fallback already gives an unrecognized exception."""
+    from typing import get_args
+
+    from safeops.experiment.runner import _cause
+    from safeops.experiment.schema import DiscardCause
+
+    assert len(get_args(DiscardCause)) == 10
+    assert not any("budget" in c for c in get_args(DiscardCause))
+    exc = ProviderResponseBudgetExceeded("x")
+    assert _cause(exc, {}, aborted=False) == "infrastructure_failure"
+
+
+def test_failed_attempts_never_spend_the_response_budget(good) -> None:
+    """16 responses plus retries placed before later successes (never trailing, which would
+    be an exhausted call): failed attempts are not responses."""
+    rec = limited(good)
+    calls = [call(0, stop="tool_use"), err(1), err(2), *tools(14, 3), err(17), *tools(1, 18)]
+    assert sum(c["outcome"] == "response" for c in calls) == 16 and len(calls) == 19
+    _check(with_calls(rec, calls))
+
+
+def test_seventeen_responses_are_rejected_with_or_without_a_trajectory(good, tmp_path) -> None:
+    """The same ledgers with 16 responses validate, so the 17th is the only fault."""
+    step_limit = limited(good)
+    _check(with_calls(step_limit, tools(16)))
+    _rejects(with_calls(step_limit, tools(17)), BUDGET)
+    answered = good  # one step, then 15 rejected unknown-tool requests, then the answer
+    _check(with_calls(answered, responses(16, last="end_turn")))
+    _rejects(with_calls(answered, responses(17, last="end_turn")), BUDGET)
+    case_c = crashed(tmp_path, ProviderResponseBudgetExceeded("17"))
+    _check(with_calls(case_c, responses(16)))
+    _rejects(with_calls(case_c, responses(17)), BUDGET)
+
+
+def test_an_unknown_tool_response_spends_the_budget_but_no_step(good) -> None:
+    """Unknown tool: response +1, step +0. Known tool with invalid arguments: response +1,
+    step +1 (test_a_dispatched_call_with_invalid_arguments_is_a_step). So 15 rejected requests
+    plus the one that ran its step reach the budget with a single trajectory step."""
+    calls = [*tools(15), call(15)]  # 15 tool_use (14 rejected, 1 dispatched), the answer
+    _check(with_calls(good, calls))
+    _rejects(with_calls(good, [*tools(16), call(16)]), BUDGET)
+
+
+def test_steps_without_any_response_are_impossible(tmp_path) -> None:
+    """A step needs a tool_use response, so a trajectory of one or more steps with only
+    failed attempts is rejected, by the existing steps-versus-tool-requests rule, not the +1
+    rule (4 attempts already exceed 1 step + 1). Zero steps and four failures is the legal
+    exhausted call (test_retry_exhaustion_with_and_without_steps_validates)."""
+    rec = parse_discard(tmp_path)
+    four = [err(0), err(1), err(2), err(3)]
+    _rejects(with_calls(rec, four), "1 trajectory steps, but only 0 tool_use responses")
+    with pytest.raises(Exception) as exc:
+        _check(with_calls(rec, four))
+    assert "at least one more attempt than steps" not in str(exc.value)

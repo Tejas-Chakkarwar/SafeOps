@@ -5546,3 +5546,16 @@ old = '''
             ToolUse(block.id, block.name, copy.deepcopy(block.input))'''
 new = '''
             ToolUse(block.id, block.name, block.input)'''
+
+[[mutant]]
+id = "M9B1-30"
+source = "0027 M9B-1 review closure: the successful-provider-response budget"
+target = "safeops/experiment/schema.py"
+guard = "at most MAX_PROVIDER_RESPONSES successful responses per investigation"
+kills = [
+    "tests/test_m9b1_records.py::test_seventeen_responses_are_rejected_with_or_without_a_trajectory",
+]
+old = '''
+    if responses > MAX_PROVIDER_RESPONSES:'''
+new = '''
+    if False:'''
