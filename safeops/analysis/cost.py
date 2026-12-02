@@ -256,3 +256,33 @@ def per_effective_remediation(costs: dict[str, RunCost], records: list) -> dict:
         ),
         "population": "cost-complete runs; effective from the stored outcome.effective",
     }
+
+
+PHASE_A_STRATEGY = "always-act"
+
+
+def per_escalation(records: list, reporting) -> dict:
+    """Decision 0030 §5's "cost per escalation", read as its 2026-12-02 review amendment
+    requires. The pilot is Phase A: every live run's gate is always-act, which never
+    escalates, so there is no live escalation to put a dollar figure on. The count comes
+    from the stored gate decisions; with none, the dollar figure is null (not applicable),
+    never zero, and nothing is divided. Strategy-conditioned escalation cost is Phase B's
+    offline replay (Milestone 13). The fixed escalation cost is shown beside it, in
+    human-intervention units from config/pricing.yaml, never as dollars."""
+    strategies = sorted({r.gate.strategy for r in records if r.gate is not None})
+    if any(s != PHASE_A_STRATEGY for s in strategies):
+        raise CostError(f"not a Phase A population: gate strategies {strategies}")
+    escalations = sum(1 for r in records if r.gate is not None and r.gate.decision == "escalate")
+    if escalations:
+        raise CostError(f"{escalations} live escalations in a Phase A always-act population")
+    return {
+        "phase": "A",
+        "gate_strategy": PHASE_A_STRATEGY,
+        "live_escalation_count": escalations,
+        "usd_per_escalation": None,
+        "status": "not_applicable_until_phase_b_replay",
+        "escalation_cost_units": reporting.escalation_cost_units,
+        "escalation_cost_unit": "human-intervention units per escalation (not USD)",
+        "escalation_cost_source": {"file": "config/pricing.yaml", "sha256": reporting.sha256},
+        "owner": "Phase B offline replay (Milestone 13); strategy cost columns downstream",
+    }

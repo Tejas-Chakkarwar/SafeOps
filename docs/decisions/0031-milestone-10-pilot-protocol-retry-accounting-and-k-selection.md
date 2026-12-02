@@ -1,6 +1,6 @@
 # 0031 — Milestone 10 pilot protocol, retry accounting, and repeat-count selection
 
-**Status:** Accepted (2026-12-01), Milestone 10A-0. A methodology freeze written before any Milestone 10 code, rate card, provider request, cluster access or pilot run. The rules in §6–§12 and the two rebuild and interrupt rules in §8.5 are owner decisions of 2026-12-01. Adds no field to any schema version and changes no provider-visible surface. **Amended 2026-12-01 (M10A-0 review):** the manifest records whether a cluster rebuild occurred, and rebuild invalidations share one stopping family. See the amendment at the end. **Amended again 2026-12-01 (M10A-1, before any implementation code and before any M10C result):** where the manifest lives and why cluster teardown cannot delete it, how the cluster instance is observed, what missing identity means, the `out_of_band` trigger, the all-eight feature activation table, and the Milestone 12 feature-removal rule. See the second amendment.
+**Status:** Accepted (2026-12-01), Milestone 10A-0. A methodology freeze written before any Milestone 10 code, rate card, provider request, cluster access or pilot run. The rules in §6–§12 and the two rebuild and interrupt rules in §8.5 are owner decisions of 2026-12-01. Adds no field to any schema version and changes no provider-visible surface. **Amended 2026-12-01 (M10A-0 review):** the manifest records whether a cluster rebuild occurred, and rebuild invalidations share one stopping family. See the amendment at the end. **Amended again 2026-12-01 (during M10A-1, before any M10B or M10C live result; the initial freeze before implementation, the labelled clarifications as implementation found them):** where the manifest lives and why cluster teardown cannot delete it, how the cluster instance is observed, what missing identity means, the `out_of_band` trigger, the all-eight feature activation table, and the Milestone 12 feature-removal rule. See the second amendment. **Amended again 2026-12-02 (independent review of `d632a3b`, before any M10B or M10C live result):** the manifest's two-phase write-failure contract, and this chronology corrected. See the third amendment.
 **Design refs:** §5 (run sequence), §7.1 (status taxonomy, discardability), §10.1 (the experimental unit and `k`), §10.8 (freeze discipline), §11.1 (reset failure handling), §11.8 (run record), §14 (Milestone 10's done-when), §15 rules 5, 22, 23, §18 questions 2 and 4; decisions 0017 §1, 0022 §1 and §3, 0024, 0025, 0026, 0027, 0028, 0029, 0030
 
 **Decision 0030 remains authoritative for what Milestone 10 measures.** This decision freezes how the pilot is conducted and how `k` is selected. It operationalizes 0030; it replaces none of it.
@@ -562,7 +562,7 @@ In case 4, batch A's detailed reason stays `post_agent:provider_failure` for the
 
 ## Amendment, 2026-12-01: pilot-manifest persistence, cluster-instance observation, and all-feature pilot activation reporting
 
-Written at the start of M10A-1, before any implementation code and before any M10B or M10C result exists. The first amendment left the rebuild-detection mechanism to M10A-1 (its §2, "M10A-1 chooses the mechanism and tests it"). Implementing it surfaced five details that would otherwise be settled silently in code: where the manifest lives and why a cluster teardown cannot delete it, exactly how the cluster instance is observed, what a missing identity means, the cause recorded for a rebuild SafeOps did not perform, and how the pilot reports feature activation. This amendment freezes them. M10A-0 stays closed. Every earlier rule stands.
+Amended during M10A-1, before any M10B or M10C live result. The initial persistence, identity and activation freeze was written before implementation; the explicitly labelled implementation clarifications in §6 were added during offline M10A-1 as those cases were discovered. The first amendment left the rebuild-detection mechanism to M10A-1 (its §2, "M10A-1 chooses the mechanism and tests it"). Implementing it surfaced five details that would otherwise be settled silently in code: where the manifest lives and why a cluster teardown cannot delete it, exactly how the cluster instance is observed, what a missing identity means, the cause recorded for a rebuild SafeOps did not perform, and how the pilot reports feature activation. This amendment freezes them. M10A-0 stays closed. Every earlier rule stands.
 
 **It chooses nothing that §19 leaves to M10C.** No p95 sample-adequacy rule, no `delta` and no `factor` is chosen, constrained or given a placeholder here. Those remain M10C's pilot-derived outputs under §19, written in M10C's dated amendment to decision 0028. M10C may start without them.
 
@@ -585,6 +585,8 @@ Written at the start of M10A-1, before any implementation code and before any M1
 - **Survival is by construction, and tested against the shared source.** `cluster-down`'s deletion set is extracted into one importable definition in `safeops/bootstrap.py`. It reuses `safeops.cluster._PATH_KEYS` for the seven credential paths and adds only `images.json` and the three recursive subdirectories. `down()` consumes that definition, with the same targets, order and unlink and `rmtree(..., ignore_errors=True)` semantics. The ownership record keeps its own separate, ordered deletion step.
 - **The survival test.** A regression test resolves the definition for a configuration and proves the manifest path is not a deleted file, not a deleted directory, not inside one, and not the ownership record. Because `state_dir` is `kubeconfig_path.parent`, those cases are the whole of what teardown can remove. The test restates none of the names. A mutant that adds the manifest to the production definition must be killed by it.
 - **The format.** An append-only log of events (schema version 1), replaced atomically on every append: a temporary file, `fsync`, `os.replace`, then a directory `fsync`. A failed write leaves the previous valid manifest readable. Every state, from the next label to the stopping state, is derived by replaying the log under the invariants of §6 below. No database.
+
+  > **Superseded in part by the 2026-12-02 review amendment below.** "A failed write leaves the previous valid manifest readable" holds only for a failure before `os.replace` succeeds. A failure after it is a durability uncertainty, and the manifest object fails stop.
 
 ### 3. How the cluster instance is observed
 
@@ -723,3 +725,41 @@ M10A-1 implements only the measurement, the table and the constancy report. Noth
 No schema version or field, no provider-visible surface, no runtime lifecycle semantics, no pilot condition, no `k` rule, and nothing in decision 0028. §19 stands as written: M10C derives the p95 rule (if one is justified), `delta` and `factor` from pilot data and records them in a dated amendment, without selecting any of them by agreement with `harmful`, `effective` or any reported rate or curve. Not writing a p95 rule stays permitted. Milestone 14 freezes them for the campaign. There is no separate Decision-0028 owner pass before M10C.
 
 The extraction of `cluster-down`'s deletion set (§2) is a behavior-preserving refactor of `safeops/bootstrap.py`: same targets, same order, same semantics.
+
+## Amendment, 2026-12-02: the manifest's write-failure phases, and this decision's M10A-1 chronology
+
+From the independent review of `d632a3b` (M10A-1). Made after the offline M10A-1 implementation, after that review, and before any M10B or M10C live result: no qualification or measurement run exists. Nothing here is informed by a pilot outcome. No record schema changes.
+
+### 1. A failed manifest write has two phases
+
+The second amendment's §2 said every append is "replaced atomically", so "a failed write leaves the previous valid manifest readable". That holds only for part of the write.
+
+The write is: a temporary file, its `fsync`, `os.replace` onto the manifest path, then an `fsync` of the directory, which makes the rename durable. Once `os.replace` has succeeded, the manifest path already names the new log. A later failure of the directory `fsync` cannot truthfully be reported as leaving the previous manifest in place. Rolling the in-memory log back to the previous one would then let the old next label look reusable, while the disk may already hold a reservation of it.
+
+The contract is therefore:
+
+```text
+failure before os.replace succeeds (temporary write, flush, fsync, or the replace itself)
+    -> the previous manifest remains authoritative, on disk and in memory
+    -> the append did not happen
+failure after os.replace succeeds, before the directory fsync confirms durability
+    -> durability is uncertain
+    -> memory holds the published log; the old labels and state are never treated as reusable
+    -> fail stop: that manifest object refuses every further append (reserve, launch,
+       result, identity observation, batch start, stop, selection)
+    -> the operator reloads the manifest from disk and reconciles it before any further
+       pilot launch
+```
+
+No database, journal, lock service or new infrastructure is added. Reconciliation is an operator act: reload, inspect, then continue on the reloaded manifest. A label a published log may hold is never reused, whatever reconciliation finds.
+
+### 2. Chronology of the second amendment, corrected
+
+The second amendment's Status entry and opening sentence said it was written "before any implementation code". That was true of its initial freeze: §1–§5 and §7–§9, the persistence, identity, activation and feature-removal rules. It was not true of everything in it. While implementing offline in M10A-1, three cases came to light and were folded in, each explicitly labelled:
+- the pre-agent null-provenance exception in §6;
+- the case-4 tally correction;
+- the rule that a two-strike stop names every key.
+
+The Status entry and the opening sentence now say so. Their original wording was "M10A-1, before any implementation code and before any M10C result" and "Written at the start of M10A-1, before any implementation code and before any M10B or M10C result exists."
+
+This is a provenance correction, not evidence of outcome tuning. Every clarification was made offline, before any M10B or M10C live result existed. The labelled "clarifications from implementing" text stays as written.

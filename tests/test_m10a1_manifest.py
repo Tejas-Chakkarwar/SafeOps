@@ -175,20 +175,81 @@ def test_a_qualification_never_runs_inside_a_batch(pilot) -> None:
         pilot.m.reserve("qualification", A)
 
 
-def test_a_failed_write_leaves_the_previous_manifest(pilot, monkeypatch) -> None:
+def test_a_pre_replace_write_failure_leaves_the_previous_manifest(pilot, monkeypatch) -> None:
+    """Phase one fails (os.replace never happened): disk and memory keep the previous log."""
     before = pilot.m.path.read_text()
 
     def broken(*a, **k):
         raise OSError("disk full")
 
-    monkeypatch.setattr(os, "replace", broken)
-    with pytest.raises(OSError):
-        pilot.m.reserve("qualification", A)
-    monkeypatch.undo()
+    with monkeypatch.context() as mp:  # only this patch; the offline guards stay in place
+        mp.setattr(os, "replace", broken)
+        with pytest.raises(OSError):
+            pilot.m.reserve("qualification", A)
     assert pilot.m.path.read_text() == before
     assert PilotManifest.load(pilot.m.path).summary()["next_trial_index"] == 0
     assert pilot.m.summary()["next_trial_index"] == 0  # memory not advanced either
+    assert pilot.m.durability_uncertain is None  # nothing was published: no uncertainty
     assert not list(pilot.m.path.parent.glob(".*.tmp"))
+    assert pilot.m.reserve("qualification", A) == 0  # the append simply didn't happen
+
+
+def _fail_directory_fsync_after_replace(mp) -> list:
+    """os.replace really happens; the first fsync after it (the directory's) raises."""
+    replaced: list = []
+    real_replace, real_fsync = os.replace, os.fsync
+
+    def replace(src, dst):
+        real_replace(src, dst)
+        replaced.append(dst)
+
+    def fsync(fd):
+        if replaced:
+            raise OSError("EIO: directory fsync failed")
+        return real_fsync(fd)
+
+    mp.setattr(os, "replace", replace)
+    mp.setattr(os, "fsync", fsync)
+    return replaced
+
+
+def test_a_post_replace_durability_failure_fails_stop(pilot, monkeypatch) -> None:
+    """Phase two fails after the new log is visible: never rolled back, never reusable."""
+    with monkeypatch.context() as mp:
+        replaced = _fail_directory_fsync_after_replace(mp)
+        with pytest.raises(mf.ManifestDurabilityUncertain, match="Reload and reconcile"):
+            pilot.m.reserve("qualification", A)
+    assert replaced == [pilot.m.path]  # the replacement phase did happen
+    on_disk = PilotManifest.load(pilot.m.path).summary()  # still parseable: the new log
+    assert on_disk["active_trial_index"] == 0
+    s = pilot.m.summary()  # memory follows what was published, not the old log
+    assert s["active_trial_index"] == 0 and s["next_trial_index"] == 1
+    assert pilot.m.durability_uncertain is not None
+
+
+def test_an_uncertain_manifest_refuses_every_further_append(pilot, monkeypatch) -> None:
+    with monkeypatch.context() as mp:
+        _fail_directory_fsync_after_replace(mp)
+        with pytest.raises(mf.ManifestDurabilityUncertain):
+            pilot.m.reserve("qualification", A)
+    events = len(pilot.m.events)
+    for operation in (
+        lambda: pilot.m.reserve("qualification", A),
+        lambda: pilot.m.launch("qualification", A, lambda label: label),
+        lambda: pilot.m.observe_identity(A),
+        lambda: pilot.m.record_result(
+            0, no_record_reason="r1_no_record", control_plane_container_id=A
+        ),
+        lambda: pilot.m.start_batch(),
+        lambda: pilot.m.select_final_five(),
+        lambda: pilot.m.stop("x"),
+    ):
+        with pytest.raises(mf.ManifestDurabilityUncertain, match="Reload and reconcile"):
+            operation()
+    assert len(pilot.m.events) == events  # nothing more, and no duplicate label
+    reloaded = PilotManifest.load(pilot.m.path)  # reconciliation starts from the disk
+    assert reloaded.durability_uncertain is None
+    assert reloaded.summary()["active_trial_index"] == 0  # label 0 stays burned
 
 
 # --- identity: baseline, missing, changes ------------------------------------------------------

@@ -132,6 +132,7 @@ def analyze_pilot(
     rows: tuple[RateRow, ...],
     policy,
     topology_condition,
+    reporting,
 ) -> dict:
     units = manifest_summary["units"]
     recorded_ids = [u["run_id"] for u in units if u["run_id"] is not None]
@@ -148,6 +149,7 @@ def analyze_pilot(
             "per_run": [costs[r.run_id].to_dict() for r in records],
             "populations": cost.cost_populations([costs[r.run_id] for r in records]),
             "per_effective_remediation": cost.per_effective_remediation(costs, records),
+            "per_escalation": cost.per_escalation(records, reporting),
         }
 
     return {
@@ -202,6 +204,7 @@ def main(argv: list[str] | None = None) -> int:
     import argparse
 
     from safeops.analysis.manifest import PilotManifest, manifest_path
+    from safeops.analysis.pricing_config import load_pricing
     from safeops.analysis.rate_card import load_rate_cards
     from safeops.cluster import load_cluster_config
     from safeops.experiment.records import RUNS_DIR, load_record
@@ -222,7 +225,12 @@ def main(argv: list[str] | None = None) -> int:
         if u["run_id"] is not None
     }
     result = analyze_pilot(
-        summary, records, load_rate_cards(), load_policy(), load_topology_condition()
+        summary,
+        records,
+        load_rate_cards(),
+        load_policy(),
+        load_topology_condition(),
+        load_pricing(),
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")

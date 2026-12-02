@@ -1,6 +1,6 @@
 # 0030 — Milestone 10: what the pilot measures, and how LLM cost is derived without entering the record
 
-**Status:** Accepted (2026-12-01), before Milestone 10. Settles how the pilot's cost number is computed, what else the pilot must report, and which carried requirements Milestone 10 discharges. Adds no field to any schema version. **Amended 2026-12-01 (review of `8277db9`):** §5's completeness rule is per priced class, not per attempt; the canonical rate edition and the `k` freeze are stated. See the amendment at the end. **Amended again 2026-12-01 (M10A-0 review):** §8's "0024 §7" row is a citation error; the Milestone 10 observation comes from 0024's 2026-11-23 late-window amendment. See the second amendment.
+**Status:** Accepted (2026-12-01), before Milestone 10. Settles how the pilot's cost number is computed, what else the pilot must report, and which carried requirements Milestone 10 discharges. Adds no field to any schema version. **Amended 2026-12-01 (review of `8277db9`):** §5's completeness rule is per priced class, not per attempt; the canonical rate edition and the `k` freeze are stated. See the amendment at the end. **Amended again 2026-12-01 (M10A-0 review):** §8's "0024 §7" row is a citation error; the Milestone 10 observation comes from 0024's 2026-11-23 late-window amendment. See the second amendment. **Amended 2026-12-02 (independent review of `d632a3b`):** §5's "cost per escalation" in the Phase A pilot, and the frozen escalation reporting constant. See the third amendment.
 **Design refs:** §10.1 (the experimental unit and `k`), §10.5 (metrics, one denominator), §10.8 (freeze discipline), §14 (Milestone 10's done-when, verbatim), §15 rules 3 and 5, §18 open questions 2 and 4; decisions 0021, 0022, 0024, 0025, 0026, 0027, 0028
 
 ## Why this exists
@@ -257,3 +257,21 @@ From the independent review of Milestone 10A-0 (decision 0031, `32f9a06`). A cit
 ### What this changes
 
 Nothing but the citation. No schema version or field, no runtime behavior, no Milestone 10 acceptance criterion, no provider-visible surface and no pilot condition changes. This adds no Milestone 10 work: the late-window observation was already the row's content.
+
+## Amendment, 2026-12-02: cost per escalation in the Phase A pilot, and the frozen escalation constant
+
+From the independent review of `d632a3b` (M10A-1), before any M10B or M10C live result. §5 lists "cost per escalation" among the outcome-conditioned figures, but nothing said what its denominator is in Milestone 10. M10A-1 reported cost per effective remediation and silently omitted cost per escalation. This amendment states the reading, so M10C can neither invent a denominator nor drop the item.
+
+- **The live pilot is Phase A, always-act** (design §10.2). The always-act gate never escalates: every Milestone 10 run's stored gate decision is `execute`, or the gate is not consulted at all. So Phase A has no strategy-driven live escalation.
+- **The Phase A denominator is zero, and the figure is not applicable.** Milestone 10 reports the live escalation count (0) and a dollar figure of null, with the status "not applicable until Phase B replay". It never reports a numeric zero, never divides by zero, and never derives an escalation count from `effective`, `harmful`, the gate features or the proposal status.
+- **Strategy-conditioned escalation cost belongs to Phase B offline replay.** A replayed escalate is scored with a fixed escalation cost (design §10.4). The replay is Milestone 13's. Strategy cost columns are downstream analysis and report work (Milestones 13 and 15).
+- **The fixed reporting constant is the frozen design's value:**
+  - design §5 says escalation cost "is one unit of human intervention, set in `config/pricing.yaml` as `escalation_cost_units: 1.0`";
+  - that file was absent at `d632a3b`, and is now created verbatim from the design, with that one key and value (a YAML float);
+  - this implements an existing frozen requirement; it is not a new methodology choice;
+  - the value is a count of human-intervention units, never dollars;
+  - the pilot analysis shows it beside the null dollar figure, labelled as such, and keeps LLM dollar cost and human-intervention units apart;
+  - provider token prices stay in the rate card (§4), not in this file.
+- **`pricing.yaml` is a reporting-constant config, not a decision-policy input.** It is never read by the agent, the extractor or any gate, and it never shifts a point on the risk-automation curve (design §5). Analysis reads it through the repository's existing strict loader, `safeops.policy.read_policy_file`, for deterministic parsing, duplicate-key rejection and the sha256 of its exact bytes. That choice of loader makes it no more a policy input than it was.
+
+No provider request, run record, gate behavior or live pilot procedure changes.

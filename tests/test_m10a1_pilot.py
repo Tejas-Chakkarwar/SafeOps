@@ -105,6 +105,9 @@ def test_the_full_analysis_is_offline_deterministic_and_labelled(world, tmp_path
         )
     assert selected["populations"]["cost_complete_runs"]["observed_usd"]["n"] == 0
     assert selected["per_effective_remediation"]["usd_per_effective_remediation"] is None
+    escalation = selected["per_escalation"]
+    assert escalation["live_escalation_count"] == 0 and escalation["usd_per_escalation"] is None
+    assert escalation["escalation_cost_units"] == 1.0
     assert selected["populations"]["rate_cards"][0]["effective_date"] == "2026-10-07"
 
     effects = r["selection_effects"]
@@ -142,7 +145,7 @@ def test_the_analysis_refuses_a_manifest_run_with_no_record(world, tmp_path) -> 
 def test_analyze_pilot_names_missing_records(world) -> None:
     m, _ = world
     with pytest.raises(ValueError, match="no record file"):
-        pilot.analyze_pilot(m.summary(), {}, load_rate_cards(), load_policy(), None)
+        pilot.analyze_pilot(m.summary(), {}, load_rate_cards(), load_policy(), None, None)
 
 
 def test_report_py_is_still_the_milestone_15_stub() -> None:

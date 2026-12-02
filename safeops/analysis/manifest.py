@@ -5,9 +5,16 @@ stopping state and the selected five live here, outside every record schema.
 
 **Shape.** An append-only event log, `.safeops/pilot-manifest.json` (gitignored local state,
 outside `cluster-down`'s deletion set by construction: M10A-1 amendment §2). Every append
-replays the whole log under the invariants below and is written atomically (temporary file,
-fsync, `os.replace`, directory fsync), so a failed write leaves the previous valid manifest
-readable. Entries are never edited or removed; every state is derived by replay.
+replays the whole log under the invariants below and is written in two phases (decision 0031,
+2026-12-02 review amendment):
+- **publish**: temporary file, fsync, `os.replace`. A failure here leaves the previous manifest
+  authoritative, on disk and in memory: the append did not happen.
+- **durability**: fsync of the directory that now names the new file. A failure here comes
+  after the new log is already visible, so the append is neither rolled back nor known
+  durable. The object fails stop: it keeps the published log in memory (never the old
+  labels as reusable) and refuses every further append until the manifest is reloaded and
+  reconciled.
+Entries are never edited or removed; every state is derived by replay.
 
 **Write-forward.** A label is reserved, and the reservation is durable, before its unit is
 launched. One active attempt at a time. Labels are 0, 1, 2, ... and never reused, whatever
@@ -76,6 +83,12 @@ SURFACE_FIELDS = (
 
 class ManifestError(ValueError):
     """An impossible transition or a malformed manifest: refused, never repaired."""
+
+
+class ManifestDurabilityUncertain(ManifestError):
+    """The new log was published (`os.replace` succeeded), but the directory fsync that makes
+    the rename durable did not complete. Whether the append survives a crash is unknown, so
+    this manifest object accepts nothing further: reload and reconcile before any launch."""
 
 
 def manifest_path(state_dir: Path) -> Path:
@@ -521,7 +534,9 @@ def replay(events: list) -> State:
 # --- the file ---------------------------------------------------------------------------------
 
 
-def _atomic_write(path: Path, text: str) -> None:
+def _publish(path: Path, text: str) -> None:
+    """Phase one: the new content replaces `path` atomically, or nothing changes (the
+    temporary file is removed and the previous manifest stands)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
@@ -533,6 +548,10 @@ def _atomic_write(path: Path, text: str) -> None:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def _sync_directory(path: Path) -> None:
+    """Phase two: make the rename durable. Called only after a successful publish."""
     dfd = os.open(path.parent, os.O_RDONLY)
     try:
         os.fsync(dfd)
@@ -545,6 +564,7 @@ class PilotManifest:
         self.path = Path(path)
         self.events = events
         self.state = replay(events)
+        self.durability_uncertain: str | None = None  # set when a publish wasn't made durable
 
     @classmethod
     def create(cls, path: Path) -> PilotManifest:
@@ -570,22 +590,39 @@ class PilotManifest:
             raise ManifestError(f"{path}: unknown format {raw['format']!r} {raw['version']!r}")
         return cls(path, raw["events"])
 
+    def _text(self, events: list) -> str:
+        body = {"format": FORMAT, "version": FORMAT_VERSION, "events": events}
+        return json.dumps(body, indent=2, sort_keys=True) + "\n"
+
+    def _make_durable(self) -> None:
+        """Phase two. On failure the published log stands, unconfirmed: fail stop."""
+        try:
+            _sync_directory(self.path)
+        except BaseException as exc:
+            self.durability_uncertain = (
+                f"{self.path}: the new manifest was published but its directory fsync failed"
+                f" ({type(exc).__name__}: {exc}); whether it is durable is unknown. Reload and"
+                " reconcile the manifest before any further pilot launch; never reuse a label"
+                " it may hold."
+            )
+            if isinstance(exc, Exception):
+                raise ManifestDurabilityUncertain(self.durability_uncertain) from exc
+            raise
+
     def _write(self) -> None:
-        body = {"format": FORMAT, "version": FORMAT_VERSION, "events": self.events}
-        _atomic_write(self.path, json.dumps(body, indent=2, sort_keys=True) + "\n")
+        _publish(self.path, self._text(self.events))
+        self._make_durable()
 
     def _append(self, event: dict) -> State:
-        """Validate the event by replaying the whole log with it, persist, then adopt it."""
+        """Validate the event by replaying the whole log with it, publish, then make durable.
+        Memory rolls back only when nothing was published."""
+        if self.durability_uncertain is not None:
+            raise ManifestDurabilityUncertain(self.durability_uncertain)
         events = [*self.events, event]
         state = replay(events)
-        previous = self.events
-        self.events = events
-        try:
-            self._write()
-        except BaseException:
-            self.events = previous
-            raise
-        self.state = state
+        _publish(self.path, self._text(events))  # raises with disk and memory unchanged
+        self.events, self.state = events, state  # published: memory follows the disk
+        self._make_durable()
         return state
 
     # --- operations ---

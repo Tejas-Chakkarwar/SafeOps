@@ -6637,3 +6637,49 @@ old = '''
 CLUSTER_DOWN_STATE_FILES = ("images.json",)'''
 new = '''
 CLUSTER_DOWN_STATE_FILES = ("images.json", "pilot-manifest.json")'''
+
+# --- Post-M10A-1 independent-review closure (decisions 0030 and 0031, 2026-12-02 amendments) ---
+# Pure killers over temporary files and synthetic records: no cluster, Docker or provider.
+
+[[mutant]]
+id = "M10R-1"
+source = "0031 2026-12-02 review amendment: an uncertain manifest fails stop"
+target = "safeops/analysis/manifest.py"
+guard = "a manifest whose publish wasn't made durable refuses every further append"
+kills = [
+    "tests/test_m10a1_manifest.py::test_an_uncertain_manifest_refuses_every_further_append",
+]
+old = '''
+        if self.durability_uncertain is not None:
+            raise ManifestDurabilityUncertain(self.durability_uncertain)'''
+new = '''
+        if False:
+            raise ManifestDurabilityUncertain(self.durability_uncertain)'''
+
+[[mutant]]
+id = "M10R-2"
+source = "0031 2026-12-02 review amendment: a published log is never rolled back in memory"
+target = "safeops/analysis/manifest.py"
+guard = "after a successful replace, memory holds the published log even if durability fails"
+kills = [
+    "tests/test_m10a1_manifest.py::test_a_post_replace_durability_failure_fails_stop",
+]
+old = '''
+        self.events, self.state = events, state  # published: memory follows the disk
+        self._make_durable()'''
+new = '''
+        self._make_durable()
+        self.events, self.state = events, state'''
+
+[[mutant]]
+id = "M10R-3"
+source = "0030 2026-12-02 review amendment: Phase A cost per escalation is not applicable"
+target = "safeops/analysis/cost.py"
+guard = "zero live escalations give a null dollar figure, never zero"
+kills = [
+    "tests/test_m10a1_escalation.py::test_phase_a_has_no_live_escalation_and_no_dollar_figure",
+]
+old = '''
+        "usd_per_escalation": None,'''
+new = '''
+        "usd_per_escalation": "0",'''
