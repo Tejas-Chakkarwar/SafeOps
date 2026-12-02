@@ -1,6 +1,6 @@
 # 0031 — Milestone 10 pilot protocol, retry accounting, and repeat-count selection
 
-**Status:** Accepted (2026-12-01), Milestone 10A-0. A methodology freeze written before any Milestone 10 code, rate card, provider request, cluster access or pilot run. The rules in §6–§12 and the two rebuild and interrupt rules in §8.5 are owner decisions of 2026-12-01. Adds no field to any schema version and changes no provider-visible surface.
+**Status:** Accepted (2026-12-01), Milestone 10A-0. A methodology freeze written before any Milestone 10 code, rate card, provider request, cluster access or pilot run. The rules in §6–§12 and the two rebuild and interrupt rules in §8.5 are owner decisions of 2026-12-01. Adds no field to any schema version and changes no provider-visible surface. **Amended 2026-12-01 (M10A-0 review):** the manifest records whether a cluster rebuild occurred, and rebuild invalidations share one stopping family. See the amendment at the end.
 **Design refs:** §5 (run sequence), §7.1 (status taxonomy, discardability), §10.1 (the experimental unit and `k`), §10.8 (freeze discipline), §11.1 (reset failure handling), §11.8 (run record), §14 (Milestone 10's done-when), §15 rules 5, 22, 23, §18 questions 2 and 4; decisions 0017 §1, 0022 §1 and §3, 0024, 0025, 0026, 0027, 0028, 0029, 0030
 
 **Decision 0030 remains authoritative for what Milestone 10 measures.** This decision freezes how the pilot is conducted and how `k` is selected. It operationalizes 0030; it replaces none of it.
@@ -242,6 +242,8 @@ batch B: post_agent:provider_failure -> invalidated
 batch C: MUST NOT start automatically
 ```
 
+> **Extended by the 2026-12-01 amendment below:** an invalidation with a recorded cluster rebuild also counts one strike in the `cluster_rebuild` family, taken from the manifest's rebuild record, never from reason strings.
+
 The same holds for `reset_verified_false` twice, or any other reason twice. Then:
 1. preserve every record;
 2. stop M10C;
@@ -302,6 +304,8 @@ It retains, at least:
 - each batch's invalidation reasons;
 - every repeated-cause stop (§10.1) and every repeated-invalidation stop (§10.2);
 - the completed measurement `run_id`s, and the final selected five.
+
+> **Extended by the 2026-12-01 amendment below:** every attempted unit also records `cluster_rebuilt` and `rebuild_trigger`.
 
 Membership is never reconstructed afterwards from timestamps, proposal success, effectiveness, harm, cohort-G membership, cost completeness or how good the results look. M10A-1 owns the representation and its readiness checks.
 
@@ -475,3 +479,83 @@ The strict single-JSON-object output contract (0025 D§3.3) is unchanged. Milest
 ## 24. Acceptance of this decision
 
 M10A-0 is complete when this decision is reviewed, committed and pushed with green CI, with no change outside `docs/decisions/`. M10A-1 then implements §12, §17, §18–§21 and the 0030 analysis offline; M10B and M10C execute §4–§16 live. Milestone 10 itself is accepted under 0030 §11, read with this decision's definitions of a completed measurement run (§7) and of the variance and `k` (§13–§16).
+
+## Amendment, 2026-12-01: record rebuild occurrence and group rebuild invalidations by lifecycle fact
+
+From the independent review of `32f9a06`. §8.5 and §9 make a quarantine rebuild a testbed-instance discontinuity that invalidates the candidate batch. But §12's manifest never records whether a rebuild actually happened. So the rule could only be applied by inferring a rebuild from a discard cause, a reason string or `reset_verified`, and none of those determines it. This amendment records the lifecycle fact directly and groups the stopping rule on it. Every other rule of this decision stands unchanged.
+
+### 1. Why the fact must be recorded, not inferred
+
+Verified in `safeops/experiment/runner.py` and `safeops/environment/manager.py` at `32f9a06`:
+
+- **`pre_run_dirty`.** It is a pre-agent discard, recorded first, then always quarantined and rebuilt (`_finalize_then_recover(..., recover=self._quarantine)`). The unit is pre-agent and individually replaceable (§8.1), and the rebuild still changes the cluster instance.
+- **A completed run with `reset_verified == false`.** It is recorded, then `_recover_if_dirty` quarantines and rebuilds before reuse.
+- **A post-agent discard.** `_handle_failure` runs the same post-run cleanup (`_cleanup`), records `reset_verified`, finalizes, then recovers if dirty. So `post_agent:provider_failure` with a clean cleanup has **no** rebuild, while the same discard with a dirty cleanup **does**.
+- **Recovery can be skipped.** If an interrupt is captured during cleanup, the record is written with `reset_verified: false` and no rebuild happens (`_finalize_then_recover` skips recovery when `interrupt` is set). The next pre-run check finds the dirt instead.
+- **A rebuild can fail.** Then `QuarantineFailed` halts the worker, which is already an immediate stop (§10.3).
+
+So `reset_verified == false` does not always mean a rebuild, and a post-agent cause says nothing either way. Only the lifecycle itself does.
+
+### 2. New external-manifest metadata
+
+For every attempted pilot unit (qualification or measurement) whose lifecycle result is available, the manifest records:
+
+```text
+cluster_rebuilt:  bool          # the supported quarantine-and-rebuild path actually recreated
+                                # the kind-cluster testbed instance before further use
+rebuild_trigger:  str | null    # why; null exactly when cluster_rebuilt is false
+                                #   pre_run_dirty
+                                #   post_run_reset_failed       (a completed run, reset_verified false)
+                                #   post_agent_cleanup_dirty    (a post-agent discard whose cleanup was not clean)
+```
+
+- **When it is set.** After the unit's lifecycle has finished, including any recovery, and before the next label is launched. An R1 no-record unit has `cluster_rebuilt: false` (nothing ran). A rebuild that failed is `cluster_rebuilt: false`, and the halted worker is recorded as the §10.3 stop.
+- **How it is observed.** M10A-1 records it from the lifecycle directly, for example from whether `EnvironmentManager.quarantine_and_rebuild` ran to a verified-clean finish, or from the control-plane container ID that `cluster-up` pins in `.safeops/cluster-identity.json` changing across the unit (decision 0022 §2). It is never inferred from the discard cause, the invalidation reason string or `reset_verified`. M10A-1 chooses the mechanism and tests it.
+- **The trigger set is deliberately small.** It is for diagnosis and provenance, not a taxonomy. A rebuild from any other path is recorded with a short, specific trigger and reviewed.
+
+### 3. Invalidation keyed on the recorded fact
+
+**A unit with `cluster_rebuilt == true` invalidates the current candidate batch,** whatever else is true of it. This restates §8.5 and §9 on the recorded fact. The detailed invalidation reasons of §10.2 are still recorded unchanged (`quarantine_rebuild:pre_run_dirty`, `reset_verified_false`, `post_agent:<cause>`, `surface_change:<what>`, `operator_abort:no_record`), for diagnosis, audit, reporting and the selection-effect analysis.
+
+A `pre_run_dirty` unit is therefore, all at once:
+- pre-agent and individually replaceable (§8.1);
+- one occurrence toward the same-cause stop (§10.1);
+- `cluster_rebuilt: true`, `rebuild_trigger: pre_run_dirty`;
+- an invalidation of the current batch;
+- one `cluster_rebuild` strike (§4 below).
+
+These facts are not contradictory.
+
+### 4. The repeated-invalidation stop, with one rebuild family
+
+§10.2's two-strike rule now counts, for each invalidated candidate batch:
+
+- **one strike under each of its detailed reasons**, as before;
+- **one strike under the family `cluster_rebuild`** when the manifest records `cluster_rebuilt == true` for the event that invalidated it.
+
+```text
+invalidation_family = cluster_rebuild   iff   cluster_rebuilt == true
+```
+
+When any detailed reason, or the `cluster_rebuild` family, reaches two strikes, a further candidate batch does not start automatically, and §10.2's stop applies.
+
+- The family comes only from the recorded `cluster_rebuilt`. It is never derived from reason-string matching (for example a `quarantine_rebuild:` prefix), and `reset_verified_false` is never assumed to imply it.
+- There is no global invalidation counter. An invalidation with `cluster_rebuilt == false` keeps exactly the existing per-reason semantics. A `surface_change:<what>` is not a rebuild unless the lifecycle actually rebuilt the cluster.
+- The purpose is narrow: different detailed causes that produce the same physical testbed discontinuity must not evade the two-strike stop because their reason strings differ.
+- §10.1's replaceable-event stop (the same pre-agent cause or `r1_no_record`, three times in one batch) is unchanged and independent of this family.
+
+### 5. Worked cases
+
+| Case | Batch A | Batch B | Strikes | Result |
+|---|---|---|---|---|
+| 1 | `pre_run_dirty`, pre-agent, rebuilt; reason `quarantine_rebuild:pre_run_dirty` | completed, `reset_verified` false, rebuilt; reason `reset_verified_false` | `cluster_rebuild` 2 | **stop**; no automatic third batch |
+| 2 | `post_agent:provider_failure`, cleanup clean, not rebuilt | `reset_verified_false`, rebuilt | `post_agent:provider_failure` 1, `reset_verified_false` 1, `cluster_rebuild` 1 | both invalidated; no two-strike stop |
+| 4 | `post_agent:provider_failure`, cleanup dirty, rebuilt (`post_agent_cleanup_dirty`) | completed, `reset_verified` false, rebuilt (`post_run_reset_failed`) | `post_agent:provider_failure` 1, `reset_verified_false` 1, `cluster_rebuild` 2 | **stop**; no automatic third batch |
+
+**Case 3**, inside one candidate batch: `injection_failed` pre-agent three times. Occurrences 1 and 2 are replaced, and the third stops M10C (§10.1). No rebuild is involved: `injection_failed` leaves the fault for the next pre-run reset.
+
+In case 4, batch A's detailed reason stays `post_agent:provider_failure` for the selection-effect report. Because its post-run cleanup actually rebuilt the cluster, the same event also contributes a `cluster_rebuild` strike.
+
+### 6. No schema change
+
+`cluster_rebuilt`, `rebuild_trigger` and `invalidation_family` are external pilot-manifest and analysis metadata. They are not fields of `RunRecordV1`, `RunRecordV2`, `RunRecordV3` or `ProvenanceV3`, nor of the discard-reason schema. Version 3 stays final, there is no version 4, and no schema code changes.

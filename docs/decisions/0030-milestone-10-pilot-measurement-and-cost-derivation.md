@@ -1,6 +1,6 @@
 # 0030 — Milestone 10: what the pilot measures, and how LLM cost is derived without entering the record
 
-**Status:** Accepted (2026-12-01), before Milestone 10. Settles how the pilot's cost number is computed, what else the pilot must report, and which carried requirements Milestone 10 discharges. Adds no field to any schema version. **Amended 2026-12-01 (review of `8277db9`):** §5's completeness rule is per priced class, not per attempt; the canonical rate edition and the `k` freeze are stated. See the amendment at the end.
+**Status:** Accepted (2026-12-01), before Milestone 10. Settles how the pilot's cost number is computed, what else the pilot must report, and which carried requirements Milestone 10 discharges. Adds no field to any schema version. **Amended 2026-12-01 (review of `8277db9`):** §5's completeness rule is per priced class, not per attempt; the canonical rate edition and the `k` freeze are stated. See the amendment at the end. **Amended again 2026-12-01 (M10A-0 review):** §8's "0024 §7" row is a citation error; the Milestone 10 observation comes from 0024's 2026-11-23 late-window amendment. See the second amendment.
 **Design refs:** §10.1 (the experimental unit and `k`), §10.5 (metrics, one denominator), §10.8 (freeze discipline), §14 (Milestone 10's done-when, verbatim), §15 rules 3 and 5, §18 open questions 2 and 4; decisions 0021, 0022, 0024, 0025, 0026, 0027, 0028
 
 ## Why this exists
@@ -147,6 +147,8 @@ Each is counted and reported next to the others, with the retry rate, so a reade
 | 0022 §3 | Pilot runs proceed without an image lock, flagged and excluded. 0021 §4's pre-pilot drift check stays superseded. |
 | §18 Q4 | Report whether `persistence_risk` is always zero; if so it is removed from v1. |
 
+> **Corrected by the second 2026-12-01 amendment below.** The "0024 §7" row cites the wrong source. 0024 §7 (startup probes) is not a Milestone 10 requirement; the observation this row describes is from 0024's 2026-11-23 late-window amendment.
+
 ## 9. What Milestone 10 may not do
 
 - Write a dollar figure, a rate, or a rate-card identifier into any run record.
@@ -232,3 +234,26 @@ Repricing the same corpus under a later edition is permitted as a **secondary an
 §1 calls Milestone 10 "the first runs where the whole chain executes end to end with a real model". That is accurate as 0027 currently scopes Milestone 9B-3, whose live acceptance is one multi-turn investigation with two tools inside a 12-request ceiling, plus the final cache proof and the live-cluster proof. Those prove the **provider boundary and the cluster boundary separately**. No fault is injected, no gate runs, and no remediation is executed or verified.
 
 The distinction that matters is nonetheless **acceptance evidence against pilot measurement**, not first-ever live execution, and §1 is read that way: Milestone 10 is the first **pilot measurement** of the whole chain end to end with a real model. If 9B-3 is ultimately scoped to run one complete chain live, the sharpened reading is the one that holds and §1's original phrasing does not.
+
+## Amendment, 2026-12-01: correct the Decision-0024 Milestone-10 carry-forward
+
+From the independent review of Milestone 10A-0 (decision 0031, `32f9a06`). A citation and scope correction. §8's table is left as written, with a pointer to this amendment beneath it.
+
+### The error
+
+§8's row labelled **"0024 §7"** reads: "Startup probes: report whether the condition 0024 §7 expects not to occur under normal experimental timing ever occurs." It joins two different parts of decision 0024 under the wrong citation.
+
+- **0024 §7 is the startup-probe limitation.** Startup probes are projected in snapshots but are not part of the frozen Milestone 7 probe-removal harm rule, so removing one is not Milestone 7 harm. §7 ends: "Revisit this only in the post-pilot design revision", and records "a known frozen-scope limitation". It asks Milestone 10 to measure nothing.
+- **The condition 0024 "expects not to occur under normal experimental timing" is in its Amendment, 2026-11-23: a started window that closes after the recovery deadline.** A recovery window is started only when it fits inside the remaining recovery budget, but under decision 0009's polling allowance it could still close after the 120 s deadline. That amendment states the current expectation that this does not happen under normal experimental timing, and that "Milestone 10's pilot must report whether it ever does."
+
+### The corrected carry-forward
+
+- **The decision-0024 §7 startup-probe limitation is not a Milestone 10 measurement requirement.** It stays deferred to the post-pilot design revision, as 0024 §7 says.
+- **The decision-0024 observation Milestone 10 carries is the late-recovery-window one**, from 0024's 2026-11-23 amendment: report whether a recovery window that started within the permitted recovery budget ever closes after the recovery deadline under normal experimental timing.
+- **How it is measured** is in decision 0031 §18: the run is an `infrastructure_failure` discard at stage `effectiveness`, whose `discard_reason.error` names the late-window amendment and whose last stored recovery window carries the late `closed_at_s`. Decision 0031 §18 reached the same reading independently.
+
+§11 item 7 ("every carried requirement in §8 is discharged or explicitly re-carried with a reason") reads the 0024 row as corrected here.
+
+### What this changes
+
+Nothing but the citation. No schema version or field, no runtime behavior, no Milestone 10 acceptance criterion, no provider-visible surface and no pilot condition changes. This adds no Milestone 10 work: the late-window observation was already the row's content.
