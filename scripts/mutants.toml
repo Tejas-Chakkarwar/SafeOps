@@ -6289,3 +6289,351 @@ old = '''
                 proc = _run('''
 new = '''
                 proc = subprocess.run('''
+
+# --- Milestone 10A-1: offline pilot analysis, rate card and manifest (decisions 0030, 0031) -----
+# Every killer is a pure test over synthetic records, temporary files or fabricated container
+# IDs: none can reach the cluster, Docker, cluster-up/down or the provider under its mutant.
+
+[[mutant]]
+id = "M10A1-1"
+source = "0030 §4 (M10A-1): uncached input is total input minus both cache counters"
+target = "safeops/analysis/cost.py"
+guard = "uncached input subtracts the cache write and the cache read"
+kills = [
+    "tests/test_m10a1_cost.py::test_a_fully_known_response_splits_into_four_classes",
+]
+old = '''
+        uncached = tokens_in - cache_write - cache_read'''
+new = '''
+        uncached = tokens_in - cache_write'''
+
+[[mutant]]
+id = "M10A1-2"
+source = "0030 amendment §1 (M10A-1): an unknown class is unrecoverable, never zero"
+target = "safeops/analysis/cost.py"
+guard = "an unknown cache counter stays unknown"
+kills = [
+    "tests/test_m10a1_cost.py::test_one_unknown_cache_counter_keeps_the_other_classes",
+]
+old = '''
+    return AttemptTokens(uncached, cache_write, cache_read, tokens_out)'''
+new = '''
+    return AttemptTokens(uncached, cache_write or 0, cache_read or 0, tokens_out)'''
+
+[[mutant]]
+id = "M10A1-3"
+source = "0030 amendment §1 (M10A-1): measured cost sums every recoverable class"
+target = "safeops/analysis/cost.py"
+guard = "an incomplete attempt's recoverable classes are still priced"
+kills = [
+    "tests/test_m10a1_cost.py::test_an_unknown_cache_counter_keeps_its_recoverable_classes",
+]
+old = '''
+        if not t.complete:
+            unknown_attempts += 1'''
+new = '''
+        if not t.complete:
+            unknown_attempts += 1
+            continue'''
+
+[[mutant]]
+id = "M10A1-4"
+source = "0030 amendment §1 (M10A-1): cost_complete iff no usage-incomplete attempt"
+target = "safeops/analysis/cost.py"
+guard = "cost_complete is unknown_usage_attempts == 0"
+kills = [
+    "tests/test_m10a1_cost.py::test_a_complete_run_sums_its_classes",
+]
+old = '''
+        return self.unknown_usage_attempts == 0'''
+new = '''
+        return self.unknown_usage_attempts != 0'''
+
+[[mutant]]
+id = "M10A1-5"
+source = "0030 amendment §2 (M10A-1): the edition effective at started_at"
+target = "safeops/analysis/rate_card.py"
+guard = "only editions effective on the run's date apply"
+kills = [
+    "tests/test_m10a1_cost.py::test_an_edition_applies_on_and_after_its_effective_date",
+]
+old = '''
+    applicable = [r for r in matching if r.effective_date <= day]'''
+new = '''
+    applicable = matching'''
+
+[[mutant]]
+id = "M10A1-6"
+source = "0030 §3 (M10A-1): the rate lookup is keyed on the pricing scope"
+target = "safeops/analysis/rate_card.py"
+guard = "a rate for another pricing scope is never used"
+kills = [
+    "tests/test_m10a1_cost.py::test_a_wrong_provider_model_ttl_or_scope_is_never_priced[scope]",
+]
+old = '''
+    matching = [r for r in rows if _key(r) == key]'''
+new = '''
+    matching = [r for r in rows if (r.provider, r.model, r.cache_ttl) == (provider, model, cache_ttl)]'''
+
+[[mutant]]
+id = "M10A1-7"
+source = "0031 §17 (M10A-1): a logical call's initial attempt is not a retry"
+target = "safeops/analysis/ledger.py"
+guard = "retries per logical call are its attempts minus one"
+kills = [
+    "tests/test_m10a1_ledger.py::test_retries_are_reconstructed_per_logical_call[r]",
+]
+old = '''
+    retries = [len(call) - 1 for call in calls]'''
+new = '''
+    retries = [len(call) for call in calls]'''
+
+[[mutant]]
+id = "M10A1-8"
+source = "0031 §17.2 (M10A-1): the aggregate retry rate is pooled"
+target = "safeops/analysis/ledger.py"
+guard = "the pooled denominator is total logical calls, not a count of runs"
+kills = [
+    "tests/test_m10a1_ledger.py::test_the_pooled_rate_is_total_over_total_not_a_mean_of_rates",
+]
+old = '''
+        logical_call_count=sum(s.logical_call_count for s in stats),'''
+new = '''
+        logical_call_count=sum(1 for s in stats if s.logical_call_count),'''
+
+[[mutant]]
+id = "M10A1-9"
+source = "0031 §17.4 (M10A-1): response-budget terminations use the imported prefix"
+target = "safeops/analysis/ledger.py"
+guard = "the response-budget count uses the adapter's prefix, never a copied literal"
+kills = [
+    "tests/test_m10a1_ledger.py::test_similar_text_is_not_counted[longer-name]",
+    "tests/test_m10a1_ledger.py::test_the_cap_and_the_budget_prefix_are_imported_never_copied",
+]
+old = '''
+        and reason.error.startswith(PROVIDER_RESPONSE_BUDGET_ERROR_PREFIX)'''
+new = '''
+        and reason.error.startswith("ProviderResponseBudgetExceeded")'''
+
+[[mutant]]
+id = "M10A1-10"
+source = "0031 M10A-1 amendment §7: cohort G is the stored in_cohort_g field"
+target = "safeops/analysis/activation.py"
+guard = "activation reads the stored in_cohort_g, never a re-derived predicate"
+kills = [
+    "tests/test_m10a1_activation_signature.py::test_all_eight_rows_over_cohort_g_ignoring_everything_else",
+    "tests/test_m10a1_activation_signature.py::test_the_population_is_the_stored_in_cohort_g_field_only",
+]
+old = '''
+    return [r for r in records if r.in_cohort_g]'''
+new = '''
+    return [r for r in records if r.proposal_status == "valid_action"]'''
+
+[[mutant]]
+id = "M10A1-11"
+source = "0031 M10A-1 amendment §7: the activation denominator is cohort G"
+target = "safeops/analysis/activation.py"
+guard = "activation is computed over cohort G, not every record"
+kills = [
+    "tests/test_m10a1_activation_signature.py::test_all_eight_rows_over_cohort_g_ignoring_everything_else",
+]
+old = '''
+    members = cohort_g(records)'''
+new = '''
+    members = list(records)'''
+
+[[mutant]]
+id = "M10A1-12"
+source = "0031 M10A-1 amendment §7: an empty population is null, never zero"
+target = "safeops/analysis/activation.py"
+guard = "with no cohort-G observation the non-zero rate is null"
+kills = [
+    "tests/test_m10a1_activation_signature.py::test_zero_observations_are_null_not_zero_rates",
+]
+old = '''
+        "nonzero_rate": None if n == 0 else nonzero / n,'''
+new = '''
+        "nonzero_rate": 0.0 if n == 0 else nonzero / n,'''
+
+[[mutant]]
+id = "M10A1-13"
+source = "0031 §14 (M10A-1): a 4/1 partition selects k = 7"
+target = "safeops/analysis/signature.py"
+guard = "4/1 gives k = 7, not the ceiling"
+kills = [
+    "tests/test_m10a1_activation_signature.py::test_every_five_run_partition[4/1]",
+]
+old = '''
+K_BY_PARTITION = {(5,): 5, (4, 1): 7}'''
+new = '''
+K_BY_PARTITION = {(5,): 5}'''
+
+[[mutant]]
+id = "M10A1-14"
+source = "0031 §14 (M10A-1): a 3/2 partition selects the ceiling"
+target = "safeops/analysis/signature.py"
+guard = "3/2 gives k = 10, never 7"
+kills = [
+    "tests/test_m10a1_activation_signature.py::test_every_five_run_partition[3/2]",
+]
+old = '''
+K_BY_PARTITION = {(5,): 5, (4, 1): 7}'''
+new = '''
+K_BY_PARTITION = {(5,): 5, (4, 1): 7, (3, 2): 7}'''
+
+[[mutant]]
+id = "M10A1-15"
+source = "0031 §8.3, §13 (M10A-1): provider_failure is never a signature"
+target = "safeops/analysis/signature.py"
+guard = "a provider_failure status is refused as a signature"
+kills = [
+    "tests/test_m10a1_activation_signature.py::test_a_provider_failure_status_is_refused_even_if_presented_as_completed",
+]
+old = '''
+    if status == ProposalStatus.PROVIDER_FAILURE:'''
+new = '''
+    if status == ProposalStatus.PROVIDER_FAILURE and False:'''
+
+[[mutant]]
+id = "M10A1-16"
+source = "0031 §5 (M10A-1): every pilot label is used once"
+target = "safeops/analysis/manifest.py"
+guard = "replay refuses a reused trial_index"
+kills = [
+    "tests/test_m10a1_manifest.py::test_labels_are_monotonic_and_burned_whatever_happened",
+]
+old = '''
+    if label != expected or isinstance(label, bool):'''
+new = '''
+    if label > expected or isinstance(label, bool):'''
+
+[[mutant]]
+id = "M10A1-17"
+source = "0031 §12 (M10A-1): the manifest is written forward"
+target = "safeops/analysis/manifest.py"
+guard = "the reservation is durable before the unit is launched"
+kills = [
+    "tests/test_m10a1_manifest.py::test_a_reservation_is_durable_before_the_unit_launches",
+]
+old = '''
+        label = self.reserve(role, observed_control_plane_container_id)
+        return label, start(label)'''
+new = '''
+        label = 0 if not self.state.units else self.state.units[-1].label + 1
+        result = start(label)
+        self.reserve(role, observed_control_plane_container_id)
+        return label, result'''
+
+[[mutant]]
+id = "M10A1-18"
+source = "0031 M10A-1 amendment §3: a changed control-plane ID is a rebuild"
+target = "safeops/analysis/manifest.py"
+guard = "an identity transition after a unit is never ignored"
+kills = [
+    "tests/test_m10a1_manifest.py::test_a_known_lifecycle_rebuild",
+]
+old = '''
+        _attribute_rebuild(s, unit, observed)'''
+new = '''
+        s.last_known_id = observed'''
+
+[[mutant]]
+id = "M10A1-19"
+source = "0031 M10A-1 amendment §4: reset_verified false never implies a rebuild"
+target = "safeops/analysis/manifest.py"
+guard = "the same ID means no rebuild, even with reset_verified false"
+kills = [
+    "tests/test_m10a1_manifest.py::test_reset_verified_false_without_an_id_change_is_no_rebuild",
+]
+old = '''
+        unit.cluster_rebuilt, unit.rebuild_trigger = False, None'''
+new = '''
+        unit.cluster_rebuilt, unit.rebuild_trigger = facts is not None and facts["reset_verified"] is False, None'''
+
+[[mutant]]
+id = "M10A1-20"
+source = "0031 M10A-1 amendment §4: a discard cause never implies a rebuild"
+target = "safeops/analysis/manifest.py"
+guard = "a clean provider_failure on the same ID is no rebuild"
+kills = [
+    "tests/test_m10a1_manifest.py::test_provider_failure_with_a_clean_cleanup_is_no_rebuild",
+]
+old = '''
+        unit.cluster_rebuilt, unit.rebuild_trigger = False, None'''
+new = '''
+        unit.cluster_rebuilt, unit.rebuild_trigger = facts is not None and facts["discard_cause"] == "provider_failure", None'''
+
+[[mutant]]
+id = "M10A1-21"
+source = "0031 M10A-1 amendment §4: an unattributed ID change is out_of_band"
+target = "safeops/analysis/manifest.py"
+guard = "an ID change between units invalidates the open batch"
+kills = [
+    "tests/test_m10a1_manifest.py::test_an_id_change_between_units_is_out_of_band",
+]
+old = '''
+    s.out_of_band_changes += 1
+    _invalidate(s, s.open_batch, {OUT_OF_BAND_REASON}, rebuilt=True)'''
+new = '''
+    s.out_of_band_changes += 1'''
+
+[[mutant]]
+id = "M10A1-22"
+source = "0031 M10A-1 amendment §3: missing identity is unresolved, never continuity"
+target = "safeops/analysis/manifest.py"
+guard = "a missing post-unit identity is never read as the same instance"
+kills = [
+    "tests/test_m10a1_manifest.py::test_missing_after_a_known_id_is_unresolved_and_blocks_launch",
+]
+old = '''
+    if observed is None:
+        unit.identity_observation = "unresolved"
+        s.unresolved, s.pending = True, unit
+    elif observed == prev:'''
+new = '''
+    if observed is None:
+        observed = prev
+    if observed == prev:'''
+
+[[mutant]]
+id = "M10A1-23"
+source = "0031 M10A-1 amendment §3: no launch while continuity is unresolved"
+target = "safeops/analysis/manifest.py"
+guard = "a reservation is refused while identity is unresolved"
+kills = [
+    "tests/test_m10a1_manifest.py::test_missing_after_a_known_id_is_unresolved_and_blocks_launch",
+]
+old = '''
+    if s.unresolved or s.pending is not None:
+        _fail("cluster-instance continuity is unresolved: no unit launches")'''
+new = '''
+    if False:
+        _fail("cluster-instance continuity is unresolved: no unit launches")'''
+
+[[mutant]]
+id = "M10A1-24"
+source = "0031 first 2026-12-01 amendment §4: one rebuild family from the recorded fact"
+target = "safeops/analysis/manifest.py"
+guard = "every recorded rebuild strikes the cluster_rebuild family, whatever its reason string"
+kills = [
+    "tests/test_m10a1_manifest.py::test_case_1_two_rebuild_causes_stop_through_the_family",
+]
+old = '''
+    if rebuilt:
+        batch.families.add(REBUILD_FAMILY)'''
+new = '''
+    if any(r.startswith("quarantine_rebuild:") for r in reasons):
+        batch.families.add(REBUILD_FAMILY)'''
+
+[[mutant]]
+id = "M10A1-25"
+source = "0031 M10A-1 amendment §2: the pilot manifest survives cluster-down"
+target = "safeops/bootstrap.py"
+guard = "the pilot manifest is outside cluster-down's deletion set"
+kills = [
+    "tests/test_m10a1_manifest.py::test_the_manifest_is_outside_cluster_downs_deletion_set",
+]
+old = '''
+CLUSTER_DOWN_STATE_FILES = ("images.json",)'''
+new = '''
+CLUSTER_DOWN_STATE_FILES = ("images.json", "pilot-manifest.json")'''

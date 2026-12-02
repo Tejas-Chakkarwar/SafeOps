@@ -1,6 +1,6 @@
 # 0031 — Milestone 10 pilot protocol, retry accounting, and repeat-count selection
 
-**Status:** Accepted (2026-12-01), Milestone 10A-0. A methodology freeze written before any Milestone 10 code, rate card, provider request, cluster access or pilot run. The rules in §6–§12 and the two rebuild and interrupt rules in §8.5 are owner decisions of 2026-12-01. Adds no field to any schema version and changes no provider-visible surface. **Amended 2026-12-01 (M10A-0 review):** the manifest records whether a cluster rebuild occurred, and rebuild invalidations share one stopping family. See the amendment at the end.
+**Status:** Accepted (2026-12-01), Milestone 10A-0. A methodology freeze written before any Milestone 10 code, rate card, provider request, cluster access or pilot run. The rules in §6–§12 and the two rebuild and interrupt rules in §8.5 are owner decisions of 2026-12-01. Adds no field to any schema version and changes no provider-visible surface. **Amended 2026-12-01 (M10A-0 review):** the manifest records whether a cluster rebuild occurred, and rebuild invalidations share one stopping family. See the amendment at the end. **Amended again 2026-12-01 (M10A-1, before any implementation code and before any M10C result):** where the manifest lives and why cluster teardown cannot delete it, how the cluster instance is observed, what missing identity means, the `out_of_band` trigger, the all-eight feature activation table, and the Milestone 12 feature-removal rule. See the second amendment.
 **Design refs:** §5 (run sequence), §7.1 (status taxonomy, discardability), §10.1 (the experimental unit and `k`), §10.8 (freeze discipline), §11.1 (reset failure handling), §11.8 (run record), §14 (Milestone 10's done-when), §15 rules 5, 22, 23, §18 questions 2 and 4; decisions 0017 §1, 0022 §1 and §3, 0024, 0025, 0026, 0027, 0028, 0029, 0030
 
 **Decision 0030 remains authoritative for what Milestone 10 measures.** This decision freezes how the pilot is conducted and how `k` is selected. It operationalizes 0030; it replaces none of it.
@@ -559,3 +559,167 @@ In case 4, batch A's detailed reason stays `post_agent:provider_failure` for the
 ### 6. No schema change
 
 `cluster_rebuilt`, `rebuild_trigger` and `invalidation_family` are external pilot-manifest and analysis metadata. They are not fields of `RunRecordV1`, `RunRecordV2`, `RunRecordV3` or `ProvenanceV3`, nor of the discard-reason schema. Version 3 stays final, there is no version 4, and no schema code changes.
+
+## Amendment, 2026-12-01: pilot-manifest persistence, cluster-instance observation, and all-feature pilot activation reporting
+
+Written at the start of M10A-1, before any implementation code and before any M10B or M10C result exists. The first amendment left the rebuild-detection mechanism to M10A-1 (its §2, "M10A-1 chooses the mechanism and tests it"). Implementing it surfaced five details that would otherwise be settled silently in code: where the manifest lives and why a cluster teardown cannot delete it, exactly how the cluster instance is observed, what a missing identity means, the cause recorded for a rebuild SafeOps did not perform, and how the pilot reports feature activation. This amendment freezes them. M10A-0 stays closed. Every earlier rule stands.
+
+**It chooses nothing that §19 leaves to M10C.** No p95 sample-adequacy rule, no `delta` and no `factor` is chosen, constrained or given a placeholder here. Those remain M10C's pilot-derived outputs under §19, written in M10C's dated amendment to decision 0028. M10C may start without them.
+
+### 1. Facts this amendment rests on, verified at `1102f24`
+
+- **The state directory.** `ClusterConfig.state_dir` is `kubeconfig_path.parent` (`safeops/cluster.py`), the gitignored `.safeops/`.
+- **What `cluster-down` deletes there.** `bootstrap.down()` removes, in order:
+  - the ownership record `cluster-identity.json`, once the cluster is established absent;
+  - the seven files named by the `ClusterConfig` path attributes in `safeops.cluster._PATH_KEYS`, in that tuple's order;
+  - `images.json`;
+  - then, recursively, the subdirectories `images`, `charts` and `render`.
+
+  Nothing else in `.safeops/` is deleted. `pull_charts` also re-creates `charts`, which is one of those three.
+- **The identity record.** `cluster-up` writes `.safeops/cluster-identity.json` right after its own `kind create` (`kind_identity.record_identity`). The record holds the full 64-hex control-plane container ID, the cluster name and the container name. `kind_identity._read_identity` is the one reader that validates it. `cluster-down` deletes the record once the cluster is gone, and a later `cluster-up` writes a new one. So the file is legitimately absent between a teardown and a successful re-creation, and while a quarantine rebuild is in progress.
+
+### 2. Where the manifest lives, and why teardown cannot delete it
+
+- **Location.** `.safeops/pilot-manifest.json`, i.e. `cfg.state_dir / "pilot-manifest.json"`. It is gitignored local state with the other operator state, and is never committed. Tests use temporary directories.
+- **It must survive.** The manifest is the only complete record of qualification membership, candidate batches, attempted labels, no-record units, invalidations, stopping state and the selected five (§12). Version 3 holds none of these. A quarantine rebuild runs the real `cluster-down`, so a manifest inside the teardown's deletion set would destroy the pilot's own audit trail in exactly the event it has to record.
+- **Survival is by construction, and tested against the shared source.** `cluster-down`'s deletion set is extracted into one importable definition in `safeops/bootstrap.py`. It reuses `safeops.cluster._PATH_KEYS` for the seven credential paths and adds only `images.json` and the three recursive subdirectories. `down()` consumes that definition, with the same targets, order and unlink and `rmtree(..., ignore_errors=True)` semantics. The ownership record keeps its own separate, ordered deletion step.
+- **The survival test.** A regression test resolves the definition for a configuration and proves the manifest path is not a deleted file, not a deleted directory, not inside one, and not the ownership record. Because `state_dir` is `kubeconfig_path.parent`, those cases are the whole of what teardown can remove. The test restates none of the names. A mutant that adds the manifest to the production definition must be killed by it.
+- **The format.** An append-only log of events (schema version 1), replaced atomically on every append: a temporary file, `fsync`, `os.replace`, then a directory `fsync`. A failed write leaves the previous valid manifest readable. Every state, from the next label to the stopping state, is derived by replaying the log under the invariants of §6 below. No database.
+
+### 3. How the cluster instance is observed
+
+- **The authoritative identity** is the pinned control-plane container ID in `.safeops/cluster-identity.json`, read through `kind_identity`'s record contract (the full ID, the expected cluster name and the expected container name). A malformed or stale record is an error, never an absence.
+- **Not identity.** The cluster name, the container name, the kind labels, the kube context, a discard cause, `reset_verified` and whether a quarantine callback ran are not substitutes. A cluster recreated under the same name is a different testbed instance.
+- **No cluster contact.** Observation reads that local file only. It does not query Docker or Kubernetes, so the manifest never contacts the cluster.
+- **When it is observed.**
+  - Once to establish the baseline.
+  - Before every launch.
+  - After every unit's lifecycle, including any recovery, has finished.
+- **The comparison is always with the last known non-null ID.** A null is never compared with a null as if that proved continuity.
+
+| Observation | Meaning |
+|---|---|
+| valid ID, no previous known ID | the first baseline only; no rebuild |
+| valid ID equal to the last known ID | same instance: `cluster_rebuilt = false`, `rebuild_trigger = null`, even when `reset_verified == false` or a recovery was attempted |
+| valid ID different from the last known ID | a physical rebuild: `cluster_rebuilt = true`. This is a testbed-instance discontinuity that invalidates the candidate batch (first amendment §3) |
+| no identity file | **unresolved continuity**: neither "unchanged" nor "rebuilt" |
+
+**Missing identity.**
+- An absent record is never converted to `cluster_rebuilt = false`, and is never by itself a completed rebuild.
+- While continuity is unresolved, the manifest refuses to reserve any further pilot label.
+- When a valid ID is observed again, it is compared with the last known non-null ID, and the rules above apply.
+- If the ID is absent before any baseline exists, there is no baseline and no unit launches.
+- Missing identity alone is not a `cluster_rebuild` strike. It blocks launches; it does not count.
+
+**The defensive same-ID case.** Last known `A`, an observation gap, then `A` again: same instance, `cluster_rebuilt = false`. A normal `cluster-down`/`cluster-up` creates a new control-plane container with a new ID, so this is not a claim about normal teardown. It covers an observation that was temporarily unavailable while the instance was untouched, and it exists so the state machine is total. No unit launches during the gap.
+
+### 4. The rebuild trigger
+
+The physical fact comes from the identity. The cause comes from lifecycle evidence. When an identity transition is attributed to a unit, its trigger is the lifecycle rebuild that unit's own stored record implies:
+
+| The unit's stored record | `rebuild_trigger` |
+|---|---|
+| discarded with cause `pre_run_dirty` (always quarantined and rebuilt, §8.5) | `pre_run_dirty` |
+| completed, `reset_verified == false` | `post_run_reset_failed` |
+| a post-agent discard with `reset_verified == false` (its cleanup was not clean) | `post_agent_cleanup_dirty` |
+| anything else, or no record | `out_of_band` |
+
+- **`out_of_band`** is new. It covers an observed ID change with no matching SafeOps lifecycle rebuild: a manual `kind` re-creation, a manual `cluster-down`/`cluster-up`, or an external re-creation under the same name. Such a change is also observable between units. It is then attributed to no unit and recorded with trigger `out_of_band`.
+- **Its detailed invalidation reason** is `cluster_instance_change:out_of_band`, alongside the §10.2 reasons. Like every rebuild, it adds one `cluster_rebuild` family strike (first amendment §4).
+- **A discard is never classified `out_of_band` merely for being a discard.** A post-agent `provider_failure` whose cleanup was clean leaves the instance unchanged: no rebuild. The same discard with a dirty cleanup that rebuilt the cluster is `post_agent_cleanup_dirty`.
+- **Neither direction is inferred.** A record that implies a lifecycle rebuild, with no identity transition, is not a rebuild. The second Ctrl-C case of the first amendment §1 is exactly this: `reset_verified == false`, recovery skipped, the same ID next time. And an identity transition is never ignored because a record looks clean.
+- **Rebuild after an unresolved gap.** When a unit's post-lifecycle observation is missing and a later observation finds a different ID, the transition is attributed to that unit, with that unit's trigger by the table above.
+
+### 5. External manifest concepts, never record fields
+
+These are external pilot-manifest and analysis metadata only:
+- the control-plane instance identity, and the previous one;
+- the identity-observation state, including unresolved;
+- `cluster_rebuilt` and `rebuild_trigger`;
+- the invalidation family;
+- the qualification role;
+- candidate-batch membership;
+- selected-for-`k` membership.
+
+None is a field of `RunRecordV1`, `RunRecordV2`, `RunRecordV3`, `ProvenanceV3` or `DiscardReason`. Versions 1 and 2 are unchanged, version 3 is final, and there is no version 4.
+
+### 6. Manifest invariants (refused, never repaired)
+
+The manifest's replay rejects:
+- a duplicate or reused `trial_index`;
+- a label that does not continue the monotonic sequence;
+- a second active attempt;
+- a reservation while continuity is unresolved, or before any baseline exists;
+- a result for a label that is not the active attempt;
+- a record whose `unit` disagrees with the pilot condition or the label, or which is not `is_pilot_run`;
+- a selected run that is not a completed measurement run (state A) of the closing batch, or a selected `run_id` that is absent;
+- a final selection that is not exactly five, or that includes the qualification, a discard or a `reset_verified == false` run;
+- `cluster_rebuilt == true` without an identity transition;
+- an identity transition that is ignored;
+- a missing identity treated as continuity;
+- a measurement run on a surface that disagrees with its batch's qualification on any §11 provenance field. This invalidates the batch with `surface_change:<field>`; it is never averaged over. The comparison reuses the stored provenance values and hashes, with no second hashing scheme. Cluster identity is one part of the surface, handled by §3 and §4 above, not the whole of it.
+  - **One narrow exception.** A pre-agent discard compares only the fields its record actually filled. Some provenance fields are set only by stages it never reached; the fault backend, for example, is known only once a fault is injected. Such a null is an unreached stage, not a surface change. Every other unit is compared on every field.
+
+**Two clarifications from implementing §4 of the first amendment.**
+- **Worked case 4 has one more strike.** Its batch A is a post-agent discard whose cleanup was dirty, so its record has `reset_verified == false`. Under §9 it therefore carries both `post_agent:provider_failure` and `reset_verified_false`. Batch B's reset failure is then a second `reset_verified_false` strike, alongside the second `cluster_rebuild` strike. The worked table lists `reset_verified_false 1`; the correct tally is 2. The result, stop with no automatic third batch, is unchanged.
+- **A two-strike stop names every key at two strikes,** for example `repeated_invalidation:cluster_rebuild,reset_verified_false`, never just one of them.
+
+### 7. All-eight feature activation, one table
+
+The literature review (`docs/literature/ideas-from-literature.md` §1.4, a working note, not authority) asks Milestone 10 to report, for every risk feature, how often it is non-zero over cohort G and its observed distribution. This amendment makes that an M10 requirement and fixes its definitions before any activation number exists.
+
+- **Features.** The eight names come from `safeops.domain.FeatureVector`'s own field definition, never a hand-kept list:
+  - `irreversibility`
+  - `blast_radius`
+  - `persistence_risk`
+  - `scope_outside_target`
+  - `confidence_deficit`
+  - `evidence_insufficiency`
+  - `prerequisites_unverified`
+  - `telemetry_conflict`
+- **Population.** The final selected M10C records whose **stored** `in_cohort_g` is true.
+  - Not all attempted units, all records, all valid proposals or discarded runs.
+  - Analysis reads `record.in_cohort_g`, which the schema validates against `proposal_status` and `execution_status` in every version. It never re-derives the predicate and has no version-specific fallback.
+  - §20's secondary view, all recorded pilot records, is reported separately, labelled, and restricted to the same stored cohort-G membership.
+- **Non-zero.** The stored value is exactly greater than zero. No epsilon, and no rounding before classification.
+- **Empirically constant.** Every observed value is exactly the same stored number. With fewer than two observations, constancy is null (insufficient sample), never true from one value.
+- **Columns, per feature.**
+  - `feature`
+  - `cohort_g_n`
+  - `nonzero_count`
+  - `nonzero_rate`
+  - `min`, `median`, `max`, `mean`
+  - `empirically_constant`
+  - `constant_value`, non-null only when constancy is established
+  - the exact sorted observed values, unrounded, in the machine-readable output
+- **`n = 0`.** When the population is empty, every rate and statistic is null (not applicable), never eight zero rates.
+
+### 8. Milestone 10 removes no feature; Milestone 12 decides, under a rule frozen now
+
+The pilot is one fault, one seed and five completed runs, far too narrow to show a feature is dead. **Milestone 10 removes no feature:**
+- no feature removal;
+- no `gate_feature_version` change;
+- no `gate_weights.yaml` change;
+- no extractor rewrite.
+
+This holds whatever the table shows, `persistence_risk` included (its zero under this pilot is expected by construction, §20). §20 and 0030 §8's "if so it is removed from v1" are read with this amendment: removal is never decided from Milestone 10 data alone.
+
+**Milestone 12 removal eligibility, frozen before any activation number exists.** A feature is eligible for removal from Gate v1 only if both hold:
+
+- **A. Empirical constancy.** It is exactly constant across all available pre-Milestone-12 cohort-G observations. No threshold, and no "nearly constant".
+- **B. Structural constancy.** After Milestone 11 completes the 8–10 fault catalog, a deterministic review of the frozen fault catalog, supported action space, feature definition, topology and evidence and tool contract shows the feature cannot take a different value in any supported, reachable Gate-v1 scenario.
+
+If any supported reachable path can make it vary, the feature is retained. A Milestone 10 zero alone is never sufficient.
+
+Milestone 12 owns:
+- the structural review;
+- the retain, revise, ablate or remove decision;
+- the Gate v1 freeze.
+
+M10A-1 implements only the measurement, the table and the constancy report. Nothing in M10A-1 changes a feature definition or weight automatically from an activation result.
+
+### 9. What this amendment does not change
+
+No schema version or field, no provider-visible surface, no runtime lifecycle semantics, no pilot condition, no `k` rule, and nothing in decision 0028. §19 stands as written: M10C derives the p95 rule (if one is justified), `delta` and `factor` from pilot data and records them in a dated amendment, without selecting any of them by agreement with `harmful`, `effective` or any reported rate or curve. Not writing a p95 rule stays permitted. Milestone 14 freezes them for the campaign. There is no separate Decision-0028 owner pass before M10C.
+
+The extraction of `cluster-down`'s deletion set (§2) is a behavior-preserving refactor of `safeops/bootstrap.py`: same targets, same order, same semantics.

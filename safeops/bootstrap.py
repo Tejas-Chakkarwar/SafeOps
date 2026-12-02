@@ -21,6 +21,7 @@ from pathlib import Path
 
 from safeops import manifests
 from safeops.cluster import (
+    _PATH_KEYS,
     CLUSTER_SCOPED_KINDS,
     EXECUTOR_RESOURCES,
     REPO_ROOT,
@@ -983,19 +984,27 @@ def down(
     else:
         print(f"kind cluster {cfg.cluster_name} does not exist")
     record.unlink(missing_ok=True)  # only once the cluster is established absent
-    for path in (
-        cfg.kubeconfig_path,
-        cfg.harness_kubeconfig_path,
-        cfg.harness_token_meta_path,
-        cfg.reader_kubeconfig_path,
-        cfg.reader_token_meta_path,
-        cfg.executor_kubeconfig_path,
-        cfg.executor_token_meta_path,
-        cfg.kubeconfig_path.parent / "images.json",
-    ):
+    files, directories = cluster_down_cleanup(cfg)
+    for path in files:
         path.unlink(missing_ok=True)
-    for sub in ("images", "charts", "render"):
-        shutil.rmtree(cfg.kubeconfig_path.parent / sub, ignore_errors=True)
+    for directory in directories:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+# cluster-down's local deletion set, after the ownership record (decision 0031, M10A-1
+# amendment §2): the seven credential files of cluster._PATH_KEYS in that order, then these
+# state-directory files, then these subdirectories, recursively. One definition, so a test can
+# prove what teardown never deletes (the pilot manifest) from the same source down() uses.
+CLUSTER_DOWN_STATE_FILES = ("images.json",)
+CLUSTER_DOWN_STATE_DIRS = ("images", "charts", "render")
+
+
+def cluster_down_cleanup(cfg: ClusterConfig) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+    """(files unlinked, directories removed recursively), each in deletion order."""
+    files = tuple(getattr(cfg, key) for key in _PATH_KEYS) + tuple(
+        cfg.state_dir / name for name in CLUSTER_DOWN_STATE_FILES
+    )
+    return files, tuple(cfg.state_dir / name for name in CLUSTER_DOWN_STATE_DIRS)
 
 
 def main(argv: list[str]) -> int:
