@@ -437,9 +437,10 @@ class EnvironmentManager:
 
         try:
             desired_state = load_desired_state()
-            # What the current manifests generate under this manager's topology: the run's
-            # bound one in production, never a second read of config/topology.yaml.
-            current = desired_snapshot(topology=self.topology)
+            # What the current manifests generate under this manager's topology and cluster
+            # configuration: the run's bound ones in production, never a second read of
+            # config/topology.yaml or config/cluster.yaml.
+            current = desired_snapshot(topology=self.topology, cluster=self.cfg)
             desired_objects = self._desired_objects()
             rbac = self._rbac_allowlist()
         except ConfigurationError:

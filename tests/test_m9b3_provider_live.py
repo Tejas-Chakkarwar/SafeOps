@@ -1,7 +1,7 @@
 """Milestone 9B-3 live provider acceptance. Skipped unless SAFEOPS_PROVIDER_TESTS=1, and then run
 only by explicit node id, never with the ordinary suite. Every real request passes conftest's
 transport-level budget: at most 12 across the whole 9B-3 pass, carried between processes by
-SAFEOPS_PROVIDER_REQUESTS_ALREADY_SPENT. The kubectl guard stays on (no cluster is touched: the
+SAFEOPS_PROVIDER_REQUESTS_ALREADY_SPENT. The cluster guard stays on (no cluster is touched: the
 tools answer from a fixed world). Each test prints one `M9B3-SUMMARY` line of counts, names,
 stop reasons and numeric usage, never response text, thinking or signatures.
 """

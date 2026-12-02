@@ -4633,9 +4633,9 @@ kills = [
     "tests/test_m8_topology_closure.py::test_a_built_run_keeps_its_bound_topology_everywhere_after_a_range_only_change",
 ]
 old = '''
-            current = desired_snapshot(topology=self.topology)'''
+            current = desired_snapshot(topology=self.topology, cluster=self.cfg)'''
 new = '''
-            current = desired_snapshot()'''
+            current = desired_snapshot(cluster=self.cfg)'''
 
 [[mutant]]
 id = "M8C-T3B"
@@ -4647,9 +4647,9 @@ kills = [
     "tests/test_m8_topology_closure.py::test_a_built_run_keeps_its_bound_topology_everywhere_after_a_range_only_change",
 ]
 old = '''
-    cfg, topo = load_cluster_config(), topology'''
+    topo = topology'''
 new = '''
-    cfg, topo = load_cluster_config(), __import__("safeops.topology", fromlist=["x"]).load_topology()'''
+    topo = __import__("safeops.topology", fromlist=["x"]).load_topology()'''
 
 [[mutant]]
 id = "M8C-T4"
@@ -6215,3 +6215,57 @@ old = '''
     return os.environ.get("SAFEOPS_CLUSTER_TESTS") != "1"'''
 new = '''
     return os.environ.get("SAFEOPS_CLUSTER_TESTS") != "1" and os.environ.get("SAFEOPS_PROVIDER_TESTS") != "1"'''
+
+# --- Milestone 9 review: reset/verify on the bound config; the cluster guard's executor seams ---
+
+[[mutant]]
+id = "M9R-1"
+source = "0027 Milestone 9 review: reset and verify use the bound ClusterConfig"
+target = "safeops/environment/manager.py"
+guard = "the desired-state check renders under the manager's bound cluster config"
+kills = [
+    "tests/test_m9b2_cluster_binding.py::test_the_reset_and_verify_configuration_check_uses_the_bound_config",
+]
+old = '''
+            current = desired_snapshot(topology=self.topology, cluster=self.cfg)'''
+new = '''
+            current = desired_snapshot(topology=self.topology)'''
+
+[[mutant]]
+id = "M9R-2"
+source = "0027 Milestone 9 review: reset and verify use the bound ClusterConfig"
+target = "safeops/environment/desired.py"
+guard = "desired_snapshot uses the cluster config it is given"
+kills = [
+    "tests/test_m9b2_cluster_binding.py::test_the_reset_and_verify_configuration_check_uses_the_bound_config",
+]
+old = '''
+    cfg = cluster if cluster is not None else load_cluster_config()'''
+new = '''
+    cfg = load_cluster_config()'''
+
+[[mutant]]
+id = "M9R-3"
+source = "0027 Milestone 9 review: the offline cluster guard covers the executor's PATCH"
+target = "tests/conftest.py"
+guard = "a real HTTPS connection handed to the executor's PATCH client is refused"
+kills = [
+    "tests/test_offline_guards.py::test_the_executor_patch_connection_is_refused_once",
+]
+old = '''
+        connect = _refuse_connection if connect is real_https else connect'''
+new = '''
+        connect = connect'''
+
+[[mutant]]
+id = "M9R-4"
+source = "0027 Milestone 9 review: the offline cluster guard covers the executor's PATCH"
+target = "tests/conftest.py"
+guard = "a real process runner handed to the executor's PATCH client is refused"
+kills = [
+    "tests/test_offline_guards.py::test_the_executor_identity_check_is_refused_once",
+]
+old = '''
+        runner = _refuse_process if runner is real_run else runner'''
+new = '''
+        runner = runner'''

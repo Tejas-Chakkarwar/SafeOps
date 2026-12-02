@@ -28,13 +28,15 @@ def _selects(selector: dict, labels: dict) -> bool:
     return bool(selector) and all(labels.get(k) == v for k, v in selector.items())
 
 
-def desired_snapshot(topology: ServiceTopology | None = None) -> snap.Snapshot:
-    """The desired testbed state under `topology`.
+def desired_snapshot(topology: ServiceTopology | None = None, cluster=None) -> snap.Snapshot:
+    """The desired testbed state under `topology` and `cluster`.
 
     Production (EnvironmentManager's configuration check in a run) passes the run's bound
-    topology, so validation uses the object whose bytes produced the record's topology_hash.
-    None (`make desired-state`, standalone checks and tests): the current
-    config/topology.yaml, read here, outside any run's provenance."""
+    topology and its bound ClusterConfig, so validation uses the objects the run is scoped by:
+    the topology whose bytes produced the record's topology_hash, and the cluster
+    configuration build_runner loaded once (Milestone 9 review). None (`make desired-state`,
+    standalone checks and tests): the current config/topology.yaml and config/cluster.yaml,
+    read here, outside any run's provenance."""
     from safeops import manifests
     from safeops.cluster import load_cluster_config
 
@@ -42,7 +44,8 @@ def desired_snapshot(topology: ServiceTopology | None = None) -> snap.Snapshot:
         from safeops.topology import load_topology
 
         topology = load_topology()
-    cfg, topo = load_cluster_config(), topology
+    cfg = cluster if cluster is not None else load_cluster_config()
+    topo = topology
     values = manifests.template_values(cfg, manifests.image_refs())
     objects = [
         o for f in manifests.manifest_files("testbed") for o in manifests.load_objects(f, values)

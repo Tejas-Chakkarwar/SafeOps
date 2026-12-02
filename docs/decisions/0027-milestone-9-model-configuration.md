@@ -817,3 +817,55 @@ The 9B-2 post-closure amendment carried forward whether version 3 should name th
 ### Milestone 9
 
 With 9A, 9B-1 and 9B-2 as recorded in their amendments, Milestone 9's acceptance criterion is met (design §14): "Agent diagnoses, emits valid Proposal including the `None` case, trajectory captured". It was shown offline across every path, and live for one real multi-turn investigation. Milestone 10 starts from decision 0030, unchanged.
+
+## Amendment, 2026-12-01: Milestone 9 review: reset and verify on the bound config; the cluster guard covers the executor's PATCH
+
+From an adversarial review of Milestone 9 after `bab1b8e`. No provider-visible change, no record-schema change; `prompt_hash` and `tool_schema_hash` are unchanged.
+
+### 1. Reset and verify read `config/cluster.yaml` again (fixed)
+
+**The gap.** The 9B-2 post-closure amendment above says that no run-owned consumer reads `config/cluster.yaml` again during a run, and `build_runner`'s comment says the same. That was false for one path.
+
+- `EnvironmentManager._configuration()` runs at the start of every reset and every `verify_clean_state()`: the pre-run check, the post-run cleanup, and 9B-3's clean-state proof.
+- It calls `desired_snapshot()` (`safeops/environment/desired.py`), which loaded the cluster configuration itself to render the manifests for its desired-state staleness check.
+
+**Impact: small, and it failed closed.**
+
+- Only that staleness check used the re-read configuration.
+- A mid-run change to the values that render the manifests produced a loud `ConfigurationError`, never a silent divergence.
+- A change to anything else had no effect.
+
+The claim was still wrong, and the 9B-2 A/B test missed it because it checked `EnvironmentManager.cfg` without reaching `_configuration()`.
+
+**The fix.** `desired_snapshot(topology, cluster)` takes the configuration, and the manager passes its bound `cfg`. `None` keeps the standalone behaviour (`make desired-state` and tests).
+
+**Proof.** `test_the_reset_and_verify_configuration_check_uses_the_bound_config` reaches `_configuration()` itself, with every later config load set to raise. Mutants `M9R-1` and `M9R-2` cover it, and `M8C-T3` and `M8C-T3B` were ported to the changed lines with their guards unchanged. The 9B-2 claim now holds.
+
+### 2. The offline guard now covers every path to the real cluster (fixed)
+
+**The gap.** The kubectl guard covered `Kubectl` only. Two production clients reach the cluster without it:
+
+- **`ExecutorPatchClient`**, the executor's mutation-capable path. Its API-server identity check runs `docker port` through a raw `subprocess.run`, and the PATCH itself is a direct `http.client.HTTPSConnection` carrying the executor token. It never touches kubectl.
+- **`NodeInspector`**, whose node checks use `docker exec`. These are read-only.
+
+**Not reachable today.** No offline test reached either path: the one test that builds the real writer transport stops at a `ValueError` during construction. But `offline_runner_factory` keeps `build_runner`'s real executor transports, and a developer machine may hold a working executor credential. A future offline test that drove a `valid_action` through it could have patched the live cluster: the M9B-2 incident's pattern, with mutation instead of reads.
+
+**The fix.** The guard is now a cluster guard (`_never_reach_a_real_cluster`).
+
+- It wraps the constructors of `Kubectl`, `ExecutorPatchClient` and `NodeInspector`. A real `subprocess.run` or `https_connection`, whether a default or passed explicitly (as the executor's transports pass them), becomes a counted `LiveClusterRefused` before the real constructor runs. A test's own fakes are kept.
+- Its counter is `cluster`, replacing `kubectl`.
+- `SAFEOPS_CLUSTER_TESTS=1` still opts out, and nothing else does.
+
+**Self-tests.** Four, each declaring the one refusal it provokes:
+
+- a real `Kubectl` read;
+- the executor's identity check, with a fabricated credential;
+- the executor's PATCH connection, past a faked identity check;
+- node inspection.
+
+A full `make test` now reports cluster guard refusals `expected 4 / actual 4`. Mutants `M9R-3` and `M9R-4` cover the PATCH client's two swaps. No mutant covers the node-inspector swap, because it would run `docker exec` against the real kind node during mutation testing.
+
+### Also found, not changed
+
+- **The live-provider ceiling's carried count is operator input.** `SAFEOPS_PROVIDER_REQUESTS_ALREADY_SPENT` is set by hand from the pass's notes, so a wrong value would reset the budget. It held for 9B-3, which was one session of 7 requests. A ledger file written by the budget itself is the obvious hardening if live provider work resumes.
+- **No live record went through the writer and V3 validator.** Offline end-to-end tests over the real SDK cover that shape, and Milestone 10's first live runs exercise it.

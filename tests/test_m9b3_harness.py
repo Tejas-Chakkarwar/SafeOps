@@ -112,7 +112,7 @@ def test_the_two_live_capabilities_are_independent(
         else:
             monkeypatch.setenv(name, value)
     assert conftest._provider_guard_active() is provider_guard
-    assert conftest._kubectl_guard_active() is kubectl_guard
+    assert conftest._cluster_guard_active() is kubectl_guard
 
 
 # --- the harness, dry-run ------------------------------------------------------------------------

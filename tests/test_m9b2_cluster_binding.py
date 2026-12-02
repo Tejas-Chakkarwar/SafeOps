@@ -6,7 +6,7 @@ phase credential) while wiring: each builds its own phase's client at its first 
 from the bound value, and never reads config/cluster.yaml again. The factory path requires the
 bound value at construction, so a runner that lacks it can't start a run.
 
-Offline: credential files point at nothing, no kubectl process runs (conftest's kubectl guard
+Offline: credential files point at nothing, no kubectl process runs (conftest's cluster guard
 would refuse it), no provider client is built.
 """
 
@@ -195,6 +195,18 @@ def test_the_environment_load_and_alert_use_the_bound_config(built_under_a) -> N
     assert r.workload._proxy().cfg is a  # the load generator's harness path
     assert r.alerts.namespace == a.namespace
     assert kubectls == []  # still lazy: none of these needed a client yet
+
+
+def test_the_reset_and_verify_configuration_check_uses_the_bound_config(built_under_a) -> None:
+    """Every reset and every verify_clean_state starts with _configuration(), whose desired-state
+    staleness check renders the manifests under a cluster configuration. It must be the bound
+    one: this path re-read config/cluster.yaml until the Milestone 9 review."""
+    r, a, kubectls = built_under_a
+    # The image lock is a separate check over config A's (empty, scratch) state directory.
+    r.environment._image_check = False
+    desired_state, desired_objects, rbac = r.environment._configuration()  # loads raise
+    assert desired_state is not None and desired_objects and rbac
+    assert kubectls == []  # a configuration check, no cluster client
 
 
 # --- per-run time stays per run --------------------------------------------------------------
