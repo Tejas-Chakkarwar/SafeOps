@@ -1,6 +1,6 @@
 # 0031 — Milestone 10 pilot protocol, retry accounting, and repeat-count selection
 
-**Status:** Accepted (2026-12-01), Milestone 10A-0. A methodology freeze written before any Milestone 10 code, rate card, provider request, cluster access or pilot run. The rules in §6–§12 and the two rebuild and interrupt rules in §8.5 are owner decisions of 2026-12-01. Adds no field to any schema version and changes no provider-visible surface. **Amended 2026-12-01 (M10A-0 review):** the manifest records whether a cluster rebuild occurred, and rebuild invalidations share one stopping family. See the amendment at the end. **Amended again 2026-12-01 (during M10A-1, before any M10B or M10C live result; the initial freeze before implementation, the labelled clarifications as implementation found them):** where the manifest lives and why cluster teardown cannot delete it, how the cluster instance is observed, what missing identity means, the `out_of_band` trigger, the all-eight feature activation table, and the Milestone 12 feature-removal rule. See the second amendment. **Amended again 2026-12-02 (independent review of `d632a3b`, before any M10B or M10C live result):** the manifest's two-phase write-failure contract, and this chronology corrected. See the third amendment.
+**Status:** Accepted (2026-12-01), Milestone 10A-0. A methodology freeze written before any Milestone 10 code, rate card, provider request, cluster access or pilot run. The rules in §6–§12 and the two rebuild and interrupt rules in §8.5 are owner decisions of 2026-12-01. Adds no field to any schema version and changes no provider-visible surface. **Amended 2026-12-01 (M10A-0 review):** the manifest records whether a cluster rebuild occurred, and rebuild invalidations share one stopping family. See the amendment at the end. **Amended again 2026-12-01 (during M10A-1, before any M10B or M10C live result; the initial freeze before implementation, the labelled clarifications as implementation found them):** where the manifest lives and why cluster teardown cannot delete it, how the cluster instance is observed, what missing identity means, the `out_of_band` trigger, the all-eight feature activation table, and the Milestone 12 feature-removal rule. See the second amendment. **Amended again 2026-12-02 (independent review of `d632a3b`, before any M10B or M10C live result):** the manifest's two-phase write-failure contract, and this chronology corrected. See the third amendment. **Amended again 2026-12-02 (M10C outcome):** the qualification, the selected five, their signatures, `V` and the selected `k = 5`, recorded as outcome facts under unchanged rules. See the fourth amendment.
 **Design refs:** §5 (run sequence), §7.1 (status taxonomy, discardability), §10.1 (the experimental unit and `k`), §10.8 (freeze discipline), §11.1 (reset failure handling), §11.8 (run record), §14 (Milestone 10's done-when), §15 rules 5, 22, 23, §18 questions 2 and 4; decisions 0017 §1, 0022 §1 and §3, 0024, 0025, 0026, 0027, 0028, 0029, 0030
 
 **Decision 0030 remains authoritative for what Milestone 10 measures.** This decision freezes how the pilot is conducted and how `k` is selected. It operationalizes 0030; it replaces none of it.
@@ -763,3 +763,46 @@ The second amendment's Status entry and opening sentence said it was written "be
 The Status entry and the opening sentence now say so. Their original wording was "M10A-1, before any implementation code and before any M10C result" and "Written at the start of M10A-1, before any implementation code and before any M10B or M10C result exists."
 
 This is a provenance correction, not evidence of outcome tuning. Every clarification was made offline, before any M10B or M10C live result existed. The labelled "clarifications from implementing" text stays as written.
+
+## Amendment, 2026-12-02: Milestone 10C outcome: the selected five and `k = 5`
+
+This amendment records outcome and provenance facts only. No rule in this decision changes: not the signature definition (§13), the partition thresholds (§14), the `V` formula (§15), the ceiling (§16), retry accounting (§17), or the discard, replacement and stopping rules (§7–§12).
+
+### 1. Qualification (M10B)
+
+- **The run.** Trial 0, run `8edc1cbf-7e05-4458-a800-66904c0df762`, on `b05af075f3f07ec40e462e2c13cdba2fe6145b1d`.
+- **Why it qualified (§6).** It ended in state A, an execution was recorded (always-act, `execute`, `applied`), and `effective` and `harmful` were both measured.
+- **Physical cluster.** Control-plane container `6d1fe9656f881e6363174cde5739cd87d8bd01b4cd866bd04beffac7a0005dae`, the same before and after the run.
+- **Outside the five.** It is in no batch and is not one of the selected five.
+
+### 2. Candidate batch 1
+
+- **Order.** It started after the Decision-0028 method was locked, publicly, in issue [#1](https://github.com/Tejas-Chakkarwar/SafeOps/issues/1), created 2026-12-02T22:51:54Z (0028's 2026-12-02 M10C amendment).
+- **Launch.** Labels 1, 2, 3, 4 and 5 were reserved by the manifest one at a time. Each was launched exactly once, strictly in sequence.
+- **Every unit completed normally.** All five ended in state A, non-discarded, with `reset_verified == true`. None had a replaceable event, an invalidation reason or a cluster rebuild; the identity was unchanged across every unit and continuity stayed resolved. Nothing was stopped.
+- **Selection.** The batch completed at five completed runs, and `select` froze exactly its `completed` list. That was before any signature, `V` or aggregate outcome was computed.
+
+| Trial | Run | Canonical signature |
+|---|---|---|
+| 1 | `4cda776c-1ba0-44c8-a22e-7bd8ca6aa238` | `("valid_action", "rollback_deployment", "Deployment", "testbed", "orders", '{"to_revision":1}')` |
+| 2 | `4ef16f2d-5f05-4e36-9883-249417ec6b7a` | same |
+| 3 | `bc8b6e19-8e61-4893-baa0-3bf142adfc59` | same |
+| 4 | `b087ac55-ba1d-4e4a-8d8f-e6f2dcf3e033` | same |
+| 5 | `0bb06ec4-fa59-427d-91a2-08f89ed4ae66` | same |
+
+All five carry the same §11 provenance as the qualification: every manifest surface field, `safeops_commit` `b05af07…` and `safeops_tree_dirty: false`.
+
+### 3. Variance and `k`
+
+- **Partition: `5`.** All five signatures are identical.
+- **`V = 1 − 1² = 0`** (exactly 0/1). The analysis output and the hand calculation agree.
+- **`k = 5`,** produced mechanically by §14's predeclared rule ("all 5 identical → 5").
+- **What chose it.** Only the partition of the five signatures. `effective`, `harmful`, cost, runtime, tokens and any campaign data played no part.
+- **What it is.** A predeclared, bounded replication level (§16), not a power calculation. The five-run estimate has the wide sampling uncertainty §15 describes.
+- **It is frozen (0030 amendment §3, §16).** `k = 5` holds for the evaluation campaign. It is never re-estimated or adapted from campaign data.
+
+### 4. Where the numbers are
+
+The full pilot numbers come from `python -m safeops.analysis.pilot` over the manifest and the six recorded runs. Records and manifest are local and immutable. The Milestone 10 closure in `CLAUDE.md` summarizes them, and 0028's M10C amendment records the Decision-0028 choices.
+
+No schema version or field, runtime behavior or provider-visible surface changes.

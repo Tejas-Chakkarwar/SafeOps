@@ -311,3 +311,82 @@ No assertion about run outcomes changed, and no production timing changed. The r
 **Experiments deliberately spanning heterogeneous operational clusters need a new provenance and schema decision before any such data is collected.**
 
 This closes the carry-forward decision 0027 raised in its 9B-2 post-closure amendment. Versions 1 and 2 are unchanged.
+
+## Amendment, 2026-12-02: Milestone 10C — `delta`, the p95 rule and `factor`, fixed before the pilot data
+
+Milestone 10 owns three choices: the p95 sample-adequacy rule, `delta` and `factor` (§6, §11; decision 0031 §19; decision 0030 §8 and §9). This amendment records the method M10C used and what the selected pilot evidence showed. The method was fixed before any M10C measurement existed. The selected evidence below only confirms the window geometry and is reported descriptively. It changed none of the three choices.
+
+### 1. Provenance: the method was fixed before the pilot data
+
+- **Qualified surface.** `b05af075f3f07ec40e462e2c13cdba2fe6145b1d`.
+- **Qualification.** Trial 0, run `8edc1cbf-7e05-4458-a800-66904c0df762` (M10B).
+- **Local lock.** Written to the operator's reconstruction notes at 2026-12-02T22:51:35Z. At that moment there were no M10C candidate batches, no measurement reservations and no M10C live runs.
+- **Public lock.** Issue [#1](https://github.com/Tejas-Chakkarwar/SafeOps/issues/1), "M10C pre-live Decision 0028 methodology lock".
+  - GitHub's server `createdAt` is 2026-12-02T22:51:54Z.
+  - That is before the M10C `start-batch` (about 22:52:20Z), before the first measurement reservation (trial 1, 22:52:52Z) and before the first M10C provider request (trial 1's run, from 22:52:53Z).
+  - The issue was not edited afterwards: its `updated_at` equals its `createdAt`.
+- **Why the repository has no earlier copy.** The live records had to be produced on the clean qualified tree, so this file was deliberately not changed before them. The local note records the method's order of events. The public issue gives that order an independent timestamp.
+
+### 2. Checks run before the lock
+
+Each was checked in code and configuration at `b05af07`, before the lock.
+
+- **`success_rate` is a fraction in [0, 1].** `WorkloadWindow.success_rate` and `SteadyState.success_rate` are `UnitInterval`, a float constrained to `0.0..1.0` in `safeops/domain.py`. The schema validates `success_rate == succeeded / size` to an absolute tolerance of 1e-9. So `delta = 0.01` means one absolute percentage point.
+- **The frozen workload configuration.** `config/workload.yaml` sets `window_attempts: 300` and `min_successes: 297`.
+- **The qualification's window geometry.** Only window sizes were read from the existing M10B record: `fault_verification_window.size` 300, and one recovery window, also size 300. No outcome value was read to choose the method.
+
+### 3. The method
+
+```text
+success_rate scale:   [0, 1]
+
+delta = (window_attempts - min_successes) / window_attempts
+      = (300 - 297) / 300
+      = 0.01                absolute success-rate degradation (one percentage point)
+
+p95 binary rule:      none (§11 permits this)
+p95:                  descriptive only
+binary indicator:     success-rate only:
+                      telemetry_degraded = success_rate < postfault_success_rate - delta
+factor:               not applicable: no p95 term enters the binary indicator,
+                      so a multiplicative p95 factor has no role
+recovery window read: the last measured recovery window (§11's recorded default, unchanged)
+```
+
+- **Why this `delta`.** It is the failure tolerance the experiment already accepts in a frozen 300-attempt steady-state window: 3 failures in 300. It adds no new multiplier, confidence level or fitted threshold.
+- **Not replaced later.** No standard error, confidence interval, observed percentile, minimum or maximum, harm calibration or confusion-matrix tuning has replaced it, and none may.
+- **No numeric `factor`.** None is assigned, not even a placeholder.
+
+### 4. What the selected five showed
+
+The selected five are, in this order:
+
+| Trial | Run |
+|---|---|
+| 1 | `4cda776c-1ba0-44c8-a22e-7bd8ca6aa238` |
+| 2 | `4ef16f2d-5f05-4e36-9883-249417ec6b7a` |
+| 3 | `bc8b6e19-8e61-4893-baa0-3bf142adfc59` |
+| 4 | `b087ac55-ba1d-4e4a-8d8f-e6f2dcf3e033` |
+| 5 | `0bb06ec4-fa59-427d-91a2-08f89ed4ae66` |
+
+Decision 0031's 2026-12-02 M10C amendment records how they were selected. Their window evidence, from `decision_0028_inputs.selected` in the pilot analysis:
+
+- **Post-fault window sizes:** 300, 300, 300, 300, 300. All five carry a p95.
+- **Recovery window sizes:** 300 in every run, one recovery window each, so the last window is index 0. All five carry a p95.
+- **The §5 sample-size imbalance did not occur.** For `bad-deployment-config`, the detection window and the recovery window are both 300 attempts.
+- **This does not reopen the p95 rule.** Equal sizes here are a descriptive observation about this one fault. The p95 term stays out of the binary indicator, as fixed before the data.
+- **The geometry matches the pre-lock check.** No selected window falls outside 300, so nothing calls for methodology review.
+
+The p95 ratios that analysis emits (last recovery p95 over post-fault p95) stay descriptive.
+
+### 5. These choices did not depend on any outcome
+
+- The `delta` method, the exclusion of p95 and the status of `factor` were all fixed before any M10C data existed.
+- No `harmful` value, no `effective` value, no M10C proposal outcome, no M10C success rate or p95 value, and no reported rate, curve or agreement table was used to choose them.
+- No candidate `delta` values were compared after the data. No numeric `factor` candidates were compared at all. No p95 inclusion decision was made after the M10C p95 values were seen.
+
+### 6. What this does not change
+
+- No record schema change: version 3 is final and there is no version 4.
+- No runtime behavior, provider-visible surface or analysis code changes.
+- **Milestone 14 still owns the final freeze** for the evaluation campaign. It records these choices in campaign provenance (§6), as decision 0031 §19 says.
