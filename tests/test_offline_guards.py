@@ -116,3 +116,22 @@ def test_node_inspection_is_refused_once(offline_guards) -> None:
     with pytest.raises(BaseException) as exc:
         NodeInspector(load_cluster_config()).residue()
     _refused(exc, offline_guards, before, "docker")
+
+
+@_CLUSTER_OPTED_OUT
+def test_the_quarantine_rebuild_is_refused_once(offline_guards) -> None:
+    """The production quarantine rebuild, nothing injected (no `rebuild=`, no fake `_run`): its
+    first child, `python -m safeops.bootstrap down`, reaches the module seam the guard patched
+    and is refused before any process exists. The refusal is a BaseException, so the rebuild's
+    own (TimeoutExpired, OSError) handler doesn't turn it into QuarantineFailed, and `up` is
+    never attempted. The manager is built bare (construction has no side effects) and
+    quarantine_and_rebuild is not used, so no marker is written."""
+    import sys
+
+    from safeops.environment.manager import EnvironmentManager
+
+    before = offline_guards.counts["cluster"]["actual"]
+    offline_guards.expect("cluster")
+    with pytest.raises(BaseException) as exc:
+        EnvironmentManager()._default_rebuild()
+    _refused(exc, offline_guards, before, sys.executable)  # one attempt: down only

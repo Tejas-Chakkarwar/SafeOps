@@ -12,6 +12,7 @@ import pytest
 
 from safeops import manifests
 from safeops.cluster import REPO_ROOT, CommandError, GuardError, load_cluster_config
+from safeops.environment import manager
 from safeops.environment import snapshot as snap
 from safeops.environment.desired import load_desired_state
 from safeops.environment.manager import (
@@ -246,7 +247,7 @@ def test_rebuild_timeout_becomes_quarantine_failed(tmp_path, monkeypatch) -> Non
     def hang(*a, **k):
         raise subprocess.TimeoutExpired(cmd="safeops.bootstrap down", timeout=1800)
 
-    monkeypatch.setattr(subprocess, "run", hang)
+    monkeypatch.setattr(manager, "_run", hang)  # the rebuild's process seam, nothing wider
     env = EnvironmentManager()
     with pytest.raises(QuarantineFailed, match="did not finish"):
         env._default_rebuild()

@@ -55,6 +55,10 @@ class QuarantineFailed(EnvironmentStateError):
 MAX_RESET_ERROR = 500  # bound the underlying error kept in a ResetMutationError message
 MAX_REBUILD_STDERR = 1500  # the tail of a failed bootstrap child's stderr kept
 
+# The quarantine rebuild's process seam: production runs subprocess.run itself. The offline
+# cluster guard (tests/conftest.py) replaces this module attribute with its counted refusal.
+_run = subprocess.run
+
 
 class _ResetProgress:
     """Where reset is, and whether it has crossed the mutation boundary (decision 0022)."""
@@ -685,7 +689,7 @@ class EnvironmentManager:
         child's own explanation (stderr is echoed through, and its tail kept)."""
         for command in ("down", "up"):
             try:
-                proc = subprocess.run(
+                proc = _run(
                     [sys.executable, "-m", "safeops.bootstrap", command],
                     check=False,
                     timeout=1800,

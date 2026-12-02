@@ -264,7 +264,11 @@ def _refuse_connection(host, port, *a, **k):
 
 @pytest.fixture(autouse=True)
 def _never_reach_a_real_cluster(monkeypatch):
-    """No offline test may reach the real cluster. Three production clients can:
+    """No offline test may reach the real cluster. Two mechanisms cover the production paths
+    that can, and both route a real process attempt through the same counted refusal,
+    `_refuse_process` (the PATCH connection through `_refuse_connection`).
+
+    Constructor-bound clients. Three production clients take their runner as an argument:
     - `Kubectl` (every kubectl process, and its API-server identity check's `docker port`);
     - `ExecutorPatchClient` (the executor's identity check, then a direct HTTPS PATCH with the
       mutation-capable executor credential, never through kubectl);
@@ -274,8 +278,16 @@ def _never_reach_a_real_cluster(monkeypatch):
     executor's transports), so neither patching the module attributes nor the defaults would
     reach them. Instead each constructor is wrapped: a real `subprocess.run` or
     `https_connection` handed to it, by default or explicitly, becomes a counted refusal before
-    the real constructor runs; a test's own fake is kept. Live cluster tests opt out with
-    SAFEOPS_CLUSTER_TESTS=1, which opts out of nothing else."""
+    the real constructor runs; a test's own fake is kept.
+
+    Module-attribute seam. `EnvironmentManager._default_rebuild` (the quarantine rebuild's
+    `python -m safeops.bootstrap down`, then `up`) takes no runner: it looks up the module
+    attribute `safeops.environment.manager._run` at call time. That attribute is patched here
+    directly, never process-wide `subprocess.run`. A test that fakes the rebuild's child process
+    patches `manager._run` itself, after this fixture.
+
+    Live cluster tests opt out with SAFEOPS_CLUSTER_TESTS=1, which opts out of nothing else:
+    every path, the rebuild seam included, then keeps its real binding."""
     if not _cluster_guard_active():
         yield
         return
@@ -284,6 +296,7 @@ def _never_reach_a_real_cluster(monkeypatch):
 
     from safeops import kube_patch
     from safeops.cluster import Kubectl
+    from safeops.environment import manager
     from safeops.environment.node import NodeInspector
 
     real_run, real_https = subprocess.run, kube_patch.https_connection
@@ -310,6 +323,7 @@ def _never_reach_a_real_cluster(monkeypatch):
     monkeypatch.setattr(Kubectl, "__init__", guarded_kubectl)
     monkeypatch.setattr(kube_patch.ExecutorPatchClient, "__init__", guarded_patch)
     monkeypatch.setattr(NodeInspector, "__init__", guarded_node)
+    monkeypatch.setattr(manager, "_run", _refuse_process)
     yield
 
 

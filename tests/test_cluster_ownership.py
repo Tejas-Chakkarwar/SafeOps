@@ -19,6 +19,7 @@ import pytest
 
 from safeops import bootstrap, kind_identity
 from safeops.cluster import CommandError, load_cluster_config
+from safeops.environment import manager
 from safeops.environment.manager import EnvironmentManager, QuarantineFailed
 from safeops.kind_identity import FORCE_FLAG, identity_path
 
@@ -309,7 +310,7 @@ def test_default_rebuild_never_passes_the_override_and_surfaces_the_refusal(
         children.append((args, kw))
         return subprocess.CompletedProcess(args, 1, None, refusal)
 
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(manager, "_run", run)  # the rebuild's process seam, nothing wider
     env = EnvironmentManager(image_check=False)
     env._cfg = dataclasses.replace(load_cluster_config(), kubeconfig_path=tmp_path / "kc")
     with pytest.raises(QuarantineFailed) as exc:
@@ -325,6 +326,21 @@ def test_default_rebuild_argv_is_fixed_in_source() -> None:
     src = inspect.getsource(EnvironmentManager._default_rebuild)
     assert '[sys.executable, "-m", "safeops.bootstrap", command]' in src
     assert "force" not in src.split('"""')[2].lower()
+
+
+def test_default_rebuild_runs_its_children_through_the_module_seam() -> None:
+    """The rebuild's child processes go through `manager._run`, the module attribute the
+    offline cluster guard (tests/conftest.py) replaces, never `subprocess.run` called directly
+    (which no guard would see). Read from source only: nothing is executed, and the guard is not
+    opted out of. Production binds the seam to subprocess.run itself."""
+    import re
+
+    module_src = inspect.getsource(manager)
+    assert re.search(r"^_run = subprocess\.run$", module_src, re.MULTILINE)
+    code = inspect.getsource(EnvironmentManager._default_rebuild).split('"""')[2]
+    assert "proc = _run(" in code
+    assert "proc = subprocess.run(" not in code
+    assert "subprocess.run" not in code  # no other direct call either
 
 
 # --- 13: cluster-up pins the new cluster at once, and never adopts one ---------------------------

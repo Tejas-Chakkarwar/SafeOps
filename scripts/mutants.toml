@@ -6269,3 +6269,23 @@ old = '''
         runner = _refuse_process if runner is real_run else runner'''
 new = '''
         runner = runner'''
+
+# --- Pre-Milestone-10A-1 hardening: the quarantine rebuild's child process is guarded ----------
+# Manager side only, killed from source alone. No conftest-side mutant for this seam: with the
+# guard's `manager._run` patch removed, any test that drives the real rebuild would start a real
+# `python -m safeops.bootstrap down`. For the same reason the dynamic guard self-test
+# (tests/test_offline_guards.py) is deliberately not a killer: under this mutant the rebuild
+# bypasses the seam the guard patches.
+
+[[mutant]]
+id = "M10H-1"
+source = "CLAUDE.md pre-M10A-1 hardening: the quarantine rebuild goes through the counted subprocess seam"
+target = "safeops/environment/manager.py"
+guard = "the quarantine rebuild's child process goes through the guarded module seam"
+kills = [
+    "tests/test_cluster_ownership.py::test_default_rebuild_runs_its_children_through_the_module_seam",
+]
+old = '''
+                proc = _run('''
+new = '''
+                proc = subprocess.run('''
