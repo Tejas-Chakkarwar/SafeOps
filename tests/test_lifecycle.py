@@ -326,6 +326,7 @@ def test_failed_rebuild_keeps_the_worker_quarantined(tmp_path) -> None:
 # --- runner hooks ---
 
 
+@pytest.mark.historical_v3_run_path  # the V3 writer path (until M11B-4)
 def test_pre_run_dirty_quarantines_and_discards(offline_runner_factory) -> None:
     """The hook only decides; the runner records the discard and only then quarantines
     (record first, Milestone 5; decision 0017 §1)."""

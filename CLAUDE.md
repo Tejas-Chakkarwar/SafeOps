@@ -32,8 +32,8 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >     - the coverage-first seed rule;
 >     - the new information-wall tests.
 >
->     The production writer still writes V3 (`SCHEMA_VERSION = 3`). The live spec surface carries both `http_5xx_rate -> HighErrorRate` (current production `bad-deployment-config`) and `failed_attempt_rate -> WorkloadDegradation` until M11B-3.
->   - **M11B-2 shared infrastructure: implemented (`1da4d55`), with adversarial-review fixes and their implementation resolutions in decision 0036** (a chaos listing failure is a failed cluster read; bad-image eligibility comes from the live node containers; the node inventory is bounded). Covers:
+>     The production writer still writes V3 (`SCHEMA_VERSION = 3`). Since M11B-3 every production spec uses `failed_attempt_rate -> WorkloadDegradation`; the live parser still reads `http_5xx_rate -> HighErrorRate`, used only by the historical V3 run path's test fixture, until M11B-4.
+>   - **M11B-2 shared infrastructure: closed at `ff1087a`** (`1da4d55` plus adversarial-review fixes; implementation resolutions in decision 0036) (a chaos listing failure is a failed cluster read; bad-image eligibility comes from the live node containers; the node inventory is bounded). Covers:
 >     - snapshot projection v3: Deployment `strategy` and container `imagePullPolicy`, both normalized to the API defaults, in a regenerated `config/desired_state.yaml`;
 >     - the 0033 §15.2 RBAC delta: create `networkchaos`/`podchaos` only, with the reset sweep's `chaos-mesh.org/*` get/list/watch/delete kept;
 >     - the Chaos Mesh pause image `registry.k8s.io/pause:3.10`, bound in `config/cluster.yaml` to the node digest it came from (`python -m safeops.kind_pause derive`); bootstrap asserts it is on the node before installing;
@@ -44,7 +44,18 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >     - The final M11C cluster is rebuilt from the final M11B surface before C1. The pause image is shared Chaos Mesh infrastructure for all four families.
 >     - The bad-image cache preflight is host-side only (`NodeInspector`, never Kubernetes `nodes` RBAC). Its reference normalization (`docker.io/library/…`) and node eligibility (`verify_identity()`) follow 0033 §A3.
 >     - A future M11C `attribution_unverified` whose detail reads "malformed attribution evidence" is a harness-defect stop, not a qualification failure.
->   - M11B-3 the ten fault specs and backends, the catalog migration to the M11 surface, the spec-time attribution structural check: not started.
+>   - **M11B-3 production ten-fault catalog and backends: implemented, pending independent review** (uncommitted). Covers:
+>     - the ten `faults/*.yaml` specs on the frozen M11 surface, equal to one frozen table (`safeops/faults/mechanisms.py`) that the loader and every backend enforce, plus 0033 §6.3's spec-time attribution structural check;
+>     - the Kubernetes-API backends, the Chaos Mesh PodChaos and NetworkChaos backends, the postgres-only StatefulSet backend and the db-pool compound (`safeops/faults/backends.py`), each contained before any contact and with its 0033 §16 `clear()`;
+>     - neutral Chaos object names: `safeops-run-` (an M11B-3 implementation constant) plus 12 hex characters of `sha256(run_id)`.
+>
+>     Carried forward to M11B-4 and later:
+>     - The B-1 V3 writer guard is intentional. After B-3, no production M11 spec can run through the V3 writer: a real `safeops run` refuses before any cluster contact. B-4 must enable production V4 writing before any M11 live run, remove `http_5xx_rate` from the live surface and move the historical V3 run-path tests (marker `historical_v3_run_path`, fixture `tests/fixtures/faults_v3/`) to V4.
+>     - B-4 passes the run id to `FaultInjector.inject` (the Chaos mechanisms refuse without one) and records `InjectedFault.backends` and `variant_id` in V4.
+>     - The final cluster rebuild happens only after B-4 is reviewed, committed, pushed and CI-green, and before M11C C1.
+>     - A malformed-attribution-evidence discard in M11C is a harness-defect stop.
+>     - `bad-image-tag` runs the B-2 cache preflight (and the loaded-image refusal) before any Kubernetes contact, and sets `imagePullPolicy: Never` explicitly.
+>     - `db-pool-exhaustion` injects in exactly this order: NetworkChaos (150 ms), then ConfigMap `max_pool_size` "10" -> "1", then the orders rollout restart.
 >   - M11B-4 qualification bundles, orchestration and CLI, the production V4 writer and finalizer, the attribution runner placement, M11D smoke support: not started.
 > - M11C live five-seed qualification: not started.
 > - M11D review and M12 handoff: not started.

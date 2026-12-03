@@ -46,6 +46,11 @@ from safeops.tools.canonical import result_digest
 from safeops.verify.effectiveness import EffectivenessResult, RecoveryWindow
 from tests.conftest import FakeInjector, FixedProvenance
 
+# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
+# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
+# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
+pytestmark = pytest.mark.historical_v3_run_path
+
 UNIT = RunUnit("bad-deployment-config", 0, 0)
 SHA = "sha256:" + "a" * 64
 

@@ -52,6 +52,11 @@ from tests.test_m5_records import (
     _set,
 )
 
+# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
+# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
+# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
+pytestmark = pytest.mark.historical_v3_run_path
+
 CONFIG = load_workload_settings()
 WINDOW_S = CONFIG.closes_after_s(CONFIG.window_attempts)  # the existing duration function
 # Pre-fault baseline: 299 of 300 succeeded, so `succeeded` (299) differs from the threshold

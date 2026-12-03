@@ -16,6 +16,11 @@ from safeops.analysis import cost, pricing_config
 from safeops.policy import CONFIG_DIR, PolicyError
 from tests.m10a1_fakes import agent_outcome, valid_action, validated
 
+# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
+# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
+# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
+pytestmark = pytest.mark.historical_v3_run_path
+
 PRICING = CONFIG_DIR / "pricing.yaml"
 
 

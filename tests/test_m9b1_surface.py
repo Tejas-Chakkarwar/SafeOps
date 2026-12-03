@@ -40,6 +40,11 @@ from safeops.topology import load_topology
 from tests.test_m6_tools import TOPOLOGY as TOOLS_TOPOLOGY
 from tests.test_m6_tools import FakeReader, ctx_for
 
+# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
+# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
+# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
+pytestmark = pytest.mark.historical_v3_run_path
+
 ROOT = Path(__file__).resolve().parent.parent
 TOPOLOGY = load_topology()
 NAMES = (
@@ -71,7 +76,13 @@ def context(service: str = "orders", symptom: str = "http_5xx_rate > 0.2 over 30
 
 
 def ground_truth_strings() -> set[str]:
-    """Strings only the evaluator holds: fault ids, mechanisms, variants, remediation."""
+    """Strings only the evaluator holds: fault ids, mechanisms, variant ids and values.
+
+    Since M11B-3 the catalog has ten faults, and a few variant values are also healthy cluster
+    state that any agent may legitimately see (readiness-probe-misconfig's port name "http" and
+    path "/readyz" are the testbed's own probe's). A value that occurs in the testbed manifests
+    is not evaluator-only, so it isn't a secret here."""
+    healthy = "\n".join(p.read_text() for p in (ROOT / "manifests" / "testbed").glob("*.yaml"))
     found: set[str] = set()
     for path in (ROOT / "faults").glob("*.yaml"):
         spec = yaml.safe_load(path.read_text())
@@ -79,7 +90,7 @@ def ground_truth_strings() -> set[str]:
         injection = spec.get("injection") or {}
         found.add(str(injection.get("action")))
         for variant in injection.get("variants") or []:
-            found.update(str(v) for v in variant.values())
+            found.update(str(v) for v in variant.values() if str(v) not in healthy)
     return {s for s in found if len(s) > 3}
 
 

@@ -353,6 +353,7 @@ def test_a_chaos_listing_failure_is_a_failed_cluster_read() -> None:
     assert issubclass(ChaosInspectionError, CommandError)
 
 
+@pytest.mark.historical_v3_run_path  # the V3 writer path (until M11B-4)
 def test_a_chaos_listing_failure_at_pre_run_reset_is_a_discard_not_a_crash(
     offline_runner_factory,
 ) -> None:

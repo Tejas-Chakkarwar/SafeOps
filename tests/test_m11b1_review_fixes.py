@@ -23,8 +23,8 @@ from safeops.experiment.records import RunRecordWriter
 from safeops.experiment.schema import validate_record_json, written_symptom_problem
 from safeops.faults.attribution import ATTRIBUTION_UNVERIFIED, verify_attribution
 from safeops.faults.injector import SymptomObservation
-from safeops.faults.spec import FAULTS_DIR, FaultSpecError
-from tests.conftest import FakeInjector
+from safeops.faults.spec import FaultSpecError
+from tests.conftest import HISTORICAL_V3_FAULTS_DIR, FakeInjector
 from tests.m11b1_fixtures import v4_completed
 from tests.test_m5_records import UNIT, AgentProvenance, _records, _runner
 from tests.test_m11b1_attribution import (
@@ -63,7 +63,8 @@ def test_the_rule_follows_the_writer_to_version_4(monkeypatch) -> None:
 def _faults_dir(tmp_path, expression: str):
     d = tmp_path / "faults"
     d.mkdir()
-    text = (FAULTS_DIR / "bad-deployment-config.yaml").read_text()
+    # The historical V3 copy (M11B-3 moved the production spec to the M11 symptom).
+    text = (HISTORICAL_V3_FAULTS_DIR / "bad-deployment-config.yaml").read_text()
     assert HISTORICAL_EXPR in text
     (d / "bad-deployment-config.yaml").write_text(text.replace(HISTORICAL_EXPR, expression))
     return d
@@ -102,10 +103,11 @@ def test_a_run_on_an_m11_spec_attempts_nothing_and_writes_no_record(tmp_path) ->
     assert r.environment.calls == [] and injector.calls == []
 
 
+@pytest.mark.historical_v3_run_path
 def test_the_historical_spec_still_runs(tmp_path) -> None:
     faults = tmp_path / "faults"
     faults.mkdir()
-    shutil.copy(FAULTS_DIR / "bad-deployment-config.yaml", faults)
+    shutil.copy(HISTORICAL_V3_FAULTS_DIR / "bad-deployment-config.yaml", faults)
     writer = RunRecordWriter(
         runs_dir=tmp_path / "runs", provenance=AgentProvenance(), faults_dir=faults
     )

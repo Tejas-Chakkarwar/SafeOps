@@ -209,9 +209,48 @@ def budgeted_transport(real, budget: LiveProviderBudget):
 LIVE_BUDGET: LiveProviderBudget | None = None  # set in pytest_configure when the opt-in is on
 
 
+# The historical version-3 run path (M11B-3). The production writer writes version 3 until
+# M11B-4, and version 3 can represent only the historical http_5xx_rate symptom (decision 0035
+# §1), so production faults/ (all M11 failed_attempt_rate since M11B-3) can't run through it.
+# Tests of that run path carry the marker below and inject this fixture copy of
+# bad-deployment-config: the production spec with its historical V3 symptom. Every other test
+# sees the real production faults/ directory.
+HISTORICAL_V3_FAULTS_DIR = Path(__file__).resolve().parent / "fixtures" / "faults_v3"
+HISTORICAL_V3_MARKER = "historical_v3_run_path"
+
+
+def _marked_historical(marks) -> bool:
+    marks = marks if isinstance(marks, list | tuple) else [marks]
+    return any(getattr(m, "name", None) == HISTORICAL_V3_MARKER for m in marks)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _historical_v3_faults_dir_module(request):
+    """A marked module: its module-scoped fixtures (records built once) see the fixture too."""
+    if _marked_historical(getattr(request.module, "pytestmark", [])):
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr("safeops.faults.spec.FAULTS_DIR", HISTORICAL_V3_FAULTS_DIR)
+            yield
+    else:
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _historical_v3_faults_dir(request, monkeypatch):
+    """Point the faults directory at the historical V3 fixture for a marked test only."""
+    if request.node.get_closest_marker(HISTORICAL_V3_MARKER) is not None:
+        monkeypatch.setattr("safeops.faults.spec.FAULTS_DIR", HISTORICAL_V3_FAULTS_DIR)
+
+
 def pytest_configure(config) -> None:
     global LIVE_BUDGET
     import os
+
+    config.addinivalue_line(
+        "markers",
+        f"{HISTORICAL_V3_MARKER}: runs the version-3 writer path on the historical-surface"
+        " bad-deployment-config fixture (tests/fixtures/faults_v3), until M11B-4",
+    )
 
     if os.environ.get("SAFEOPS_PROVIDER_TESTS") == "1":
         LIVE_BUDGET = LiveProviderBudget(already_spent(os.environ.get(SPENT_ENV)))

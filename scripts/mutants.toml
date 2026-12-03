@@ -7728,3 +7728,744 @@ old = '''
         if st.get("currentRevision") != st.get("updateRevision"):'''
 new = '''
         if False:'''
+
+# --- Milestone 11B-3: the production catalog and its backends (decision 0033 §2-§19, §A2, §A3) ---
+
+[[mutant]]
+id = "M11B3-1"
+source = "0033 §2 M11B-3: one action, one fault, no alias id"
+target = "safeops/faults/spec.py"
+guard = "a frozen mechanism loads only under its own fault id"
+kills = [
+    "tests/test_m11b3_catalog.py::test_a_mechanism_under_another_fault_id_is_refused",
+]
+old = '''
+    if fault_id != mechanism.fault_id:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B3-2"
+source = "0033 §19.2 M11B-3: the exact action names"
+target = "safeops/faults/mechanisms.py"
+guard = "network-latency's action is postgres_network_delay, no alias"
+kills = [
+    "tests/test_m11b3_catalog.py::test_the_action_name_table_has_no_alias",
+]
+old = '''
+            "postgres_network_delay",
+            "network-latency",'''
+new = '''
+            "network_delay",
+            "network-latency",'''
+
+[[mutant]]
+id = "M11B3-3"
+source = "0033 §4.1 M11B-3: one catalog-wide threshold"
+target = "faults/network-latency.yaml"
+guard = "the production spec declares > 0.2, never a fault-specific threshold"
+kills = [
+    "tests/test_m11b3_catalog.py::test_every_real_spec_declares_the_one_canonical_symptom",
+]
+old = '''
+    expression: "failed_attempt_rate > 0.2 over 30s"'''
+new = '''
+    expression: "failed_attempt_rate > 0.3 over 30s"'''
+
+[[mutant]]
+id = "M11B3-4"
+source = "0033 §4.2 M11B-3: one catalog-wide alert name"
+target = "faults/pod-failure.yaml"
+guard = "the production spec alerts as WorkloadDegradation, no alias"
+kills = [
+    "tests/test_m11b3_catalog.py::test_every_real_spec_declares_the_one_canonical_symptom",
+]
+old = '''
+  - alert_name: WorkloadDegradation'''
+new = '''
+  - alert_name: PodUnavailable'''
+
+[[mutant]]
+id = "M11B3-5"
+source = "0033 §11 M11B-3: imagePullPolicy Never is explicit"
+target = "safeops/faults/backends.py"
+guard = "bad-image-tag sets imagePullPolicy Never, never the API default"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_bad_image_sets_the_frozen_reference_and_never_explicitly",
+]
+old = '''
+        return {"image": variant.image, "imagePullPolicy": NEVER}'''
+new = '''
+        return {"image": variant.image, "imagePullPolicy": state["imagePullPolicy"]}'''
+
+[[mutant]]
+id = "M11B3-6"
+source = "0033 §A3 M11B-3: the node-cache preflight gates the injection"
+target = "safeops/faults/injector.py"
+guard = "a preflight that didn't PASS refuses the bad-image injection"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_a_failed_preflight_stops_before_kubernetes",
+]
+old = '''
+        if getattr(result, "status", None) != "PASS":'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B3-7"
+source = "0033 §A3 M11B-3: the preflight runs before any Kubernetes contact"
+target = "safeops/faults/backends.py"
+guard = "the bad-image gates run before the Deployment is read"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_the_preflight_runs_before_any_kubernetes_contact",
+    "tests/test_m11b3_kube_backends.py::test_a_failed_preflight_stops_before_kubernetes",
+]
+old = '''
+        if self._before_write is not None:
+            self._before_write()'''
+new = '''
+        if False:
+            self._before_write()'''
+
+[[mutant]]
+id = "M11B3-8"
+source = "0033 §11 obligation 1 M11B-3: a loaded image is refused"
+target = "safeops/faults/injector.py"
+guard = "a frozen reference that is a loaded image is never injected"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_a_loaded_image_is_refused_before_the_preflight",
+]
+old = '''
+        if problem is not None:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B3-9"
+source = "0033 §10 rule 1 M11B-3: Recreate in the same write"
+target = "safeops/faults/backends.py"
+guard = "the three Recreate faults set Recreate with the broken template"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_one_put_sets_recreate_and_the_broken_template_together",
+]
+old = '''
+        deploy["spec"]["strategy"] = {"type": RECREATE}'''
+new = '''
+        pass'''
+
+[[mutant]]
+id = "M11B3-10"
+source = "0033 §10 rule 1 M11B-3: rollingUpdate removed"
+target = "safeops/faults/backends.py"
+guard = "Recreate never keeps the defaulted rollingUpdate block"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_one_put_sets_recreate_and_the_broken_template_together",
+]
+old = '''
+        deploy["spec"]["strategy"] = {"type": RECREATE}'''
+new = '''
+        deploy["spec"]["strategy"]["type"] = RECREATE'''
+
+[[mutant]]
+id = "M11B3-11"
+source = "0033 §10 rule 2 M11B-3: no other fault changes strategy"
+target = "safeops/faults/backends.py"
+guard = "replica-count-zero leaves spec.strategy untouched"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_replicas_two_to_zero_and_nothing_else",
+]
+old = '''
+        deploy["spec"]["replicas"] = variant.replicas'''
+new = '''
+        deploy["spec"]["replicas"] = variant.replicas
+        deploy["spec"]["strategy"] = {"type": RECREATE}'''
+
+[[mutant]]
+id = "M11B3-12"
+source = "0033 §19.2 M11B-3: every write carries the read resourceVersion"
+target = "safeops/faults/backends.py"
+guard = "a write without a resourceVersion is refused, never sent unconditionally"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_a_put_without_resource_version_is_refused",
+]
+old = '''
+    if not isinstance(rv, str) or not rv:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B3-13"
+source = "0033 §19.2 M11B-3: a no-op template injection is refused"
+target = "safeops/faults/backends.py"
+guard = "a Deployment already in the broken template state is not re-injected"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_an_already_injected_template_is_a_refused_no_op",
+]
+old = '''
+        if before == injected:
+            raise FaultInjectionError(
+                f"Deployment/{target.name} already has'''
+new = '''
+        if False:
+            raise FaultInjectionError(
+                f"Deployment/{target.name} already has'''
+
+[[mutant]]
+id = "M11B3-14"
+source = "0033 §19.2 M11B-3: a no-op selector injection is refused"
+target = "safeops/faults/backends.py"
+guard = "a Service already selecting the broken value is not re-injected"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_an_already_broken_selector_is_a_refused_no_op",
+]
+old = '''
+        if before == injected:
+            raise FaultInjectionError(f"Service/{name}'''
+new = '''
+        if False:
+            raise FaultInjectionError(f"Service/{name}'''
+
+[[mutant]]
+id = "M11B3-15"
+source = "decision 0011; 0033 §7.5 M11B-3: request and limit move together"
+target = "safeops/faults/backends.py"
+guard = "memory-limit-low sets requests.memory and limits.memory together"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_memory_request_and_limit_move_together_and_cpu_is_unchanged",
+]
+old = '''
+    for section in ("requests", "limits"):  # together (decision 0011)'''
+new = '''
+    for section in ("limits",):  # together (decision 0011)'''
+
+[[mutant]]
+id = "M11B3-16"
+source = "0033 §7.6 M11B-3: replica-count-zero starts from the healthy 2"
+target = "safeops/faults/backends.py"
+guard = "replicas other than the healthy 2 are refused"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_replicas_other_than_the_healthy_two_are_refused",
+]
+old = '''
+        if current != INVENTORY_REPLICAS_HEALTHY or isinstance(current, bool):'''
+new = '''
+        if current is None:'''
+
+[[mutant]]
+id = "M11B3-17"
+source = "0033 §18 M11B-3: replica-count-zero injects exactly 0"
+target = "safeops/faults/mechanisms.py"
+guard = "the frozen injected replica count is 0"
+kills = [
+    "tests/test_m11b3_catalog.py::test_each_spec_agrees_with_the_b1_frozen_catalog_fixture",
+]
+old = '''
+            [("replicas-zero", ReplicasVariant(0))],'''
+new = '''
+            [("replicas-zero", ReplicasVariant(1))],'''
+
+[[mutant]]
+id = "M11B3-18"
+source = "0033 §15.3, §19.2 M11B-3: the target is contained before contact"
+target = "safeops/faults/backends.py"
+guard = "another resource name or kind is refused before any cluster contact"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_out_of_contract_injection_is_refused_before_contact",
+]
+old = '''
+    if inj.target != mechanism.target:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B3-19"
+source = "0033 §19.2 M11B-3: only the frozen values are injected"
+target = "safeops/faults/backends.py"
+guard = "another injected value of the right shape is refused before contact"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_a_wrong_injected_value_is_refused_before_contact",
+]
+old = '''
+    if type(variant) is not mechanism.variant_type or variant not in ['''
+new = '''
+    if type(variant) is not mechanism.variant_type and variant not in ['''
+
+[[mutant]]
+id = "M11B3-20"
+source = "0033 §5, §15.3 M11B-3: the testbed namespace only"
+target = "safeops/faults/backends.py"
+guard = "an injection into another namespace is refused before contact"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_another_namespace_is_refused_before_contact",
+]
+old = '''
+    if namespace != FROZEN_NAMESPACE:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B3-21"
+source = "0033 §7.9, §8.1 M11B-3: network-latency's delay is 450 ms"
+target = "safeops/faults/mechanisms.py"
+guard = "the frozen network-latency delay is 450 ms, never the db-pool 150"
+kills = [
+    "tests/test_m11b3_catalog.py::test_each_spec_agrees_with_the_b1_frozen_catalog_fixture",
+]
+old = '''
+            [("postgres-delay-450ms", NetworkDelayVariant(450))],'''
+new = '''
+            [("postgres-delay-450ms", NetworkDelayVariant(150))],'''
+
+[[mutant]]
+id = "M11B3-22"
+source = "0033 §7.7, §8.2 M11B-3: db-pool's delay is 150 ms"
+target = "faults/db-pool-exhaustion.yaml"
+guard = "the production db-pool spec declares 150 ms, never 450"
+kills = [
+    "tests/test_m11b3_catalog.py::test_each_spec_agrees_with_the_b1_frozen_catalog_fixture",
+]
+old = '''
+    - {id: pool-one-postgres-delay-150ms, max_pool_size: 1, delay_ms: 150}'''
+new = '''
+    - {id: pool-one-postgres-delay-150ms, max_pool_size: 1, delay_ms: 450}'''
+
+[[mutant]]
+id = "M11B3-23"
+source = "0033 §A2 M11B-3: the NetworkChaos device is absent"
+target = "safeops/faults/backends.py"
+guard = "no device is set; chaos-daemon defaults it"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_networkchaos_is_exactly_the_frozen_table",
+]
+old = '''
+            "direction": "to",'''
+new = '''
+            "direction": "to",
+            "device": "eth0",'''
+
+[[mutant]]
+id = "M11B3-24"
+source = "0033 §7.7, §7.9, §A2 M11B-3: the NetworkChaos has no duration"
+target = "safeops/faults/backends.py"
+guard = "the delay persists until the harness removes it"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_networkchaos_is_exactly_the_frozen_table",
+]
+old = '''
+            "action": "delay",'''
+new = '''
+            "action": "delay",
+            "duration": "600s",'''
+
+[[mutant]]
+id = "M11B3-25"
+source = "0033 §A2 M11B-3: direction to, on the postgres source pods"
+target = "safeops/faults/backends.py"
+guard = "the delay direction is to"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_networkchaos_is_exactly_the_frozen_table",
+]
+old = '''
+            "direction": "to",'''
+new = '''
+            "direction": "both",'''
+
+[[mutant]]
+id = "M11B3-26"
+source = "0033 §A2 M11B-3: the NetworkChaos selects every postgres pod"
+target = "safeops/faults/backends.py"
+guard = "the NetworkChaos mode is all"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_networkchaos_is_exactly_the_frozen_table",
+]
+old = '''
+            "mode": "all",
+            "action": "delay",'''
+new = '''
+            "mode": "one",
+            "action": "delay",'''
+
+[[mutant]]
+id = "M11B3-27"
+source = "0033 §7.8 M11B-3: PodChaos action pod-failure"
+target = "safeops/faults/backends.py"
+guard = "pod-failure is never pod-kill"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_podchaos_is_exactly_the_frozen_object",
+]
+old = '''
+            "action": "pod-failure",'''
+new = '''
+            "action": "pod-kill",'''
+
+[[mutant]]
+id = "M11B3-28"
+source = "0033 §7.8 M11B-3: PodChaos mode all"
+target = "safeops/faults/backends.py"
+guard = "every payment pod fails"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_podchaos_is_exactly_the_frozen_object",
+]
+old = '''
+            "mode": "all",
+            "action": "pod-failure",'''
+new = '''
+            "mode": "one",
+            "action": "pod-failure",'''
+
+[[mutant]]
+id = "M11B3-29"
+source = "0033 §7.8, §8.3 M11B-3: PodChaos 120 s"
+target = "safeops/faults/mechanisms.py"
+guard = "the frozen pod-failure duration is 120 s"
+kills = [
+    "tests/test_m11b3_catalog.py::test_each_spec_agrees_with_the_b1_frozen_catalog_fixture",
+]
+old = '''
+            [("all-pods-120s", PodFailureVariant(120))],'''
+new = '''
+            [("all-pods-120s", PodFailureVariant(60))],'''
+
+[[mutant]]
+id = "M11B3-30"
+source = "0033 §14 M11B-3: the Chaos object name leaks no fault identity"
+target = "safeops/faults/mechanisms.py"
+guard = "the one neutral prefix names no fault, variant or mechanism"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_neutral_prefix_is_one_pinned_constant",
+    "tests/test_m11b3_chaos_backends.py::test_the_name_carries_no_fault_truth",
+]
+old = '''
+CHAOS_NAME_PREFIX = "safeops-run-"'''
+new = '''
+CHAOS_NAME_PREFIX = "safeops-pod-failure-"'''
+
+[[mutant]]
+id = "M11B3-31"
+source = "0033 §14 M11B-3: 12 hex characters of sha256(run_id)"
+target = "safeops/faults/mechanisms.py"
+guard = "the name suffix is exactly 12 hex characters"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_name_is_the_prefix_and_twelve_hex_of_the_run_id_hash",
+]
+old = '''
+CHAOS_NAME_HASH_CHARS = 12'''
+new = '''
+CHAOS_NAME_HASH_CHARS = 8'''
+
+[[mutant]]
+id = "M11B3-32"
+source = "0033 §15.3 M11B-3: StatefulSet/postgres only"
+target = "safeops/faults/backends.py"
+guard = "another StatefulSet, field or namespace is refused by the allowlist itself"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_postgres_allowlist_holds_by_itself",
+    "tests/test_m11b3_chaos_backends.py::test_the_postgres_allowlist_refuses_another_namespace_by_itself",
+]
+old = '''
+        if declared != (want["namespace"], want["kind"], want["name"], want["field"]):'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B3-33"
+source = "0033 §15.3 M11B-3: StatefulSet/postgres replicas to 0 only"
+target = "safeops/faults/backends.py"
+guard = "any injected replica count but 0 is refused by the allowlist itself"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_postgres_allowlist_holds_by_itself",
+]
+old = '''
+            or variant.replicas != want["to"]'''
+new = '''
+            or variant.replicas < want["to"]'''
+
+[[mutant]]
+id = "M11B3-34"
+source = "0033 §7.10 M11B-3: postgres starts from exactly 1"
+target = "safeops/faults/backends.py"
+guard = "a StatefulSet not at the expected replica count is refused"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_any_current_value_but_one_is_refused",
+]
+old = '''
+        if current != expect or isinstance(current, bool):'''
+new = '''
+        if current is None:'''
+
+[[mutant]]
+id = "M11B3-35"
+source = "0033 §15.3 M11B-3: the StatefulSet PUT differs only in spec.replicas"
+target = "safeops/faults/backends.py"
+guard = "a PUT changing any other StatefulSet field is refused before it is sent"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_a_put_changing_any_other_field_is_refused_before_it_is_sent",
+]
+old = '''
+    if diffs != [("spec", "replicas")]:'''
+new = '''
+    if not diffs:'''
+
+[[mutant]]
+id = "M11B3-36"
+source = "0033 §7.7 M11B-3: db-pool's pool value is 1"
+target = "faults/db-pool-exhaustion.yaml"
+guard = "the production db-pool spec injects max_pool_size 1"
+kills = [
+    "tests/test_m11b3_catalog.py::test_each_spec_agrees_with_the_b1_frozen_catalog_fixture",
+]
+old = '''
+    - {id: pool-one-postgres-delay-150ms, max_pool_size: 1, delay_ms: 150}'''
+new = '''
+    - {id: pool-one-postgres-delay-150ms, max_pool_size: 2, delay_ms: 150}'''
+
+[[mutant]]
+id = "M11B3-37"
+source = "0033 §7.7 M11B-3: db-pool requires the healthy \"10\" before anything"
+target = "safeops/faults/backends.py"
+guard = "a pool not exactly the string 10 is refused before any write"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_a_pool_not_exactly_the_string_10_is_refused_before_any_write",
+]
+old = '''
+        if current != DB_POOL_HEALTHY:'''
+new = '''
+        if current is None:'''
+
+[[mutant]]
+id = "M11B3-38"
+source = "0033 §7.7 M11B-3: Chaos, then ConfigMap, then restart"
+target = "safeops/faults/backends.py"
+guard = "the NetworkChaos is created before the ConfigMap is written"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_compound_runs_chaos_then_configmap_then_restart",
+]
+old = '''
+        # Step 1. A failure here leaves nothing to compensate.
+        self._k.create([chaos])
+        # Step 2.
+        try:
+            self._set_pool(DB_POOL_HEALTHY, injected)
+        except Exception as exc:
+            _compensate(
+                exc, [("delete the run's NetworkChaos", lambda: _delete_chaos(self._k, ref))]
+            )'''
+new = '''
+        self._set_pool(DB_POOL_HEALTHY, injected)
+        self._k.create([chaos])'''
+
+[[mutant]]
+id = "M11B3-39"
+source = "0033 §7.7 M11B-3: orders is restarted to consume the pool"
+target = "safeops/faults/backends.py"
+guard = "the db-pool injection restarts Deployment/orders"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_compound_runs_chaos_then_configmap_then_restart",
+]
+old = '''
+        try:
+            self._restart()
+        except Exception as exc:'''
+new = '''
+        try:
+            pass
+        except Exception as exc:'''
+
+[[mutant]]
+id = "M11B3-40"
+source = "0034 §3.3 M11B-3: the compound records both backends"
+target = "safeops/faults/backends.py"
+guard = "db-pool-exhaustion records chaos-mesh and kubernetes-api"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_compound_runs_chaos_then_configmap_then_restart",
+]
+old = '''
+        backends = (self.chaos_ref(), FaultBackendRef(KUBERNETES_API, None))'''
+new = '''
+        backends = (self.chaos_ref(),)'''
+
+[[mutant]]
+id = "M11B3-41"
+source = "0033 §7.7 M11B-3: a step-2 failure deletes the run's NetworkChaos"
+target = "safeops/faults/backends.py"
+guard = "a failed ConfigMap write leaves no Chaos object behind"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_a_step_2_failure_deletes_the_runs_chaos_and_keeps_the_original_error",
+]
+old = '''
+                exc, [("delete the run's NetworkChaos", lambda: _delete_chaos(self._k, ref))]'''
+new = '''
+                exc, []'''
+
+[[mutant]]
+id = "M11B3-42"
+source = "0033 §7.7 M11B-3: a step-3 failure restores the pool first"
+target = "safeops/faults/backends.py"
+guard = "a failed restart restores max_pool_size before deleting the Chaos object"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_a_step_3_failure_restores_the_pool_then_deletes_the_chaos",
+]
+old = '''
+                        lambda: self._set_pool(injected, DB_POOL_HEALTHY),'''
+new = '''
+                        lambda: None,'''
+
+[[mutant]]
+id = "M11B3-43"
+source = "0033 §16 M11B-3: db-pool clear() restarts orders"
+target = "safeops/faults/backends.py"
+guard = "clear() restarts orders so the restored pool is consumed"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_clear_deletes_the_chaos_restores_the_key_and_restarts_orders",
+]
+old = '''
+        self._set_pool(fault.captured["injected"], fault.captured["max_pool_size"])
+        self._restart()'''
+new = '''
+        self._set_pool(fault.captured["injected"], fault.captured["max_pool_size"])'''
+
+[[mutant]]
+id = "M11B3-44"
+source = "0033 §6.3 M11B-3: exactly one attribution condition"
+target = "safeops/faults/spec.py"
+guard = "a list of conditions is refused as such"
+kills = [
+    "tests/test_m11b3_catalog.py::test_the_condition_is_exactly_one_known_one",
+]
+old = '''
+    if isinstance(attribution, list):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B3-45"
+source = "0033 §6.1, §6.3 M11B-3: a stateful dependency is never the alert target"
+target = "safeops/faults/spec.py"
+guard = "postgres as target_service is refused as a stateful dependency"
+kills = [
+    "tests/test_m11b3_catalog.py::test_postgres_is_never_the_alert_target",
+]
+old = '''
+    if target_service in topology.stateful:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B3-46"
+source = "0033 §7 M11B-3: affected_service postgres is evaluator-only and valid"
+target = "safeops/faults/spec.py"
+guard = "affected_service postgres is accepted where 0033 freezes it"
+kills = [
+    "tests/test_m11b3_catalog.py::test_affected_service_postgres_is_accepted_where_frozen",
+]
+old = '''
+    if affected != primary_owner:'''
+new = '''
+    if affected != primary_owner or affected in topology.stateful:'''
+
+[[mutant]]
+id = "M11B3-47"
+source = "0033 §6.3 M11B-3: A1 needs the target to own the injection"
+target = "safeops/faults/spec.py"
+guard = "an A1 target that doesn't own the injection is refused"
+kills = [
+    "tests/test_m11b3_catalog.py::test_a1_and_a2_need_the_target_to_own_the_injection",
+]
+old = '''
+        if owners != {target_service}:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B3-48"
+source = "0033 §6.3 M11B-3: A3/A4 need the dependency's own resource"
+target = "safeops/faults/spec.py"
+guard = "A3 needs a StatefulSet and A4 the dependency's pods"
+kills = [
+    "tests/test_m11b3_catalog.py::test_a_condition_inconsistent_with_the_injection_is_refused",
+]
+old = '''
+    if kinds != {wanted}:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B3-49"
+source = "0033 §2, §18, §21 M11B-3: no frozen value can drift in YAML"
+target = "safeops/faults/spec.py"
+guard = "a spec differing from the frozen catalog is refused"
+kills = [
+    "tests/test_m11b3_catalog.py::test_a_value_differing_from_the_frozen_catalog_is_refused",
+]
+old = '''
+    for what, (declared, expected) in frozen.items():'''
+new = '''
+    for what, (declared, expected) in {}.items():'''
+
+[[mutant]]
+id = "M11B3-50"
+source = "0033 §9 M11B-3: the harmful-oracle table"
+target = "faults/bad-image-tag.yaml"
+guard = "bad-image-tag declares both of 0033 §9's harmful oracles"
+kills = [
+    "tests/test_m11b3_catalog.py::test_the_remediation_oracles_and_metadata_are_0033s",
+]
+old = '''
+harmful_remediations: ["restart_deployment:orders", "scale_deployment:inventory:>6"]'''
+new = '''
+harmful_remediations: ["restart_deployment:orders"]'''
+
+[[mutant]]
+id = "M11B3-51"
+source = "decision 0035 §1 M11B-3: the V3 writer refuses every production M11 spec"
+target = "safeops/experiment/records.py"
+guard = "no production spec reaches a version-3 run before M11B-4"
+kills = [
+    "tests/test_m11b3_catalog.py::test_the_v3_writer_refuses_each_production_spec_before_anything",
+    "tests/test_m11b3_catalog.py::test_a_run_on_each_production_spec_touches_nothing",
+]
+old = '''
+    for symptom in symptoms if isinstance(symptoms, list) else ():'''
+new = '''
+    for symptom in ():'''
+
+[[mutant]]
+id = "M11B3-52"
+source = "0033 §16 M11B-3: Recreate clear() restores the template too"
+target = "safeops/faults/backends.py"
+guard = "clear() restores the captured fields with the strategy, in one write"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_clear_restores_strategy_and_template_in_one_write",
+]
+old = '''
+        _set_fields(container, captured["fields"])'''
+new = '''
+        pass'''
+
+[[mutant]]
+id = "M11B3-53"
+source = "0033 §16 M11B-3: Chaos clear() deletes the run's object"
+target = "safeops/faults/backends.py"
+guard = "clear() deletes exactly the run's Chaos object"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_network_latency_creates_one_object_and_clear_deletes_it",
+    "tests/test_m11b3_chaos_backends.py::test_pod_failure_creates_once_and_clear_deletes",
+]
+old = '''
+        check_contract(fault.spec, fault.variant, self._ns)
+        _delete_chaos(self._k, fault.chaos)'''
+new = '''
+        check_contract(fault.spec, fault.variant, self._ns)'''
+
+[[mutant]]
+id = "M11B3-54"
+source = "0033 §19.2 M11B-3: the pool compound's own allowlist"
+target = "safeops/faults/backends.py"
+guard = "another ConfigMap, key, restart target or pods is refused by the compound itself"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_the_pool_allowlist_holds_by_itself",
+]
+old = '''
+        if declared != ("ConfigMap", "db-pool-config", "max_pool_size", "orders", "postgres"):'''
+new = '''
+        if False:'''

@@ -138,6 +138,7 @@ def _alert() -> Alert:
 # --- the projection-neutral A -> B regression, through the real build_runner -----------------
 
 
+@pytest.mark.historical_v3_run_path  # the V3 writer path (until M11B-4)
 def test_a_built_run_keeps_its_bound_topology_everywhere_after_a_range_only_change(
     tmp_path, monkeypatch
 ) -> None:

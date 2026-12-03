@@ -42,6 +42,11 @@ from tests.m8_executor_fakes import (
 from tests.m8_fixtures import TOPOLOGY
 from tests.m8b2_fakes import ProcessCluster, credentials, scratch_cfg
 
+# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
+# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
+# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
+pytestmark = pytest.mark.historical_v3_run_path
+
 S = ExecutionStatus
 POOL = patch_configmap({"max_pool_size": 20})
 

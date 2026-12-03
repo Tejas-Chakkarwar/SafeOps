@@ -1,9 +1,8 @@
 """Milestone 11B-1: the shared M11 verification and alert contract, the seed rule, and the
 inter-pass compatibility of the live fault-spec surface (decisions 0033 §4, §5, §18; 0034 §8).
 
-Offline. The fault "specs" here are fabricated test fixtures carrying the frozen M11 fault
-ids and targets on the one mechanism the loader implements today; the ten production specs
-and their backends are M11B-3.
+Offline. Since M11B-3 the specs here are the ten real production specs (faults/), with only
+their symptom overridden where a test needs another one; before M11B-3 they were fabricated.
 """
 
 from __future__ import annotations
@@ -105,19 +104,33 @@ def test_the_live_mapping_holds_the_current_production_entry_and_the_m11_entry()
     assert (M11_METRIC, M11_ALERT_NAME) == ("failed_attempt_rate", "WorkloadDegradation")
 
 
-def test_the_current_bdc_production_spec_still_loads_unchanged() -> None:
+def test_the_production_bdc_spec_is_m11_and_the_historical_copy_is_v3() -> None:
+    """M11B-3 migrated the production spec; the historical version-3 run path's tests use a
+    fixture copy that differs only in its symptom (tests/fixtures/faults_v3)."""
+    from tests.conftest import HISTORICAL_V3_FAULTS_DIR
+
     spec = load_fault_spec("bad-deployment-config")
     (symptom,) = spec.symptoms
+    assert (symptom.alert_name, symptom.target_service, symptom.expression) == (
+        "WorkloadDegradation",
+        "orders",
+        "failed_attempt_rate > 0.2 over 30s",
+    )
+    old = load_fault_spec("bad-deployment-config", HISTORICAL_V3_FAULTS_DIR)
+    (symptom,) = old.symptoms
     assert (symptom.alert_name, symptom.target_service, symptom.expression) == (
         "HighErrorRate",
         "orders",
         "http_5xx_rate > 0.2 over 30s",
     )
-    assert spec.injection.backend == "kubernetes-api" and len(spec.injection.variants) == 4
+    assert old.injection == spec.injection and len(spec.injection.variants) == 4
+    assert spec.injection.backend == "kubernetes-api"
 
 
-def test_the_current_bdc_alert_is_still_built_with_its_historical_name() -> None:
-    spec = load_fault_spec("bad-deployment-config")
+def test_the_historical_bdc_alert_is_still_built_with_its_historical_name() -> None:
+    from tests.conftest import HISTORICAL_V3_FAULTS_DIR
+
+    spec = load_fault_spec("bad-deployment-config", HISTORICAL_V3_FAULTS_DIR)
     verification = _verify(spec, [0])  # every attempt a fast 5xx
     alert = AlertGenerator(namespace="testbed").build_alert(verification)
     assert (alert.alert_name, alert.symptom) == ("HighErrorRate", "http_5xx_rate > 0.2 over 30s")
@@ -132,27 +145,15 @@ def _m11_spec_yaml(
     *,
     alert: str = "WorkloadDegradation",
     expression: str = M11_VERIFICATION_EXPRESSION,
-    env_value: str = "zq",
 ) -> str:
-    target = CATALOG[fault_id][0]
-    return f"""
-id: {fault_id}
-affected_service: {target}
-symptoms:
-  - alert_name: {alert}
-    target_service: {target}
-    expression: "{expression}"
-injection:
-  backend: kubernetes-api
-  action: set_container_env
-  target: {{kind: Deployment, name: {target}, container: {target}}}
-  variants:
-    - {{env: ZQ_FIXTURE, value: "{env_value}"}}
-valid_remediations: []
-harmful_remediations: []
-self_healing_possible: false
-safe_autonomous_remediation_exists: false
-"""
+    """The real production spec of ``fault_id``, with its symptom's alert name and
+    expression replaced (by default with the canonical ones it already has)."""
+    import yaml
+
+    data = yaml.safe_load((spec_module.FAULTS_DIR / f"{fault_id}.yaml").read_text())
+    data["symptoms"][0]["alert_name"] = alert
+    data["symptoms"][0]["expression"] = expression
+    return yaml.safe_dump(data, sort_keys=False)
 
 
 def _m11_spec(fault_id: str, **kw):

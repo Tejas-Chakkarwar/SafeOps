@@ -73,6 +73,11 @@ from tests.test_m8_integration import POLICY, BoundProvenance, unwired_executor
 from tests.test_m9b1_adapter import PLACEHOLDER, Clock, Server, ok, status, stream_events
 from tests.test_m9b1_surface import ground_truth_strings
 
+# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
+# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
+# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
+pytestmark = pytest.mark.historical_v3_run_path
+
 TOPOLOGY = CONDITION.topology
 CLUSTER = load_cluster_config()  # a pure value: holding it resolves no credential
 NOW = datetime(2026, 11, 30, 18, 1, tzinfo=UTC)

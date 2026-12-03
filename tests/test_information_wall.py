@@ -137,6 +137,8 @@ def test_ground_truth_modules_are_behind_the_wall() -> None:
         "safeops.faults.spec",
         "safeops.faults.injector",
         "safeops.faults.attribution",  # 0033 §6.3: the declared condition and injection record
+        "safeops.faults.mechanisms",  # M11B-3: the frozen catalog table (targets, variants, ids)
+        "safeops.faults.backends",  # M11B-3: the injection backends and Chaos object names
         "safeops.experiment.unit",  # RunUnit: fault_id, fault_seed, trial_index
         "safeops.experiment.schema",
         "safeops.experiment.records",

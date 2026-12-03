@@ -23,6 +23,11 @@ from safeops.analysis.rate_card import (
 from safeops.models.request import CACHE_TTL, MODEL_ID
 from tests.m10a1_fakes import ERR, edit, valid_action, validated, with_ledger
 
+# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
+# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
+# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
+pytestmark = pytest.mark.historical_v3_run_path
+
 ROWS = load_rate_cards()
 DEC = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
 M = Decimal(1_000_000)

@@ -47,6 +47,11 @@ from tests.m8_executor_fakes import RecordingAudit, Rig
 from tests.m8_fixtures import CONDITION, deployment, ok, step
 from tests.test_m5_records import SHA, UNIT, AgentProvenance, Fixed, Rec, Recovers, RunClock
 
+# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
+# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
+# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
+pytestmark = pytest.mark.historical_v3_run_path
+
 POLICY = load_policy()
 ACTION = {
     "type": "restart_deployment",

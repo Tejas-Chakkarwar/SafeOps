@@ -37,6 +37,11 @@ from safeops.experiment.schema import (
 from tests.conftest import FIXED_TIME, clock_reading
 from tests.test_m5_records import UNIT, _as_discard, _check, _records, _runner, _set, _strip_agent
 
+# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
+# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
+# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
+pytestmark = pytest.mark.historical_v3_run_path
+
 V1_DIR = Path(__file__).resolve().parent / "fixtures" / "records_v1"
 V1_FILES = sorted(V1_DIR.glob("*.json"))
 CLOCK_FIELDS = ("clock_before_load", "clock_after_measurements", "clock_change")

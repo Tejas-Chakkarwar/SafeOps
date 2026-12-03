@@ -64,6 +64,11 @@ from tests.test_m5_records import (
     steps_at_limit,
 )
 
+# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
+# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
+# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
+pytestmark = pytest.mark.historical_v3_run_path
+
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 V1_FILES = sorted((FIXTURES / "records_v1").glob("*.json"))
 V2_FILES = sorted((FIXTURES / "records_v2").glob("*.json"))

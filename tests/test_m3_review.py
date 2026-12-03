@@ -231,6 +231,7 @@ def test_verify_still_propagates_guard_errors() -> None:
 # --- M2: a pre-run reset that fails outright quarantines and discards -----------------------------
 
 
+@pytest.mark.historical_v3_run_path  # the V3 writer path (until M11B-4)
 def test_pre_run_reset_failure_quarantines_and_discards(offline_runner_factory) -> None:
     from safeops.experiment.runner import PreRunDiscard, RunUnit
 

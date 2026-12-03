@@ -21,8 +21,26 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from safeops.faults.backends import (
+    Applied,
+    ChaosRef,
+    ContainmentError,
+    DeploymentReplicas,
+    DeploymentTemplate,
+    FaultBackendRef,
+    FaultCompensationFailed,
+    FaultInjectionError,
+    PodFailure,
+    PoolWithPostgresDelay,
+    PostgresNetworkDelay,
+    PostgresReplicas,
+    ServiceSelector,
+    check_contract,
+    image_lock_problem,
+    loaded_image_refs,
+)
+from safeops.faults.mechanisms import ImageVariant, VariantT
 from safeops.faults.spec import (
-    FAULTS_DIR,
     FaultSpec,
     FaultSpecError,
     Injection,
@@ -31,6 +49,15 @@ from safeops.faults.spec import (
     load_fault_spec,
     metric_value,
 )
+
+__all__ = [  # re-exported: the runner and tests import them from here, as before M11B-3
+    "Applied",
+    "ChaosRef",
+    "ContainmentError",
+    "FaultBackendRef",
+    "FaultCompensationFailed",
+    "FaultInjectionError",
+]
 
 if TYPE_CHECKING:  # import policy (decision 0004): the workload module is loaded lazily
     from safeops.environment.workload import WindowMeasurement
@@ -48,9 +75,14 @@ VERIFY_MAX_WINDOWS = 3
 VERIFY_NO_NEW_WINDOW_AFTER_S = 150.0
 
 
-class FaultInjectionError(Exception):
-    """The fault couldn't be injected as specified (target missing, or the change would be
-    a no-op). A pre-agent failure: the run is discarded, never scored."""
+class BadImagePreflightFailed(FaultInjectionError):
+    """bad-image-tag's gates refused the injection before any Kubernetes contact: a frozen
+    reference is a loaded image, or the host-side node-cache preflight didn't PASS (0033 §11,
+    §A3). Nothing was injected, no image was deleted and no other tag was chosen."""
+
+    def __init__(self, message: str, preflight=None) -> None:
+        super().__init__(message)
+        self.preflight = preflight  # the ImageCachePreflight, evaluator evidence (or None)
 
 
 class FaultVerificationFailed(Exception):
@@ -64,25 +96,40 @@ class FaultNotPresent(Exception):
 
 
 @dataclass(frozen=True)
-class FaultBackendRef:
-    """Which fault backend injected a fault (decision 0003 F1): backend-generic provenance,
-    taken from the backend that actually ran, never a hardcoded claim (fix list, item 3)."""
-
-    name: str
-    version: str | None
-
-
-@dataclass(frozen=True)
 class InjectedFault:
-    """Evaluator ground truth about what was injected. Never crosses the wall (§6)."""
+    """Evaluator ground truth about what was injected. Never crosses the wall (§6).
+
+    ``backends`` are the backends that actually ran (0003 F1; 0034 §3.3), sorted by name:
+    one for every mechanism but the db-pool compound, which has two. ``backend`` is the single
+    one (the version-3 record's field), or None for the compound. ``captured`` is the
+    pre-injection state clear() restores; ``chaos`` the run's Chaos object, if any."""
 
     spec: FaultSpec
     fault_seed: int
     variant_index: int
-    variant: Variant
-    previous_value: str
+    variant: VariantT
+    previous_value: str | None  # set_container_env's replaced value; None for the others
     injected_at: datetime
-    backend: FaultBackendRef
+    backend: FaultBackendRef | None
+    backends: tuple[FaultBackendRef, ...] = ()
+    captured: dict | None = None
+    chaos: ChaosRef | None = None
+
+    def __post_init__(self) -> None:
+        if not self.backends:
+            if self.backend is None:
+                raise ValueError("an injected fault names the backends that ran")
+            object.__setattr__(self, "backends", (self.backend,))
+        names = [b.name for b in self.backends]
+        if names != sorted(names) or len(set(names)) != len(names):
+            raise ValueError(f"backends {names} must be distinct and sorted by name")
+        single = self.backends[0] if len(self.backends) == 1 else None
+        if self.backend != single:
+            raise ValueError("backend is the one backend that ran, or None for a compound")
+
+    @property
+    def variant_id(self) -> str:
+        return self.spec.variant_id(self.variant_index)
 
 
 @dataclass(frozen=True)
@@ -141,11 +188,16 @@ class SetContainerEnv:
     """Kubernetes-API backend: set one plain env value in a Deployment's pod template.
 
     The value must already exist as a plain ``value`` (not ``valueFrom``): those are the
-    values a rollback repairs (decision 0007). The change creates a new revision.
+    values a rollback repairs (decision 0007). The change creates a new revision. Default
+    strategy: bad-deployment-config never touches spec.strategy (0033 §10 rule 2).
     """
 
     name = "kubernetes-api"
     version: str | None = None  # the Kubernetes API itself; decision 0003 F1
+
+    @property
+    def backends(self) -> tuple[str, ...]:
+        return (self.name,)
 
     def __init__(self, kubectl, namespace: str) -> None:
         self._k = kubectl
@@ -200,6 +252,15 @@ class SetContainerEnv:
     def remove(self, injection: Injection, variant: Variant, previous_value: str) -> None:
         self._set(injection, variant.env, previous_value, variant.value)
 
+    def inject(self, spec: FaultSpec, variant: Variant) -> Applied:
+        check_contract(spec, variant, self._ns)  # before any contact
+        previous = self.apply(spec.injection, variant)
+        return Applied((FaultBackendRef(self.name, self.version),), previous_value=previous)
+
+    def clear(self, fault: InjectedFault) -> None:
+        check_contract(fault.spec, fault.variant, self._ns)
+        self.remove(fault.spec.injection, fault.variant, fault.previous_value)
+
 
 class FaultInjector:
     """Construction has no side effects: the cluster and workload are reached lazily."""
@@ -208,14 +269,20 @@ class FaultInjector:
         self,
         kubectl=None,
         workload=None,
-        faults_dir: Path = FAULTS_DIR,
+        faults_dir: Path | None = None,
         topology=None,
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         no_new_window_after_s: float = VERIFY_NO_NEW_WINDOW_AFTER_S,
         cluster=None,
+        image_preflight: Callable[[], object] | None = None,
+        loaded_images: Callable[[], frozenset[str]] | None = None,
     ) -> None:
         self._kubectl = kubectl
+        # bad-image-tag's gates (0033 §11, §A3). None: the real ones, built at first use from
+        # the bound ClusterConfig. Tests pass fakes; neither is reached by any other fault.
+        self._image_preflight = image_preflight
+        self._loaded_images = loaded_images
         # The runner's bound ClusterConfig (build_runner): the runtime client is built from it
         # at first use. None (standalone and tests): config/cluster.yaml, read at first use.
         self._cluster = cluster
@@ -255,28 +322,86 @@ class FaultInjector:
             self._workload = WorkloadGenerator()
         return self._workload
 
-    def _backend(self, spec: FaultSpec) -> SetContainerEnv:
-        inj = spec.injection
-        if (inj.backend, inj.action) != ("kubernetes-api", "set_container_env"):
-            raise FaultSpecError(f"injection {inj.backend}/{inj.action} is not implemented")
-        backend = SetContainerEnv(self._k(), self._ns())
-        # Defensive, and currently unreachable: with one backend the check above already
-        # limits inj.backend to "kubernetes-api", which is SetContainerEnv.name. Kept on
-        # purpose for a future edit that adds a mechanism to that check but returns the
-        # wrong backend class here, which would otherwise mislabel run provenance.
-        if backend.name != inj.backend:
+    def _cfg(self):
+        k = self._k()
+        if getattr(k, "cfg", None) is not None:
+            return k.cfg
+        if self._cluster is not None:
+            return self._cluster
+        from safeops.cluster import load_cluster_config
+
+        return load_cluster_config()
+
+    def _bad_image_gate(self, variant: VariantT) -> None:
+        """Before any Kubernetes contact (0033 §11, §A3): the reference must not be a loaded
+        image, and the B-2 host-side preflight must PASS on every eligible node. Anything else
+        refuses the injection; nothing is deleted and no other tag is chosen."""
+        if type(variant) is not ImageVariant:
+            raise ContainmentError(f"the bad-image gate takes an image, not {variant!r}")
+        loaded = (
+            self._loaded_images()
+            if self._loaded_images
+            else loaded_image_refs(self._cfg().state_dir)
+        )
+        problem = image_lock_problem(variant.image, loaded)
+        if problem is not None:
+            raise BadImagePreflightFailed(problem)
+        result = (
+            self._image_preflight()
+            if self._image_preflight
+            else default_bad_image_preflight(self._cfg())
+        )
+        if getattr(result, "status", None) != "PASS":
+            raise BadImagePreflightFailed(
+                f"bad-image cache preflight {getattr(result, 'status', None)}:"
+                f" {getattr(result, 'detail', '')}",
+                result,
+            )
+
+    def _backend(self, spec: FaultSpec, run_id: str | None = None, variant=None):
+        """The one typed backend of the spec's frozen action. Unknown fails closed. Building it
+        contacts nothing."""
+        action = spec.injection.action
+        k, ns = self._k(), self._ns()
+        if action == "set_container_env":
+            backend = SetContainerEnv(k, ns)
+        elif action in DeploymentTemplate.TYPES:
+            gate = None
+            if action == "set_container_image":
+                gate = lambda: self._bad_image_gate(variant)  # noqa: E731
+            backend = DeploymentTemplate(k, ns, before_write=gate)
+        elif action == "set_deployment_replicas":
+            backend = DeploymentReplicas(k, ns)
+        elif action == "set_service_selector":
+            backend = ServiceSelector(k, ns)
+        elif action == "set_postgres_replicas":
+            backend = PostgresReplicas(k, ns)
+        elif action in ("pod_failure", "postgres_network_delay"):
+            cls = PodFailure if action == "pod_failure" else PostgresNetworkDelay
+            backend = cls(k, ns, self._cfg().chaos_mesh_version, run_id)
+        elif action == "set_configmap_key_with_postgres_delay":
+            backend = PoolWithPostgresDelay(
+                k, ns, self._cfg().chaos_mesh_version, run_id, self._wall_clock
+            )
+        else:
+            raise FaultSpecError(f"injection {spec.injection.backends}/{action} is not implemented")
+        # Defensive: a backend class that runs other backends than the spec declares would
+        # mislabel run provenance (0003 F1).
+        if tuple(backend.backends) != tuple(spec.injection.backends):
             raise FaultSpecError(
-                f"spec names backend {inj.backend!r} but {backend.name!r} was selected"
+                f"spec names backends {list(spec.injection.backends)} but"
+                f" {list(backend.backends)} was selected"
             )
         return backend
 
     def load(self, fault_id: str) -> FaultSpec:
         return load_fault_spec(fault_id, self._faults_dir, self._topology)
 
-    def inject(self, fault_id: str, fault_seed: int) -> InjectedFault:
-        """Inject the fault deterministically from (fault_id, fault_seed); return InjectedFault."""
+    def inject(self, fault_id: str, fault_seed: int, *, run_id: str | None = None) -> InjectedFault:
+        """Inject the fault deterministically from (fault_id, fault_seed); return InjectedFault.
+        ``run_id`` names the run's Chaos object (0033 §14); Chaos mechanisms refuse without it."""
         spec = self.load(fault_id)
-        return self.inject_spec(spec, fault_seed)
+        return self.inject_spec(spec, fault_seed, run_id=run_id)
 
     def detection_attempts(self, spec: FaultSpec) -> int:
         """Attempts per detection window: ``window_s x rate_rps``, a whole number."""
@@ -298,20 +423,32 @@ class FaultInjector:
             )
         return int(attempts)
 
-    def inject_spec(self, spec: FaultSpec, fault_seed: int) -> InjectedFault:
+    def inject_spec(
+        self, spec: FaultSpec, fault_seed: int, *, run_id: str | None = None
+    ) -> InjectedFault:
         index, variant = spec.variant_for(fault_seed)
         # Everything that can be refused is refused before the cluster changes (finding 4).
         self.detection_attempts(spec)
-        backend = self._backend(spec)
-        previous = backend.apply(spec.injection, variant)
+        # Containment first: the frozen mechanism, before any backend runs or anything is read.
+        check_contract(spec, variant, self._ns())
+        backend = self._backend(spec, run_id, variant)
+        applied = (
+            backend.inject(spec, variant)
+            if isinstance(backend, SetContainerEnv)
+            else (backend.apply(spec, variant))
+        )
+        backends = tuple(applied.backends)
         return InjectedFault(
             spec=spec,
             fault_seed=fault_seed,
             variant_index=index,
             variant=variant,
-            previous_value=previous,
+            previous_value=applied.previous_value,
             injected_at=self._wall_clock(),
-            backend=FaultBackendRef(backend.name, backend.version),
+            backend=backends[0] if len(backends) == 1 else None,
+            backends=backends,
+            captured=applied.captured,
+            chaos=applied.chaos,
         )
 
     def verify_fault_present(
@@ -369,9 +506,36 @@ class FaultInjector:
                 )
 
     def clear(self, fault: InjectedFault) -> None:
-        """Remove the injected fault by restoring the replaced value (a new revision).
+        """Remove the injected fault: each mechanism's clear() of decision 0033 §16, restoring
+        the captured pre-injection state (never the fault id's guess at it), or deleting the
+        run's Chaos object.
 
         The run sequence never relies on this: the post-run reset recreates the app tier
-        from desired state (decision 0013). It exists for repeated inject/clear checks.
+        from desired state and sweeps every Chaos object (decision 0013; 0033 §16). It exists
+        for repeated inject/clear checks.
         """
-        self._backend(fault.spec).remove(fault.spec.injection, fault.variant, fault.previous_value)
+        self._backend(fault.spec, None, fault.variant).clear(fault)
+
+
+def default_bad_image_preflight(cfg):
+    """The B-2 host-side preflight (safeops.environment.preflight) over the live cluster,
+    with the harness kubeconfig's API server as the identity the node must publish (as reset's
+    node inspection does). An unreadable kubeconfig is INSPECTION_UNAVAILABLE, never PASS."""
+    import yaml
+
+    from safeops.environment.preflight import (
+        INSPECTION_UNAVAILABLE,
+        ImageCachePreflight,
+        cluster_bad_image_preflight,
+    )
+
+    try:
+        kc = yaml.safe_load(cfg.harness_kubeconfig_path.read_text())
+        server = next(
+            c["cluster"]["server"] for c in kc["clusters"] if c["name"] == cfg.kube_context
+        )
+    except Exception as exc:
+        return ImageCachePreflight(
+            INSPECTION_UNAVAILABLE, (), (), f"no harness API server to verify nodes against: {exc}"
+        )
+    return cluster_bad_image_preflight(cfg, server)
