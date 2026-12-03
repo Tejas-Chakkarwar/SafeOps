@@ -7662,13 +7662,69 @@ new = '''
 
 [[mutant]]
 id = "M11B2-35"
-source = "0033 §A3 M11B-2: eligibility by NodeInspector identity"
+source = "0036 §2 M11B-2 review: eligibility from the live cluster"
 target = "safeops/environment/preflight.py"
-guard = "a declared node without an identity check is refused"
+guard = "a live node container without an identity check is refused, not skipped"
 kills = [
-    "tests/test_m11b2_preflight.py::test_a_declared_worker_node_is_refused",
+    "tests/test_m11b2_preflight.py::test_a_live_worker_is_refused_whatever_the_kind_config_says",
 ]
 old = '''
-    if roles != ["control-plane"]:'''
+    if names != (control_plane,):'''
 new = '''
-    if "control-plane" not in roles:'''
+    if control_plane not in names:'''
+
+[[mutant]]
+id = "M11B2-36"
+source = "0036 §1 M11B-2 review: a chaos listing failure is a failed cluster read"
+target = "safeops/environment/manager.py"
+guard = "the CLI and the pre-run path handle it as a CommandError"
+kills = [
+    "tests/test_m11b2_residue.py::test_the_cli_maps_a_chaos_listing_failure_to_the_cluster_exit",
+    "tests/test_m11b2_residue.py::test_a_chaos_listing_failure_at_pre_run_reset_is_a_discard_not_a_crash",
+]
+old = '''
+class ChaosInspectionError(CommandError):'''
+new = '''
+class ChaosInspectionError(Exception):'''
+
+[[mutant]]
+id = "M11B2-37"
+source = "0036 §2 M11B-2 review: stopped node containers count"
+target = "safeops/environment/node.py"
+guard = "the node listing includes stopped containers, which still hold images"
+kills = [
+    "tests/test_m11b2_preflight.py::test_the_live_cluster_is_the_one_control_plane_node",
+]
+old = '''
+        "ps",
+        "--all",
+'''
+new = '''
+        "ps",
+'''
+
+[[mutant]]
+id = "M11B2-38"
+source = "0036 §4 M11B-2 review: the inventory is bounded"
+target = "safeops/environment/node.py"
+guard = "an inventory past its line bound fails closed"
+kills = [
+    "tests/test_m11b2_preflight.py::test_an_oversized_inventory_fails_closed",
+]
+old = '''
+    if len(lines) > MAX_INVENTORY_LINES:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B2-39"
+source = "0036 §3 M11B-2 review: stability waits out a StatefulSet rollout"
+target = "safeops/environment/manager.py"
+guard = "verify reads pod images only after the StatefulSet revisions converge"
+kills = [
+    "tests/test_m11b2_residue.py::test_stability_waits_for_a_statefulset_rollout",
+]
+old = '''
+        if st.get("currentRevision") != st.get("updateRevision"):'''
+new = '''
+        if False:'''

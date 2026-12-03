@@ -316,3 +316,68 @@ def test_the_postgres_statefulset_keeps_its_pvc_by_default() -> None:
         if o and o.get("kind") == "StatefulSet"
     ]
     assert len(sts) == 1 and "persistentVolumeClaimRetentionPolicy" not in sts[0]["spec"]
+
+
+# --- stability waits out a StatefulSet rollout before verify reads pod images -------------------
+
+
+def _sts(status: dict, generation: int = 2) -> dict:
+    return {
+        "metadata": {"name": "postgres", "generation": generation},
+        "spec": {"replicas": 1},
+        "status": {"observedGeneration": 2, "readyReplicas": 1, **status},
+    }
+
+
+def test_stability_waits_for_a_statefulset_rollout() -> None:
+    """The old pod stays Ready mid-rollout; stability holds verify back until the revisions
+    converge, so the pod-image check never sees a pod mid-update."""
+    from safeops.environment.manager import stability_problems
+
+    def problems(sts):
+        return [p for p in stability_problems([], [sts], [], [], []) if "StatefulSet" in p]
+
+    assert problems(_sts({"currentRevision": "a", "updateRevision": "a"})) == []
+    assert problems(_sts({"currentRevision": "a", "updateRevision": "b"})) == [
+        "StatefulSet/postgres: rollout in progress"
+    ]
+    unobserved = _sts({"currentRevision": "a", "updateRevision": "a"}, generation=3)
+    assert problems(unobserved) == ["StatefulSet/postgres: spec change not yet observed"]
+
+
+def test_a_chaos_listing_failure_is_a_failed_cluster_read() -> None:
+    """Decision 0036 §1: the CLI maps it as a cluster error, and a pre-run reset reports it
+    as not clean (pre_run_dirty) instead of crashing."""
+    from safeops.cluster import CommandError
+
+    assert issubclass(ChaosInspectionError, CommandError)
+
+
+def test_a_chaos_listing_failure_at_pre_run_reset_is_a_discard_not_a_crash(
+    offline_runner_factory,
+) -> None:
+    from safeops.experiment.runner import PreRunDiscard, RunUnit
+
+    r = offline_runner_factory()
+
+    def failing_reset():
+        chaos_resources("networkchaos   chaos-mesh.org/v1alpha1   true   NetworkChaos\n")
+
+    r.environment.reset_environment = failing_reset
+    with pytest.raises(PreRunDiscard, match="pre-run reset failed: the API serves no"):
+        r.run(RunUnit("bad-deployment-config", 0, 0))
+
+
+def test_the_cli_maps_a_chaos_listing_failure_to_the_cluster_exit(monkeypatch) -> None:
+    from typer.testing import CliRunner
+
+    from safeops import cli
+    from safeops.environment import manager
+
+    class Env:
+        def reset_environment(self):
+            raise ChaosInspectionError("the API serves no ['podchaos'] (chaos-mesh.org)")
+
+    monkeypatch.setattr(manager, "EnvironmentManager", Env)
+    result = CliRunner().invoke(cli.app, ["reset"])
+    assert result.exit_code == cli.EXIT_CLUSTER and "podchaos" in result.output

@@ -28,12 +28,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal
 
 from safeops.environment.node import NodeCheckError, normalize_image_ref
-
-KIND_CONFIG = Path(__file__).resolve().parent.parent.parent / "kind" / "cluster.yaml"
 
 # The two frozen bad-image-tag references (decision 0033 §11, §18). Never chosen again here.
 BAD_IMAGE_FROZEN_REFS = ("safeops-testbed:latest", "safeops-testbed:7c41d09e3a58")
@@ -102,36 +99,34 @@ def bad_image_cache_preflight(inspectors: Sequence) -> ImageCachePreflight:
     )
 
 
-def eligible_inspectors(cfg, expected_api_server: str, kind_config: Path | None = None) -> list:
-    """The node inspectors for every node the kind cluster declares (`kind/cluster.yaml`).
+def eligible_inspectors(cfg, expected_api_server: str, runner=None) -> list:
+    """The node inspectors for every node the LIVE kind cluster has (decision 0036 §2).
 
-    `NodeInspector` proves the control-plane node's identity, and the controlled topology is
-    exactly that one node today (0033 §A3). A declared node it can't prove, such as a worker,
-    is refused rather than skipped, because its cache would go unread."""
-    import yaml
+    The candidates are the containers Docker labels as the cluster's nodes, running or not,
+    never the repository's kind config, which can differ from what was built. `NodeInspector`
+    can prove only the control-plane node's identity, so the cluster must be exactly that one
+    node (0033 §A3: today it is). Any other node container is refused, never skipped, because
+    its image store would go unread."""
+    import subprocess
 
-    from safeops.environment.node import NodeInspector
+    from safeops.environment.node import NodeInspector, kind_node_containers
 
-    data = yaml.safe_load(Path(kind_config or KIND_CONFIG).read_text())
-    nodes = data.get("nodes") if isinstance(data, dict) else None
-    if not isinstance(nodes, list) or not nodes:
-        raise NodeCheckError("kind/cluster.yaml declares no nodes")
-    roles = [n.get("role") if isinstance(n, dict) else None for n in nodes]
-    if roles != ["control-plane"]:
+    run = runner or subprocess.run
+    names = kind_node_containers(cfg.cluster_name, run)
+    control_plane = f"{cfg.cluster_name}-control-plane"
+    if names != (control_plane,):
         raise NodeCheckError(
-            f"kind/cluster.yaml declares nodes {roles}; only a single control-plane node has"
-            " an identity check, so the others can't be proven eligible"
+            f"cluster {cfg.cluster_name!r} has node containers {list(names)}; only"
+            f" {control_plane} has an identity check, so the others can't be proven eligible"
         )
-    return [NodeInspector(cfg, expected_api_server=expected_api_server)]
+    return [NodeInspector(cfg, runner=run, expected_api_server=expected_api_server)]
 
 
-def cluster_bad_image_preflight(
-    cfg, expected_api_server: str, kind_config: Path | None = None
-) -> ImageCachePreflight:
-    """The preflight over the cluster's own eligible nodes. A topology whose nodes can't all
+def cluster_bad_image_preflight(cfg, expected_api_server: str, runner=None) -> ImageCachePreflight:
+    """The preflight over the live cluster's eligible nodes. A topology whose nodes can't all
     be proven eligible is INSPECTION_UNAVAILABLE, never PASS."""
     try:
-        inspectors = eligible_inspectors(cfg, expected_api_server, kind_config)
+        inspectors = eligible_inspectors(cfg, expected_api_server, runner)
     except NodeCheckError as exc:
         return ImageCachePreflight(INSPECTION_UNAVAILABLE, (), (), str(exc))
     return bad_image_cache_preflight(inspectors)

@@ -33,7 +33,7 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >     - the new information-wall tests.
 >
 >     The production writer still writes V3 (`SCHEMA_VERSION = 3`). The live spec surface carries both `http_5xx_rate -> HighErrorRate` (current production `bad-deployment-config`) and `failed_attempt_rate -> WorkloadDegradation` until M11B-3.
->   - **M11B-2 shared infrastructure: implemented, pending independent review.** Covers:
+>   - **M11B-2 shared infrastructure: implemented (`1da4d55`), with adversarial-review fixes and their implementation resolutions in decision 0036** (a chaos listing failure is a failed cluster read; bad-image eligibility comes from the live node containers; the node inventory is bounded). Covers:
 >     - snapshot projection v3: Deployment `strategy` and container `imagePullPolicy`, both normalized to the API defaults, in a regenerated `config/desired_state.yaml`;
 >     - the 0033 §15.2 RBAC delta: create `networkchaos`/`podchaos` only, with the reset sweep's `chaos-mesh.org/*` get/list/watch/delete kept;
 >     - the Chaos Mesh pause image `registry.k8s.io/pause:3.10`, bound in `config/cluster.yaml` to the node digest it came from (`python -m safeops.kind_pause derive`); bootstrap asserts it is on the node before installing;

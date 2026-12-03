@@ -69,6 +69,12 @@ _PROCESS_SCRIPT = "ps -eo pid=,comm=,args="
 IMAGE_INVENTORY_ARGV = ("ctr", "--namespace", "k8s.io", "images", "list", "--quiet")
 # One reference per line: registry/path[:tag][@digest], or a bare content digest.
 _IMAGE_LINE = re.compile(r"[a-z0-9][a-z0-9._/:@+-]*", re.ASCII | re.IGNORECASE)
+# Bounds on the inventory read (CLAUDE.md rule 12; decision 0036 §4). A kind node holds tens of
+# images; anything past these is not a listing this check can trust, so it fails closed.
+MAX_INVENTORY_BYTES = 1_000_000
+MAX_INVENTORY_LINES = 5_000
+_CONTAINER_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", re.ASCII)
+_CLUSTER_NAME = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?", re.ASCII)
 
 
 class NodeCheckError(Exception):
@@ -123,7 +129,11 @@ def parse_image_inventory(out: str) -> frozenset[str]:
     """The node's image references, normalized. Fail closed (decision 0021): an empty listing
     (a kind node always holds its own images) or any line that isn't one reference means the
     inventory couldn't be read, never that the image is absent."""
+    if len(out.encode()) > MAX_INVENTORY_BYTES:
+        raise NodeCheckError(f"image inventory exceeds {MAX_INVENTORY_BYTES} bytes")
     lines = out.splitlines()
+    if len(lines) > MAX_INVENTORY_LINES:
+        raise NodeCheckError(f"image inventory exceeds {MAX_INVENTORY_LINES} lines")
     if not any(ln.strip() for ln in lines):
         raise NodeCheckError(
             "image inventory returned no images at all; refusing to call it absent"
@@ -140,6 +150,40 @@ def parse_image_inventory(out: str) -> frozenset[str]:
 
 
 Runner = Callable[..., subprocess.CompletedProcess]
+
+
+def kind_node_containers(cluster_name: str, runner: Runner = subprocess.run) -> tuple[str, ...]:
+    """Every container kind labels as a node of `cluster_name`, running or stopped (a stopped
+    node still holds its image store), read host-side from Docker. It is the live cluster's
+    real topology, never the repository's kind config (decision 0036 §2). Fixed argv, no shell;
+    a failure, an empty answer or an unreadable name fails closed."""
+    from safeops.kind_identity import CLUSTER_LABEL
+
+    if not isinstance(cluster_name, str) or not _CLUSTER_NAME.fullmatch(cluster_name):
+        raise NodeCheckError(f"not a kind cluster name: {cluster_name!r}")
+    argv = [
+        "docker",
+        "ps",
+        "--all",
+        "--filter",
+        f"label={CLUSTER_LABEL}={cluster_name}",
+        "--format",
+        "{{.Names}}",
+    ]
+    try:
+        proc = runner(argv, capture_output=True, text=True, timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise NodeCheckError(f"docker ps failed: {type(exc).__name__}") from exc
+    if proc.returncode != 0:
+        err = (proc.stderr or "").strip().splitlines()
+        raise NodeCheckError(f"docker ps failed: {err[-1] if err else proc.returncode}")
+    names = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+    if not names:
+        raise NodeCheckError(f"no kind node container is labelled for cluster {cluster_name!r}")
+    bad = [n for n in names if not _CONTAINER_NAME.fullmatch(n)]
+    if bad or len(names) > 100:
+        raise NodeCheckError(f"unreadable kind node container list: {names[:5]!r}")
+    return tuple(sorted(names))
 
 
 class NodeInspector:

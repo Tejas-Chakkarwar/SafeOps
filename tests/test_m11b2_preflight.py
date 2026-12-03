@@ -24,6 +24,7 @@ from safeops.environment.node import (
     IMAGE_INVENTORY_ARGV,
     NodeCheckError,
     NodeInspector,
+    kind_node_containers,
     normalize_image_ref,
     parse_image_inventory,
 )
@@ -275,30 +276,78 @@ def test_no_eligible_node_fails_closed() -> None:
     assert result.status == INSPECTION_UNAVAILABLE and result.nodes == ()
 
 
-# --- eligibility from the controlled topology -------------------------------------------------
+# --- eligibility from the live cluster's node containers (decision 0036 §2) ---------------
 
 
-def test_the_controlled_topology_is_the_one_control_plane_node() -> None:
-    (node,) = eligible_inspectors(CFG, "https://127.0.0.1:1")
+def _docker_ps(names: str, rc: int = 0, err: str = ""):
+    calls = []
+
+    def runner(argv, **kw):
+        calls.append(list(argv))
+        return subprocess.CompletedProcess(argv, rc, names, err)
+
+    return runner, calls
+
+
+def test_the_live_cluster_is_the_one_control_plane_node() -> None:
+    runner, calls = _docker_ps(f"{CFG.cluster_name}-control-plane\n")
+    (node,) = eligible_inspectors(CFG, "https://127.0.0.1:1", runner)
     assert isinstance(node, NodeInspector) and node.node == f"{CFG.cluster_name}-control-plane"
+    assert calls == [
+        [
+            "docker",
+            "ps",
+            "--all",
+            "--filter",
+            f"label=io.x-k8s.kind.cluster={CFG.cluster_name}",
+            "--format",
+            "{{.Names}}",
+        ]
+    ]
 
 
 @pytest.mark.parametrize(
-    "nodes",
+    "names",
     [
-        "nodes:\n  - role: control-plane\n  - role: worker\n",
-        "nodes:\n  - role: worker\n",
-        "nodes: []\n",
-        "kind: Cluster\n",
+        "safeops-control-plane\nsafeops-worker\n",  # a live worker the config may not declare
+        "safeops-worker\n",
+        "safeops-control-plane2\n",
+        "",
+        "\n\n",
+        "safeops-control-plane\nbad name with spaces\n",
     ],
+    ids=["extra-worker", "worker-only", "renamed", "none", "blank", "unreadable"],
 )
-def test_a_node_without_an_identity_check_makes_the_preflight_unavailable(nodes, tmp_path) -> None:
-    path = tmp_path / "cluster.yaml"
-    path.write_text(nodes)
+def test_a_live_node_without_an_identity_check_makes_the_preflight_unavailable(names) -> None:
+    runner, _ = _docker_ps(names)
     with pytest.raises(NodeCheckError):
-        eligible_inspectors(CFG, "https://127.0.0.1:1", path)
-    result = cluster_bad_image_preflight(CFG, "https://127.0.0.1:1", path)
-    assert result.status == INSPECTION_UNAVAILABLE
+        eligible_inspectors(CFG, "https://127.0.0.1:1", runner)
+    assert (
+        cluster_bad_image_preflight(CFG, "https://127.0.0.1:1", runner).status
+        == INSPECTION_UNAVAILABLE
+    )
+
+
+def test_a_docker_failure_listing_nodes_fails_closed() -> None:
+    runner, _ = _docker_ps("", rc=1, err="Cannot connect to the Docker daemon")
+    result = cluster_bad_image_preflight(CFG, "https://127.0.0.1:1", runner)
+    assert result.status == INSPECTION_UNAVAILABLE and "docker ps failed" in result.detail
+
+
+def test_a_live_worker_is_refused_whatever_the_kind_config_says() -> None:
+    """The repository's kind config declares one node; a live cluster with a worker still
+    fails, because eligibility comes from the containers, not the config."""
+    runner, _ = _docker_ps(f"{CFG.cluster_name}-control-plane\n{CFG.cluster_name}-worker\n")
+    with pytest.raises(NodeCheckError, match="can't be proven eligible"):
+        eligible_inspectors(CFG, "https://127.0.0.1:1", runner)
+
+
+@pytest.mark.parametrize("name", ["", "Safe Ops", "a;rm -rf /", "-x", None])
+def test_a_bad_cluster_name_never_reaches_docker(name) -> None:
+    runner, calls = _docker_ps("x\n")
+    with pytest.raises(NodeCheckError):
+        kind_node_containers(name, runner)
+    assert calls == []
 
 
 # --- no Kubernetes, no mutation ---------------------------------------------------------------
@@ -322,8 +371,13 @@ def test_the_preflight_never_deletes_pulls_or_retags() -> None:
         assert word not in source, word
 
 
-def test_a_declared_worker_node_is_refused(tmp_path) -> None:
-    path = tmp_path / "cluster.yaml"
-    path.write_text("nodes:\n  - role: control-plane\n  - role: worker\n")
-    with pytest.raises(NodeCheckError, match="can't be proven eligible"):
-        eligible_inspectors(CFG, "https://127.0.0.1:1", path)
+def test_an_oversized_inventory_fails_closed() -> None:
+    from safeops.environment.node import MAX_INVENTORY_BYTES, MAX_INVENTORY_LINES
+
+    many = "\n".join(f"docker.io/library/x:{i}" for i in range(MAX_INVENTORY_LINES + 1))
+    with pytest.raises(NodeCheckError, match="lines"):
+        parse_image_inventory(many)
+    huge = "docker.io/library/" + "a" * (MAX_INVENTORY_BYTES + 1) + ":1\n"
+    with pytest.raises(NodeCheckError, match="bytes"):
+        parse_image_inventory(huge)
+    parse_image_inventory("\n".join(f"docker.io/library/x:{i}" for i in range(MAX_INVENTORY_LINES)))

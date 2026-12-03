@@ -21,6 +21,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+# Standard library only (subprocess, json, enum, pathlib): light enough for decision 0004's
+# import policy. Needed at module scope so ChaosInspectionError can be a CommandError.
+from safeops.cluster import CommandError
+
 if TYPE_CHECKING:
     from safeops.topology import ServiceTopology
 
@@ -242,8 +246,12 @@ def _selects(selector: dict, labels: dict) -> bool:
 ADOPTED_CHAOS_RESOURCES = ("networkchaos", "podchaos")
 
 
-class ChaosInspectionError(Exception):
-    """The Chaos Mesh kinds couldn't be listed completely. Never read as "no chaos"."""
+class ChaosInspectionError(CommandError):
+    """The Chaos Mesh kinds couldn't be listed completely. Never read as "no chaos".
+
+    A read that can't establish the cluster's state, so it is a CommandError (decision 0036
+    §1): the CLI maps it like any failed cluster read, a pre-run reset reports it as not clean
+    (pre_run_dirty), and verify counts it as dirty (fail closed)."""
 
 
 def chaos_resources(api_resources: str) -> list[tuple[str, str]]:
