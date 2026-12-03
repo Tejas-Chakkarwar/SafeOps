@@ -111,9 +111,17 @@ def read_control_plane_id(state_dir: Path, cluster_name: str) -> str | None:
 
 def surface_of(record) -> dict:
     pv = record.provenance
+    # Every surface field must exist on this record's provenance model. A model without one
+    # (version 4's fault_backends replaces fault_backend) is refused, never read as None: a
+    # silently missing field would drop out of batch agreement (decision 0035 §5).
+    missing = [name for name in SURFACE_FIELDS if name not in type(pv).model_fields]
+    if missing:
+        raise ManifestError(
+            f"run record version {record.schema_version} has no surface field(s) {missing}"
+        )
     out = {}
     for name in SURFACE_FIELDS:
-        value = getattr(pv, name, None)
+        value = getattr(pv, name)
         out[name] = value.model_dump(mode="json") if hasattr(value, "model_dump") else value
     return json.loads(json.dumps(out, sort_keys=True))
 

@@ -117,6 +117,31 @@ if _V4_PARSED != ("failed_attempt_rate", 0.2, 30):  # metric, ">" 0.2, 30 s: 003
     raise RuntimeError(f"the version-4 expression parses as {_V4_PARSED}")
 V4_THRESHOLD = _V4_PARSED[1]
 
+
+def written_symptom_problem(expression: object) -> str | None:
+    """Why a record of the version the production writer writes (SCHEMA_VERSION) can't
+    represent a run whose symptom is ``expression``, or None (decision 0035 §1).
+
+    Versions 1-3 read only the frozen historical grammar, so a run under any other metric
+    would get no held check and carry M11 semantics in a version-3 record, which 0034 §1
+    forbids. Version 4 reads only the one canonical expression. Keyed on SCHEMA_VERSION, so the
+    rule follows the writer when M11B-4 switches it, with no separate switch to remember."""
+    if SCHEMA_VERSION >= 4:
+        if expression == V4_VERIFICATION_EXPRESSION:
+            return None
+        return (
+            f"symptom {expression!r} can't be recorded in run record version {SCHEMA_VERSION},"
+            f" which requires {V4_VERIFICATION_EXPRESSION!r}"
+        )
+    if isinstance(expression, str) and frozen_expression(expression, HISTORICAL_METRICS):
+        return None
+    return (
+        f"symptom {expression!r} can't be recorded in run record version {SCHEMA_VERSION},"
+        f" whose grammar reads only {sorted(HISTORICAL_METRICS)}; a run on it waits for the"
+        " version-4 writer (M11B-4)"
+    )
+
+
 # Where a discarded run stopped. Run stages are the closed RunStage enum (M5 review,
 # item 2); these two tuples must partition it exactly, which a test checks against the
 # enum itself, so a stage added later can't be left unclassified. The clock stages

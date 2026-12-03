@@ -453,7 +453,7 @@ class FakeInjector:
         symptom = Symptom("HighErrorRate", "orders", "http_5xx_rate > 0.2 over 30s")
         value = 1.0 if self.present else 0.0
         errors = int(300 * value)
-        obs = SymptomObservation("w2", 300, errors, value, self.present, FIXED_TIME)
+        obs = SymptomObservation("w2", 300, errors, value, self.present, FIXED_TIME, 300 - errors)
         if not self.present:
             return FaultVerification(False, symptom, (obs,), "absent")
         # The held window's complete measurement (decision 0028 §4): every attempt failed.

@@ -16,7 +16,14 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > - M11A-1 catalog, protocol and Run Record V4 freeze: closed at `6f29882` (decisions 0033 and 0034).
 > - M11A-1 follow-up amendment and the fail-closed smoke-cost correction (2026-12-03 amendments to 0033 and 0034): committed. M11A closed at `494e432`.
 > - M11B implementation runs as four independently reviewed passes:
->   - **M11B-1 shared core: implemented, pending independent review.** Covers:
+>   - **M11B-1 shared core: implemented (`f350d96`), with adversarial-review fixes and their implementation resolutions in decision 0035.** Decision 0035 covers:
+>     - the written record version must represent the symptom: the V3 writer refuses `failed_attempt_rate` specs until M11B-4;
+>     - A2 needs a target-owned change;
+>     - attribution is fail-closed on malformed evidence;
+>     - `SymptomObservation.succeeded` is required;
+>     - the manifest refuses a surface it can't compare.
+>
+>     M11B-1 covers:
 >     - the Run Record V4 schema, validators and version dispatch;
 >     - the V1–V3 frozen historical grammar;
 >     - `failed_attempt_rate`;

@@ -648,7 +648,10 @@ def _alert_strings(alert: Alert) -> list[str]:
 def _held(spec) -> FaultVerification:
     clock = [0.0]
     fault = InjectedFault(spec, 0, 0, spec.injection.variants[0], "5", T0, K8S_API)
-    inj = _injector(None, FakeDetectionWorkload([300], clock), clock=lambda: clock[0])
+    # Every attempt of the window answered 5xx: as many as the window has attempts, never more
+    # (a 10 s symptom window is 100 attempts at 10 rps).
+    attempts = int(spec.symptoms[0].parsed.window_s * SETTINGS.rate_rps)
+    inj = _injector(None, FakeDetectionWorkload([attempts], clock), clock=lambda: clock[0])
     return inj.verify_fault_present(fault)
 
 

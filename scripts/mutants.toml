@@ -7091,3 +7091,88 @@ old = '''
 new = '''
                 r.schema_version < 3
                 and w.succeeded is not None'''
+
+# --- Milestone 11B-1 review fixes (decision 0035) ------------------------------------------------
+
+[[mutant]]
+id = "M11B1-30"
+source = "0035 §1: the written record version must represent the symptom"
+target = "safeops/experiment/records.py"
+guard = "an M11-metric spec is refused before anything is attempted while the writer writes V3"
+kills = [
+    "tests/test_m11b1_review_fixes.py::test_an_m11_spec_is_refused_before_provenance_and_the_cluster",
+    "tests/test_m11b1_review_fixes.py::test_a_run_on_an_m11_spec_attempts_nothing_and_writes_no_record",
+]
+old = '''
+            _require_writable_symptoms(path)'''
+new = '''
+            pass'''
+
+[[mutant]]
+id = "M11B1-31"
+source = "0035 §1: the written record version must represent the symptom"
+target = "safeops/experiment/schema.py"
+guard = "version 3 represents only the frozen historical grammar"
+kills = [
+    "tests/test_m11b1_review_fixes.py::test_the_version_3_writer_represents_only_the_historical_grammar",
+]
+old = '''
+    if isinstance(expression, str) and frozen_expression(expression, HISTORICAL_METRICS):'''
+new = '''
+    if isinstance(expression, str):'''
+
+[[mutant]]
+id = "M11B1-32"
+source = "0035 §2: A2 requires a target-owned change"
+target = "safeops/faults/attribution.py"
+guard = "A2 is never VERIFIED on a diff of non-manageable resources alone"
+kills = [
+    "tests/test_m11b1_review_fixes.py::test_a2_refuses_a_diff_of_non_manageable_resources_alone",
+]
+old = '''
+    if not any(owner == target for _, owner in manageable):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B1-33"
+source = "0035 §3: the attribution verifier is fail-closed"
+target = "safeops/faults/attribution.py"
+guard = "malformed evidence is attribution_unverified, never a crash"
+kills = [
+    "tests/test_m11b1_review_fixes.py::test_a_topology_without_its_shape_is_unverified_not_a_crash",
+]
+old = '''
+    except (TypeError, ValueError, LookupError, AttributeError) as exc:'''
+new = '''
+    except ZeroDivisionError as exc:'''
+
+[[mutant]]
+id = "M11B1-34"
+source = "0035 §4: every harness observation carries a consistent succeeded"
+target = "safeops/faults/injector.py"
+guard = "an observation with succeeded outside 0..attempts is refused"
+kills = [
+    "tests/test_m11b1_review_fixes.py::test_an_impossible_observation_is_refused[kw3-ValueError]",
+]
+old = '''
+        if not 0 <= self.succeeded <= self.attempts:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B1-35"
+source = "0035 §5: the manifest refuses a surface it can't compare"
+target = "safeops/analysis/manifest.py"
+guard = "a provenance model without a surface field is refused, never read as null"
+kills = [
+    "tests/test_m11b1_review_fixes.py::test_the_manifest_refuses_a_v4_surface_instead_of_dropping_its_backends",
+]
+old = '''
+    if missing:
+        raise ManifestError(
+            f"run record version {record.schema_version} has no surface field(s) {missing}"'''
+new = '''
+    if False:
+        raise ManifestError(
+            f"run record version {record.schema_version} has no surface field(s) {missing}"'''

@@ -73,6 +73,27 @@ def _sha256_file(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _require_writable_symptoms(path: Path) -> None:
+    """Refuse a fault spec whose declared symptom the record version this writer writes can't
+    represent (decision 0035 §1). A spec too malformed to show its symptoms is left to the
+    fault-spec loader, which refuses it at injection exactly as before."""
+    import yaml
+
+    from safeops.experiment.schema import written_symptom_problem
+    from safeops.faults.spec import FaultSpecError
+
+    try:
+        data = yaml.safe_load(path.read_bytes())
+    except yaml.YAMLError:
+        return
+    symptoms = data.get("symptoms") if isinstance(data, dict) else None
+    for symptom in symptoms if isinstance(symptoms, list) else ():
+        if isinstance(symptom, dict) and "expression" in symptom:
+            problem = written_symptom_problem(symptom["expression"])
+            if problem is not None:
+                raise FaultSpecError(f"faults/{path.name}: {problem}")
+
+
 def _known_total(entries: list[dict] | None, key: str) -> int | None:
     """The sum over entries (version 3: provider attempts, decision 0026 §4.4), or None if any
     entry's count is unknown: a partial sum would pass for a complete one and undercount cost
@@ -287,8 +308,13 @@ class RunRecordWriter:
         recorded (review finding 3). The runner passes it back to finalize()."""
         from safeops.faults.spec import FAULTS_DIR, fault_path
 
-        provenance = self.provenance.collect()
         path = fault_path(unit.fault_id, self.faults_dir or FAULTS_DIR)
+        # Before anything else, the cluster included: a fault whose symptom the record version
+        # written here can't represent is refused, so nothing is attempted and no record is
+        # written (R1; decision 0035 §1).
+        if path.is_file():
+            _require_writable_symptoms(path)
+        provenance = self.provenance.collect()
         if path.is_file():
             provenance["fault_definition_hash"] = _sha256_file(path)
         if self.read_path is not None:

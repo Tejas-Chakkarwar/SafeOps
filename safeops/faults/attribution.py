@@ -162,18 +162,20 @@ def _a1(prefault, postfault, topology, target, injection) -> str:
 
 
 def _a2(prefault, postfault, topology, target, injection) -> str:
-    """A2 target-owned state changed: the canonical diff is non-empty, every changed
-    manageable resource is owned by the target, and the target still has a ready endpoint."""
+    """A2 target-owned state changed: the canonical diff is non-empty, at least one changed
+    resource is owned by the target (decision 0035 §2: a diff of non-manageable resources alone
+    is not a target-owned change), every changed manageable resource is owned by the target,
+    and the target still has a ready endpoint."""
     changed = _changed_resources(prefault, postfault)
     if not changed:
         raise _Unverified("A2: the pre-fault and post-fault snapshots don't differ")
-    foreign = [
-        f"{k}/{n}"
-        for (k, n), owner in _changed_manageable(prefault, postfault, topology)
-        if owner != target
-    ]
+    manageable = _changed_manageable(prefault, postfault, topology)
+    foreign = [f"{k}/{n}" for (k, n), owner in manageable if owner != target]
     if foreign:
         raise _Unverified(f"A2: changed resource(s) {foreign} are not owned by {target}")
+    if not any(owner == target for _, owner in manageable):
+        shown = [f"{k}/{n}" for k, n in changed]
+        raise _Unverified(f"A2: no changed resource is owned by {target} (changed: {shown})")
     n = _ready(postfault, topology, target, "post-fault")
     if n < 1:
         raise _Unverified(f"A2: {target} has no ready endpoint")
@@ -255,5 +257,13 @@ def verify_attribution(
     except _Unverified as exc:
         return AttributionOutcome(
             ATTRIBUTION_UNVERIFIED, str(condition), str(exc)[:MAX_DISCARD_ERROR]
+        )
+    except (TypeError, ValueError, LookupError, AttributeError) as exc:
+        # Evidence too malformed to read (a resource key that isn't (kind, name), a state the
+        # comparator can't walk, a topology without the expected shape) is never a pass, and
+        # never a crash either: the claim is unverified (decision 0035 §3).
+        detail = f"malformed attribution evidence: {type(exc).__name__}: {exc}"
+        return AttributionOutcome(
+            ATTRIBUTION_UNVERIFIED, str(condition), detail[:MAX_DISCARD_ERROR]
         )
     return AttributionOutcome(VERIFIED, condition, f"{path}; {held}"[:MAX_DISCARD_ERROR])

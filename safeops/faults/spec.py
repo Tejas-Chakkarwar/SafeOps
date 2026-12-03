@@ -179,7 +179,7 @@ def qualification_seeds(n: int) -> tuple[int, ...]:
 
     The result depends only on ``n``: no qualification outcome can change it, and a seed is
     never replaced. More variants than five seeds can cover is refused for owner review,
-    never answered by silently leaving a variant out (0033 §18, §21)."""
+    never answered by silently leaving a variant out (0033 §18, §21; 0035 §6)."""
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
         raise FaultSpecError(f"a fault declares at least one variant, not {n!r}")
     if n > QUALIFICATION_SEED_COUNT:

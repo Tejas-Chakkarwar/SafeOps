@@ -96,8 +96,25 @@ class SymptomObservation:
     held: bool
     observed_at: datetime  # when the harness read the closed window
     # Attempts that succeeded (decision 0009), the count failed_attempt_rate is derived from
-    # (0033 §4.1). Evaluator evidence, never read by the alert generator.
-    succeeded: int | None = None
+    # (0033 §4.1). Required on every observation, whatever the metric, so no producer can hand
+    # on a window without it (decision 0035 §4). Evaluator evidence, never read by the alert
+    # generator.
+    succeeded: int
+
+    def __post_init__(self) -> None:
+        for name in ("attempts", "server_error_responses", "succeeded"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise TypeError(f"SymptomObservation.{name} must be an integer, not {value!r}")
+        if self.attempts < 1:
+            raise ValueError(f"a detection window has at least one attempt, not {self.attempts}")
+        if not 0 <= self.succeeded <= self.attempts:
+            raise ValueError(f"succeeded {self.succeeded} is outside 0..{self.attempts}")
+        if not 0 <= self.server_error_responses <= self.attempts - self.succeeded:
+            raise ValueError(
+                f"server_error_responses {self.server_error_responses} is outside 0..failed"
+                f" ({self.attempts - self.succeeded})"
+            )
 
 
 @dataclass(frozen=True)

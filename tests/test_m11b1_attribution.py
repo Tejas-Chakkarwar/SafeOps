@@ -130,19 +130,17 @@ def test_each_frozen_fault_verifies_its_declared_claim(fault_id) -> None:
     assert out.condition == condition
 
 
-# The one place two conditions hold on a frozen scenario. A2 constrains only changed
-# MANAGEABLE resources (0033 §6.3), and postgres is not manageable, so a postgres scale-down
-# also satisfies A2 for orders. The verified claim, "orders is the alert target", is equally
-# true either way (§6.1: postgres is never a target), so this is not a mis-attribution. The
-# verifier checks the one declared condition; it is not a classifier between conditions.
-ALSO_HOLDS = {("upstream-dependency-failure", "A2")}
+# No two conditions hold on the same frozen scenario. A2 requires at least one changed
+# resource owned by the target (decision 0035 §2), so a postgres scale-down (no manageable
+# change at all) no longer satisfies A2 for orders.
+ALSO_HOLDS: set[tuple[str, str]] = set()
 
 
 @pytest.mark.parametrize("fault_id", FAULT_IDS)
 @pytest.mark.parametrize("other", CONDITIONS)
 def test_a_wrongly_declared_condition_is_not_verified(fault_id, other) -> None:
-    """Only the declared condition is checked. On the frozen scenarios every other condition
-    fails, except the one overlap above."""
+    """Only the declared condition is checked, and on the frozen scenarios every other
+    condition fails."""
     target, condition, _, _ = CATALOG[fault_id]
     if other == condition:
         return
