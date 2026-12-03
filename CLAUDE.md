@@ -14,8 +14,21 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > Subphases:
 > - M11A-0 feasibility audit: closed (`bdf2000`).
 > - M11A-1 catalog, protocol and Run Record V4 freeze: closed at `6f29882` (decisions 0033 and 0034).
-> - M11A-1 follow-up amendment (2026-12-03 amendments to 0033 and 0034): ready for independent review.
-> - M11B implementation: not started.
+> - M11A-1 follow-up amendment and the fail-closed smoke-cost correction (2026-12-03 amendments to 0033 and 0034): committed. M11A closed at `494e432`.
+> - M11B implementation runs as four independently reviewed passes:
+>   - **M11B-1 shared core: implemented, pending independent review.** Covers:
+>     - the Run Record V4 schema, validators and version dispatch;
+>     - the V1–V3 frozen historical grammar;
+>     - `failed_attempt_rate`;
+>     - the common `WorkloadDegradation` contract;
+>     - the predeclared-target attribution verifier (`safeops/faults/attribution.py`);
+>     - the coverage-first seed rule;
+>     - the new information-wall tests.
+>
+>     The production writer still writes V3 (`SCHEMA_VERSION = 3`). The live spec surface carries both `http_5xx_rate -> HighErrorRate` (current production `bad-deployment-config`) and `failed_attempt_rate -> WorkloadDegradation` until M11B-3.
+>   - M11B-2 shared infrastructure (projection v3, desired state, RBAC, Chaos Mesh pause image, residue checks, bad-image node preflight): not started.
+>   - M11B-3 the ten fault specs and backends, the catalog migration to the M11 surface, the spec-time attribution structural check: not started.
+>   - M11B-4 qualification bundles, orchestration and CLI, the production V4 writer and finalizer, the attribution runner placement, M11D smoke support: not started.
 > - M11C live five-seed qualification: not started.
 > - M11D review and M12 handoff: not started.
 >

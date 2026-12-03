@@ -233,7 +233,9 @@ def _discard_records(tmp_path) -> dict[str, dict]:
 
 def test_each_specific_cause_validates_at_its_stage_and_fails_elsewhere(tmp_path) -> None:
     records = _discard_records(tmp_path)
-    assert set(records) == set(CAUSE_STAGE) - {"provider_failure"}
+    # attribution_unverified is version 4's (decision 0034 §6), which these version-3 runs
+    # can't carry; tests/test_m11b1_v4.py covers it at its stage and elsewhere.
+    assert set(records) == set(CAUSE_STAGE) - {"provider_failure", "attribution_unverified"}
     for cause, rec in records.items():
         assert rec["discard_reason"]["stage"] == CAUSE_STAGE[cause]
         _check(rec)

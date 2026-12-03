@@ -29,6 +29,7 @@ from safeops.faults.spec import (
     Symptom,
     Variant,
     load_fault_spec,
+    metric_value,
 )
 
 if TYPE_CHECKING:  # import policy (decision 0004): the workload module is loaded lazily
@@ -91,9 +92,12 @@ class SymptomObservation:
     window_id: str | None
     attempts: int
     server_error_responses: int
-    value: float  # http_5xx_rate over the window
+    value: float  # the symptom's metric over the window (metric_value)
     held: bool
     observed_at: datetime  # when the harness read the closed window
+    # Attempts that succeeded (decision 0009), the count failed_attempt_rate is derived from
+    # (0033 §4.1). Evaluator evidence, never read by the alert generator.
+    succeeded: int | None = None
 
 
 @dataclass(frozen=True)
@@ -317,7 +321,8 @@ class FaultInjector:
                     f"detection window {m.window_id} not measured ({m.state}): {m.failure}"
                 )
             errors = m.summary["server_error_responses"]
-            value = errors / attempts
+            succeeded = m.summary["succeeded"]
+            value = metric_value(expr.metric, attempts, succeeded, errors)
             obs = SymptomObservation(
                 window_id=m.window_id,
                 attempts=attempts,
@@ -325,6 +330,7 @@ class FaultInjector:
                 value=value,
                 held=value > expr.threshold,
                 observed_at=self._wall_clock(),
+                succeeded=succeeded,
             )
             observations.append(obs)
             if obs.held:

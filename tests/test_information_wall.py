@@ -136,6 +136,7 @@ def test_ground_truth_modules_are_behind_the_wall() -> None:
     for module in (
         "safeops.faults.spec",
         "safeops.faults.injector",
+        "safeops.faults.attribution",  # 0033 §6.3: the declared condition and injection record
         "safeops.experiment.unit",  # RunUnit: fault_id, fault_seed, trial_index
         "safeops.experiment.schema",
         "safeops.experiment.records",

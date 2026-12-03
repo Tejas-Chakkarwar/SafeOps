@@ -98,7 +98,7 @@ def test_v2_records_still_dispatch_to_v2() -> None:
     good = json.loads((V2_DIR / "completed.json").read_text())
     assert good["schema_version"] == 2 and SCHEMA_VERSION == 3
     assert type(validate_record_json(json.dumps(good))) is RunRecordV2
-    assert set(SCHEMA_VERSIONS) == {1, 2, 3} and SCHEMA_VERSIONS[2] is RunRecordV2
+    assert set(SCHEMA_VERSIONS) == {1, 2, 3, 4} and SCHEMA_VERSIONS[2] is RunRecordV2
     assert issubclass(RunRecordV2, RunRecordV1)  # every version-1 rule is inherited
     assert {"clock_before_load", "clock_after_measurements"} <= RECORD_FIELDS
     from pydantic import ValidationError
@@ -112,7 +112,7 @@ def test_v2_records_still_dispatch_to_v2() -> None:
         validate_record_json(json.dumps({**good, "schema_version": 1}))  # claims 1, carries 2
 
 
-@pytest.mark.parametrize("version", [0, 4, "2", 2.0, True, None])
+@pytest.mark.parametrize("version", [0, 5, "2", 2.0, True, None])
 def test_unknown_versions_fail_closed(good, version) -> None:
     with pytest.raises(RecordValidationError, match="unknown schema_version"):
         validate_record_json(json.dumps({**good, "schema_version": version}))

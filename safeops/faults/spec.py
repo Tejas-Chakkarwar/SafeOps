@@ -25,12 +25,30 @@ FAULTS_DIR = REPO_ROOT / "faults"
 # remediation oracle.
 ACTION_TYPES = frozenset(a.value for a in ActionType)
 
+# The Milestone 11 common verification and alert surface (decision 0033 §4.1, §4.2, §5): one
+# metric, one alert name and one canonical expression, byte for byte, for every M11 fault.
+M11_METRIC = "failed_attempt_rate"
+M11_ALERT_NAME = "WorkloadDegradation"
+M11_VERIFICATION_EXPRESSION = "failed_attempt_rate > 0.2 over 30s"
+
 # Symptom metrics the harness can evaluate on its own measurement path (decision 0015).
-SUPPORTED_METRICS = frozenset({"http_5xx_rate"})
+# This is the LIVE spec surface only. It never decides how a stored record is read: run
+# record versions 1-3 and 4 parse with their own frozen grammars (decision 0034 §8).
+#
+# Between the M11B passes it holds two entries (M11B-1): the current production
+# bad-deployment-config spec still declares http_5xx_rate / HighErrorRate and must keep
+# loading and running unchanged, and the M11 surface adds failed_attempt_rate /
+# WorkloadDegradation. M11B-3 migrates the production catalog and leaves exactly the M11
+# entry (0033 §4.2).
+SUPPORTED_METRICS = frozenset({"http_5xx_rate", M11_METRIC})
 # The alert names each metric may fire as. Alert names describe symptoms, never faults or
 # fixes (ITBench practice; reference-review.md), so they come from this fixed list and a
-# spec author can't write ground truth into one (Milestone 4 review, finding 1).
-ALERT_NAMES = {"http_5xx_rate": frozenset({"HighErrorRate"})}
+# spec author can't write ground truth into one (Milestone 4 review, finding 1). The M11
+# metric has exactly one name, and no alias (0033 §4.2).
+ALERT_NAMES = {
+    "http_5xx_rate": frozenset({"HighErrorRate"}),
+    M11_METRIC: frozenset({M11_ALERT_NAME}),
+}
 # "<metric> > <threshold> over <N>s": a ratio over one fixed window, not a sustained
 # "for" condition (decision 0015 says why the design's "for 2m" isn't used).
 _EXPRESSION = re.compile(
@@ -127,9 +145,87 @@ class FaultSpec:
             or not 0 <= fault_seed <= MAX_FAULT_SEED
         ):
             raise FaultSpecError(f"fault_seed must be an integer in 0..{MAX_FAULT_SEED}")
-        n = len(self.injection.variants)
-        index = min(int(random.Random(fault_seed).random() * n), n - 1)
+        index = variant_index(fault_seed, len(self.injection.variants))
         return index, self.injection.variants[index]
+
+
+def variant_index(fault_seed: int, n: int) -> int:
+    """The one seed-to-variant mapping (decision 0014; 0033 §18): the variant index that
+    ``fault_seed`` selects among ``n`` declared variants. ``random.Random(seed).random()`` is
+    the one output CPython guarantees to stay the same across versions for the same seed."""
+    if (
+        not isinstance(fault_seed, int)
+        or isinstance(fault_seed, bool)
+        or not 0 <= fault_seed <= MAX_FAULT_SEED
+    ):
+        raise FaultSpecError(f"fault_seed must be an integer in 0..{MAX_FAULT_SEED}")
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        raise FaultSpecError(f"a fault declares at least one variant, not {n!r}")
+    return min(int(random.Random(fault_seed).random() * n), n - 1)
+
+
+# Decision 0033 §18 (owner decision D-SEEDS): every fault qualifies on exactly five seeds.
+QUALIFICATION_SEED_COUNT = 5
+
+
+def qualification_seeds(n: int) -> tuple[int, ...]:
+    """The five qualification seeds for a fault with ``n`` variants (0033 §18).
+
+    Coverage first, then fill, mechanically and outcome-independently:
+    1. scan seeds upward from 0, and take the first seed that exposes each variant not yet
+       covered (through ``variant_index``, the production mapping);
+    2. once every variant is covered, fill the remaining slots with the smallest unused seeds;
+    3. stop at exactly five.
+
+    The result depends only on ``n``: no qualification outcome can change it, and a seed is
+    never replaced. More variants than five seeds can cover is refused for owner review,
+    never answered by silently leaving a variant out (0033 §18, §21)."""
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        raise FaultSpecError(f"a fault declares at least one variant, not {n!r}")
+    if n > QUALIFICATION_SEED_COUNT:
+        raise FaultSpecError(
+            f"{n} variants can't all be covered by {QUALIFICATION_SEED_COUNT} qualification"
+            " seeds; that needs an owner decision, not a dropped variant (0033 §18, §21)"
+        )
+    covered: dict[int, int] = {}  # variant index -> its first seed
+    seed = 0
+    while len(covered) < n:
+        if seed > MAX_FAULT_SEED:
+            raise FaultSpecError(f"seeds 0..{MAX_FAULT_SEED} don't cover all {n} variants")
+        covered.setdefault(variant_index(seed, n), seed)
+        seed += 1
+    # Pass 1, in scan order: the seed in which each variant first appeared.
+    chosen = sorted(covered.values())
+    fill = 0
+    while len(chosen) < QUALIFICATION_SEED_COUNT:
+        if fill not in chosen:
+            chosen.append(fill)
+        fill += 1
+    return tuple(chosen)
+
+
+def failed_attempt_rate(scheduled: int, succeeded: int) -> float:
+    """The M11 verification metric (0033 §4.1): ``(scheduled - succeeded) / scheduled`` over one
+    fixed-denominator window. Success is decision 0009's (HTTP 200 within 1 s of dispatch), so
+    every other scheduled attempt, whatever went wrong, is a failed one."""
+    for name, value in (("scheduled", scheduled), ("succeeded", succeeded)):
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise FaultSpecError(f"{name} must be an integer, not {value!r}")
+    if scheduled < 1:
+        raise FaultSpecError(f"a window needs at least one scheduled attempt, not {scheduled}")
+    if not 0 <= succeeded <= scheduled:
+        raise FaultSpecError(f"succeeded {succeeded} is outside 0..{scheduled}")
+    return (scheduled - succeeded) / scheduled
+
+
+def metric_value(metric: str, attempts: int, succeeded: int, server_error_responses: int) -> float:
+    """One detection window's value of ``metric`` (the harness's own measurement path)."""
+    if metric == M11_METRIC:
+        return failed_attempt_rate(attempts, succeeded)
+    if metric == "http_5xx_rate":
+        # Unchanged from Milestone 4 (decision 0015): 5xx answered in time, over the window.
+        return server_error_responses / attempts
+    raise FaultSpecError(f"symptom metric {metric!r} is not one the harness can measure")
 
 
 def parse_expression(text: str) -> SymptomExpression:
@@ -210,6 +306,13 @@ def parse_fault_spec(raw: bytes, fault_id: str, topology) -> FaultSpec:
             raise FaultSpecError(
                 f"symptoms[{i}].alert_name {symptom.alert_name!r} is not an alert name for"
                 f" {metric} (allowed: {sorted(allowed)})"
+            )
+        # The M11 metric isn't merely valid: it is the one catalog-wide expression, byte for
+        # byte. No other threshold, window or spelling (0.20 included) for any fault (0033 §4.2).
+        if metric == M11_METRIC and symptom.expression != M11_VERIFICATION_EXPRESSION:
+            raise FaultSpecError(
+                f"symptoms[{i}].expression {symptom.expression!r} is not the catalog-wide"
+                f" {M11_VERIFICATION_EXPRESSION!r}"
             )
         symptoms.append(symptom)
 

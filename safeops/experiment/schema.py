@@ -1,5 +1,17 @@
-"""Run record schema, versions 1-3 (design §11.8; decisions 0017 §1, §6, §7, 0018, 0023,
-0026, 0028).
+"""Run record schema, versions 1-4 (design §11.8; decisions 0017 §1, §6, §7, 0018, 0023,
+0026, 0028, 0034).
+
+Version 4 (Milestone 11, decision 0034) is version 3 plus exactly four changes: the
+generalized fault variant (a strict discriminated union, with `variant_id`), one or more fault
+backends (`fault.backends`, `provenance.fault_backends`), the failed-attempt verification
+observation (`succeeded`), and the discard cause `attribution_unverified`. Its own rules are
+in the version-4 component validators and _version_4_problems. Where a version-4 type replaces
+a version-3 one, the version-3 rule written against the old type is replaced by its
+version-4 counterpart (listed in tests/test_m11b1_v4.py), never silently skipped.
+
+Versions 1-3 are historical contracts. Their symptom expressions are read with the frozen
+historical grammar below (metric `http_5xx_rate`), never with the live fault-spec module, so
+a change to the live metric set can't change how a stored record validates (0034 §8).
 
 Version 3 (Milestone 9, decisions 0026 §4 and 0028 §8) is version 2 plus the provider-attempt
 ledger (`model_calls`, the authoritative token evidence), the cache policy as provenance, and
@@ -35,7 +47,8 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Annotated, Any, Literal
+import re
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import AwareDatetime, Field, ValidationError, model_validator
 
@@ -60,7 +73,49 @@ from safeops.enums import ActionType, ExecutionStatus, ProposalStatus, RunStage
 from safeops.experiment.records import MAX_LAST_CHANGES
 from safeops.experiment.unit import FAULT_ID_PATTERN, MAX_FAULT_SEED, MAX_TRIAL_INDEX
 
+# The version the production writer writes. It stays 3 until the M11B-4 writer and finalizer
+# integration switches the run lifecycle to version 4 (decision 0034 §9). Version 4 is
+# loadable and validatable from M11B-1 on (SCHEMA_VERSIONS), but nothing writes it yet.
 SCHEMA_VERSION = 3
+
+# --- frozen symptom grammars (decision 0034 §8) -------------------------------------------------
+#
+# The 0015 grammar, "<metric> > <0.x> over <N>s", copied here and frozen, with one metric set
+# per record family. Neither reads safeops.faults.spec: a stored record's validity never depends
+# on what the live fault-spec module supports today.
+_FROZEN_EXPRESSION = re.compile(
+    r"(?P<metric>[a-z][a-z0-9_]*) > (?P<threshold>0\.[0-9]+) over (?P<window>[1-9][0-9]*)s",
+    re.ASCII,
+)
+_FROZEN_MAX_WINDOW_S = 300
+HISTORICAL_METRICS = frozenset({"http_5xx_rate"})  # versions 1-3
+V4_METRICS = frozenset({"failed_attempt_rate"})  # version 4
+
+
+def frozen_expression(text: str, metrics: frozenset[str]) -> tuple[str, float, int] | None:
+    """(metric, threshold, window_s) of a symptom expression under a frozen grammar, or None
+    when that grammar can't read it. Exactly what the Milestone 4-10 parser accepted, for the
+    given metric set: a full match, a known metric, 0 < threshold < 1, window <= 300 s."""
+    m = _FROZEN_EXPRESSION.fullmatch(text) if isinstance(text, str) else None
+    if m is None:
+        return None
+    metric, threshold, window_s = m["metric"], float(m["threshold"]), int(m["window"])
+    if metric not in metrics or not 0 < threshold < 1 or window_s > _FROZEN_MAX_WINDOW_S:
+        return None
+    return metric, threshold, window_s
+
+
+# The catalog-wide version-4 constants (decision 0034 §4.2, frozen by 0033 §4-§5). The record
+# carries no threshold, window or persistence field: the canonical string carries them, and
+# exact equality validates it.
+V4_ALERT_NAME = "WorkloadDegradation"
+V4_VERIFICATION_EXPRESSION = "failed_attempt_rate > 0.2 over 30s"
+V4_VERIFICATION_ATTEMPTS = 300  # 30 s x 10 rps (decision 0009)
+V4_VERIFY_MAX_WINDOWS = 3  # decision 0015
+_V4_PARSED = frozen_expression(V4_VERIFICATION_EXPRESSION, V4_METRICS)
+if _V4_PARSED != ("failed_attempt_rate", 0.2, 30):  # metric, ">" 0.2, 30 s: 0033 §4.1
+    raise RuntimeError(f"the version-4 expression parses as {_V4_PARSED}")
+V4_THRESHOLD = _V4_PARSED[1]
 
 # Where a discarded run stopped. Run stages are the closed RunStage enum (M5 review,
 # item 2); these two tuples must partition it exactly, which a test checks against the
@@ -725,6 +780,328 @@ class RunRecordV3(RunRecordV2):
     recovery_windows: list[RecoveryWindowRecord] | None
 
 
+# --- version 4 (decision 0034) -------------------------------------------------------------------
+#
+# Every version-4 component validates itself (0034 §9): a model_validator holds each rule that
+# its own fields decide, so M11C's qualification bundles are judged by the same rules as a
+# record. Rules that relate components to each other are in _version_4_problems.
+
+VARIANT_ID_PATTERN = r"^[a-z0-9]([a-z0-9-]{0,46}[a-z0-9])?$"
+# An OCI path component (lower-case alphanumerics joined by '.', '_', '__' or dashes), one or
+# more of them joined by '/', and an optional tag. No digest (0034 §3.2).
+_OCI_COMPONENT = r"[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*"
+OCI_REFERENCE_PATTERN = (
+    rf"^{_OCI_COMPONENT}(?:/{_OCI_COMPONENT})*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{{0,127}})?$"
+)
+_LABEL_VALUE = r"^[a-z0-9]([-a-z0-9_.]{0,61}[a-z0-9])?$"
+_IANA_PORT_NAME = r"^[a-z]([a-z0-9-]{0,13}[a-z0-9])?$"
+
+
+class SetContainerEnvVariant(_Strict):
+    """bad-deployment-config: one plain env value replaced (0015)."""
+
+    mechanism: Literal["set_container_env"]
+    env: Annotated[str, Field(pattern=r"^[A-Z_][A-Z0-9_]{0,127}$")]
+    value: Annotated[str, Field(min_length=1, max_length=1024)]
+
+
+class SetContainerImageVariant(_Strict):
+    """bad-image-tag: the container image reference (0033 §7.2, §11)."""
+
+    mechanism: Literal["set_container_image"]
+    image: Annotated[str, Field(min_length=1, max_length=255, pattern=OCI_REFERENCE_PATTERN)]
+
+
+class SetReadinessProbeVariant(_Strict):
+    """readiness-probe-misconfig: the readiness probe's httpGet path and port (0033 §7.3). The
+    port is a number or an IANA service name, never a numeric string."""
+
+    mechanism: Literal["set_readiness_probe"]
+    path: Annotated[str, Field(pattern=r"^/[A-Za-z0-9._/-]{0,127}$")]
+    port: Annotated[int, Field(ge=1, le=65535)] | Annotated[str, Field(pattern=_IANA_PORT_NAME)]
+
+
+class SetContainerMemoryVariant(_Strict):
+    """memory-limit-low: request and limit set together to one value (0011; 0033 §7.5)."""
+
+    mechanism: Literal["set_container_memory"]
+    memory_mib: Annotated[int, Field(ge=1, le=65536)]
+
+
+class SetDeploymentReplicasVariant(_Strict):
+    """replica-count-zero (0033 §7.6), inside the topology hard range."""
+
+    mechanism: Literal["set_deployment_replicas"]
+    replicas: Annotated[int, Field(ge=0, le=20)]
+
+
+class SetServiceSelectorVariant(_Strict):
+    """service-selector-mismatch: the selector is exactly {app: <value>} (0033 §7.4)."""
+
+    mechanism: Literal["set_service_selector"]
+    app: Annotated[str, Field(pattern=_LABEL_VALUE)]
+
+
+class SetConfigmapKeyWithPostgresDelayVariant(_Strict):
+    """db-pool-exhaustion: the compound pool size plus constant postgres delay (0033 §7.7)."""
+
+    mechanism: Literal["set_configmap_key_with_postgres_delay"]
+    max_pool_size: Annotated[int, Field(ge=1, le=100)]
+    delay_ms: Annotated[int, Field(ge=1, le=10000)]
+
+
+class PodFailureVariant(_Strict):
+    """pod-failure: PodChaos pod-failure for a fixed duration (0033 §7.8)."""
+
+    mechanism: Literal["pod_failure"]
+    duration_s: Annotated[int, Field(ge=1, le=3600)]
+
+
+class PostgresNetworkDelayVariant(_Strict):
+    """network-latency: NetworkChaos delay on postgres, no duration (0033 §7.9)."""
+
+    mechanism: Literal["postgres_network_delay"]
+    delay_ms: Annotated[int, Field(ge=1, le=10000)]
+
+
+class SetPostgresReplicasVariant(_Strict):
+    """upstream-dependency-failure: StatefulSet/postgres replicas, exactly 0 (0033 §15.3)."""
+
+    mechanism: Literal["set_postgres_replicas"]
+    replicas: Annotated[int, Field(ge=0, le=0)]
+
+
+# The strict discriminated union (0034 §3.2): ten shapes, no Any, no free-form mapping.
+FaultVariantV4 = Annotated[
+    SetContainerEnvVariant
+    | SetContainerImageVariant
+    | SetReadinessProbeVariant
+    | SetContainerMemoryVariant
+    | SetDeploymentReplicasVariant
+    | SetServiceSelectorVariant
+    | SetConfigmapKeyWithPostgresDelayVariant
+    | PodFailureVariant
+    | PostgresNetworkDelayVariant
+    | SetPostgresReplicasVariant,
+    Field(discriminator="mechanism"),
+]
+
+# 0034 §3.3: the exact backend set each mechanism requires, as fault.backends lists it (sorted
+# by name).
+KUBERNETES_API, CHAOS_MESH = "kubernetes-api", "chaos-mesh"
+V4_MECHANISM_BACKENDS: dict[str, tuple[str, ...]] = {
+    "set_container_env": (KUBERNETES_API,),
+    "set_container_image": (KUBERNETES_API,),
+    "set_readiness_probe": (KUBERNETES_API,),
+    "set_container_memory": (KUBERNETES_API,),
+    "set_deployment_replicas": (KUBERNETES_API,),
+    "set_service_selector": (KUBERNETES_API,),
+    "set_configmap_key_with_postgres_delay": (CHAOS_MESH, KUBERNETES_API),
+    "pod_failure": (CHAOS_MESH,),
+    "postgres_network_delay": (CHAOS_MESH,),
+    "set_postgres_replicas": (KUBERNETES_API,),
+}
+
+FaultBackendsV4 = Annotated[list[FaultBackend], Field(min_length=1, max_length=2)]
+
+
+def backends_problems(backends: list[FaultBackend]) -> list[str]:
+    """A version-4 backend list on its own (0034 §3.1, §3.3): sorted by name, distinct names,
+    and each backend's version as that backend reports it: chaos-mesh carries its installed
+    chart version, the Kubernetes API none."""
+    p = []
+    names = [b.name for b in backends]
+    if names != sorted(names):
+        p.append(f"backends {names} are not sorted by name")
+    if len(set(names)) != len(names):
+        p.append(f"backends {names} name a backend twice")
+    for b in backends:
+        if b.name == CHAOS_MESH and not b.version:
+            p.append("the chaos-mesh backend carries its installed chart version, never null")
+        elif b.name == KUBERNETES_API and b.version is not None:
+            p.append("the kubernetes-api backend's version is null")
+        elif b.name not in (CHAOS_MESH, KUBERNETES_API):
+            p.append(f"{b.name!r} is not a fault backend")
+    return p
+
+
+class FaultV4(_Strict):
+    """0034 §3.1. Static spec content (target object, container, Recreate override, pull
+    policy, selector labels, attribution condition) is identified by fault_definition_hash and
+    deliberately not duplicated here."""
+
+    variant_index: NonNegInt
+    variant_id: Annotated[str, Field(pattern=VARIANT_ID_PATTERN)]
+    variant: FaultVariantV4
+    injected_at: AwareDatetime
+    backends: FaultBackendsV4
+
+    @model_validator(mode="after")
+    def _fault_rules(self) -> FaultV4:
+        problems = backends_problems(self.backends)
+        # 0034 §3.4 rule 1: the mechanism and the backends that ran agree.
+        required = V4_MECHANISM_BACKENDS[self.variant.mechanism]
+        names = tuple(sorted(b.name for b in self.backends))
+        if names != required:
+            problems.append(
+                f"mechanism {self.variant.mechanism} runs on backends {list(required)},"
+                f" not {list(names)}"
+            )
+        if problems:
+            raise ValueError("fault: " + "; ".join(problems))
+        return self
+
+
+class SymptomV4(Symptom):
+    """Version 3's fields, constrained to the catalog-wide constants (0034 §4.2, rule 4)."""
+
+    @model_validator(mode="after")
+    def _constants(self) -> SymptomV4:
+        problems = []
+        if self.alert_name != V4_ALERT_NAME:
+            problems.append(f"alert_name {self.alert_name!r} is not {V4_ALERT_NAME!r}")
+        if self.expression != V4_VERIFICATION_EXPRESSION:
+            problems.append(f"expression {self.expression!r} is not {V4_VERIFICATION_EXPRESSION!r}")
+        if problems:
+            raise ValueError("symptom: " + "; ".join(problems))
+        return self
+
+
+class ObservationV4(_Strict):
+    """One detection window (0034 §4.1). No failed_attempts field: it is attempts - succeeded."""
+
+    window_id: str
+    attempts: Annotated[int, Field(ge=1)]
+    succeeded: NonNegInt
+    server_error_responses: NonNegInt
+    value: UnitInterval
+    held: bool
+    observed_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def _observation_rules(self) -> ObservationV4:
+        p = []
+        # Rule 4: the fixed denominator.
+        if self.attempts != V4_VERIFICATION_ATTEMPTS:
+            p.append(f"attempts {self.attempts} is not {V4_VERIFICATION_ATTEMPTS}")
+        # Rule 1: counts. 5xx is a subset of the failed attempts (0015's disjoint buckets).
+        if self.succeeded > self.attempts:
+            p.append(f"succeeded {self.succeeded} > attempts {self.attempts}")
+        else:
+            failed = self.attempts - self.succeeded
+            if self.server_error_responses > failed:
+                p.append(f"server_error_responses {self.server_error_responses} > failed {failed}")
+            # Rule 2: value is failed_attempt_rate, recomputed from the stored counts.
+            rate = failed / self.attempts
+            if not math.isclose(self.value, rate, rel_tol=0.0, abs_tol=1e-12):
+                p.append(f"value {self.value} != (attempts - succeeded) / attempts = {rate}")
+            # Rule 3: held is "> 0.2", strictly, for the stored value and for the counts.
+            if self.held != (self.value > V4_THRESHOLD) or self.held != (rate > V4_THRESHOLD):
+                p.append(f"held {self.held} disagrees with failed_attempt_rate > {V4_THRESHOLD}")
+        if p:
+            raise ValueError(f"observation {self.window_id}: " + "; ".join(p))
+        return self
+
+
+class FaultVerificationV4(_Strict):
+    """0034 §4.4 rule 5: decision 0015's persistence, as represented in the record."""
+
+    present: bool
+    symptom: SymptomV4
+    observations: Annotated[
+        list[ObservationV4], Field(min_length=1, max_length=V4_VERIFY_MAX_WINDOWS)
+    ]
+    reason: str | None
+
+    @model_validator(mode="after")
+    def _persistence(self) -> FaultVerificationV4:
+        p = []
+        ids = [o.window_id for o in self.observations]
+        if len(set(ids)) != len(ids):
+            p.append(f"window ids {ids} are not distinct")
+        held = [o.held for o in self.observations]
+        # Verification stops at the first window that holds, so at most one holds, and last.
+        if sum(held) > 1:
+            p.append(f"{sum(held)} observations held; verification stops at the first")
+        elif any(held) and not held[-1]:
+            p.append("the held observation is not the last one measured")
+        if self.present != any(held):
+            p.append(f"present is {self.present} but observations held {held}")
+        if self.present and self.reason is not None:
+            p.append("a present fault has no reason")
+        if not self.present and self.reason is None:
+            p.append("an absent fault (silent non-injection) needs its reason")
+        if p:
+            raise ValueError("fault_verification: " + "; ".join(p))
+        return self
+
+
+class AlertV4(Alert):
+    """Version 3's five fields, unchanged in shape; the name and symptom are the catalog-wide
+    constants (0034 §5; rules 6 and 8). Strict, so a measured magnitude can't be added."""
+
+    @model_validator(mode="after")
+    def _constants(self) -> AlertV4:
+        problems = []
+        if self.alert_name != V4_ALERT_NAME:
+            problems.append(f"alert_name {self.alert_name!r} is not {V4_ALERT_NAME!r}")
+        if self.symptom != V4_VERIFICATION_EXPRESSION:
+            problems.append(f"symptom {self.symptom!r} is not {V4_VERIFICATION_EXPRESSION!r}")
+        if problems:
+            raise ValueError("alert: " + "; ".join(problems))
+        return self
+
+
+class ProvenanceV4(_Strict):
+    """Version 3's provenance with `fault_backend` replaced by `fault_backends` (0034 §3.3),
+    in the same place. Every other field is version 3's, unchanged (a test compares them)."""
+
+    provider: str | None
+    model_id: str | None
+    model_parameters: dict[str, Any] | None
+    prompt_hash: Sha256 | None
+    tool_schema_hash: Sha256 | None
+    action_semantics_hash: Sha256 | None
+    gate_feature_version: NonNegInt | None
+    evidence_requirements_hash: Sha256 | None
+    conflict_rules_hash: Sha256 | None
+    fault_definition_hash: Sha256 | None
+    fault_backends: FaultBackendsV4 | None
+    desired_state_hash: Sha256
+    topology_hash: Sha256
+    snapshot_projection_version: NonNegInt
+    safeops_commit: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
+    safeops_tree_dirty: bool
+    kubernetes_version: str | None
+    kind_version: str | None
+    testbed_version: str | None
+    image_digests: dict[str, Sha256] | None
+    running_images: dict[str, list[str]] | None
+    is_pilot_run: bool
+    cache_policy: CachePolicy | None
+
+
+# Version 4's own discard cause (0034 §6). Versions 1-3 keep DiscardCause unchanged.
+DiscardCauseV4 = Literal[(*get_args(DiscardCause), "attribution_unverified")]
+
+
+class DiscardReasonV4(_DiscardReasonFields):
+    cause: DiscardCauseV4  # type: ignore[assignment]
+
+
+class RunRecordV4(RunRecordV3):
+    """Version 3 plus the four changes of decision 0034 §2. Every version-1 to version-3 rule
+    still runs, except the ones version 4 replaces (record_problems names each); version 4's
+    own are in its component validators and _version_4_problems."""
+
+    schema_version: Literal[4]  # type: ignore[assignment]
+    provenance: ProvenanceV4  # type: ignore[assignment]
+    fault: FaultV4 | None  # type: ignore[assignment]
+    fault_verification: FaultVerificationV4 | None  # type: ignore[assignment]
+    alert: AlertV4 | None  # type: ignore[assignment]
+    discard_reason: DiscardReasonV4 | None  # type: ignore[assignment]
+
+
 # The bounded composite (§9.2, §9.4): one SafeOps action, two Kubernetes writes, in order.
 COMPOSITE_STEPS: dict[ActionType, tuple[ActionType, ...]] = {
     ActionType.PATCH_CONFIGMAP: (ActionType.PATCH_CONFIGMAP, ActionType.RESTART_DEPLOYMENT),
@@ -743,6 +1120,9 @@ CAUSE_STAGE: dict[str, RunStage] = {
     "detection_unmeasurable": RunStage.VERIFY_FAULT_PRESENT,
     "silent_non_injection": RunStage.FAULT_PRESENT,
     "provider_failure": RunStage.ROUTE_PROPOSAL,
+    # Version 4 only (decision 0034 §6): the pre-alert attribution check, inside stage alert.
+    # No version 1-3 record can carry the cause, whose literal those versions refuse.
+    "attribution_unverified": RunStage.ALERT,
 }
 # The causes a failure while taking a clock reading can have (decision 0023), explicitly:
 # the probe is harness infrastructure, so infrastructure_failure; after the agent, an
@@ -809,7 +1189,9 @@ def _evidence_problems(r: RunRecordV1) -> list[str]:
         if v.present != any(held):
             p.append(f"fault_verification.present is {v.present} but observations held {held}")
         threshold = _threshold(v.symptom.expression)
-        for o in v.observations:
+        # Version 4 replaces these per-observation rules (value = 5xx / attempts, held against
+        # the historical metric) with ObservationV4's own (decision 0034 §2, §4.4 items 1-3).
+        for o in v.observations if r.schema_version < 4 else ():
             if o.server_error_responses > o.attempts:
                 p.append(f"window {o.window_id}: more 5xx than attempts")
             elif not math.isclose(
@@ -875,13 +1257,12 @@ def _evidence_problems(r: RunRecordV1) -> list[str]:
 
 
 def _threshold(expression: str) -> float | None:
-    """The symptom's threshold, parsed the way the injector parses it."""
-    from safeops.faults.spec import FaultSpecError, parse_expression
-
-    try:
-        return parse_expression(expression).threshold
-    except FaultSpecError:
-        return None
+    """A version 1-3 symptom's threshold, under the frozen historical grammar (decision 0034
+    §8). Exactly what Milestones 4-10 read: an expression that grammar can't read gives no
+    threshold, as it always did. Never the live fault-spec parser, whose metric set M11
+    changes."""
+    parsed = frozen_expression(expression, HISTORICAL_METRICS)
+    return None if parsed is None else parsed[1]
 
 
 def _clock_problems(r: RunRecordV2) -> list[str]:
@@ -1146,7 +1527,12 @@ def _version_3_problems(r: RunRecordV3) -> list[str]:
                     f"fault_verification_window.size {w.size} is not the held observation's"
                     f" {o.attempts} attempts"
                 )
-            elif w.succeeded is not None and o.server_error_responses > w.size - w.succeeded:
+            # Version 4 replaces this weaker rule with succeeded equality (0034 §4.4 rule 9).
+            elif (
+                r.schema_version < 4
+                and w.succeeded is not None
+                and o.server_error_responses > w.size - w.succeeded
+            ):
                 p.append("the held observation counts more 5xx than the window's failed attempts")
 
     # 0028 §3, §7: the recovery windows, judged by the run's own stored baseline.
@@ -1181,6 +1567,53 @@ def _version_3_problems(r: RunRecordV3) -> list[str]:
                 p.append("effective is false, but a stored recovery window reaches min_successes")
             if o.effective and o.time_to_recovery_s != last.closed_at_s:
                 p.append("time_to_recovery_s is not the recovering window's closed_at_s")
+    return p
+
+
+def _version_4_problems(r: RunRecordV4) -> list[str]:
+    """Version 4 (decision 0034): the rules that relate version-4 components to each other and
+    to the rest of the record. Each component's own rules are its model_validator. Nothing here
+    reads configuration or fault specifications (0034 §3.4 rule 2: that is the writer's)."""
+    p: list[str] = []
+    pv, f = r.provenance, r.fault
+
+    # §3.3: the version-3 single-backend rules, in the list form, replacing them.
+    if f is not None and (pv.fault_backends is None or pv.fault_definition_hash is None):
+        p.append("a fault was injected but fault_backends or fault_definition_hash is missing")
+    if f is not None and pv.fault_backends is not None and pv.fault_backends != f.backends:
+        p.append("provenance.fault_backends differs from fault.backends")
+    if pv.fault_backends is not None:
+        p.extend(f"provenance.fault_backends: {x}" for x in backends_problems(pv.fault_backends))
+
+    v, w, ss = r.fault_verification, r.fault_verification_window, r.steady_state
+    # §4.4 rule 4: every observation's fixed denominator is the steady state's.
+    if v is not None and ss is not None:
+        for o in v.observations:
+            if o.attempts != ss.size:
+                p.append(
+                    f"observation {o.window_id}: attempts {o.attempts} != steady_state.size"
+                    f" {ss.size}"
+                )
+    # §4.4 rule 9: the held observation and fault_verification_window are one measurement.
+    # (Same window_id, complete, size == attempts: version 3's rules, kept.)
+    if v is not None and w is not None:
+        matches = [o for o in v.observations if o.window_id == w.window_id and o.held]
+        if len(matches) == 1:
+            o = matches[0]
+            if w.scheduled != w.size:
+                p.append("fault_verification_window scheduled fewer attempts than its size")
+            if w.succeeded != o.succeeded:
+                p.append(
+                    f"fault_verification_window.succeeded {w.succeeded} is not the held"
+                    f" observation's {o.succeeded}"
+                )
+
+    # §6, §7: an attribution discard follows a fault verified to hold (and so, by version 3's
+    # rule, its window). Stage alert, no alert, no agent: the stage and pre-agent rules.
+    d = r.discard_reason
+    if d is not None and d.cause == "attribution_unverified":
+        if v is None or not v.present:
+            p.append("attribution_unverified needs a fault verification that held")
     return p
 
 
@@ -1286,10 +1719,12 @@ def record_problems(r: RunRecordV1) -> list[str]:
 
     # Provenance completeness: a stage's data needs that stage's provenance.
     pv = r.provenance
-    if r.fault is not None and (pv.fault_backend is None or pv.fault_definition_hash is None):
-        p.append("a fault was injected but fault_backend or fault_definition_hash is missing")
-    if r.fault is not None and pv.fault_backend != r.fault.backend:
-        p.append("provenance.fault_backend differs from fault.backend")
+    # Version 4 replaces the single backend with the list form (_version_4_problems).
+    if r.schema_version < 4:
+        if r.fault is not None and (pv.fault_backend is None or pv.fault_definition_hash is None):
+            p.append("a fault was injected but fault_backend or fault_definition_hash is missing")
+        if r.fault is not None and pv.fault_backend != r.fault.backend:
+            p.append("provenance.fault_backend differs from fault.backend")
     if r.trajectory is not None and None in (
         pv.provider,
         pv.model_id,
@@ -1314,6 +1749,8 @@ def record_problems(r: RunRecordV1) -> list[str]:
         p.extend(_version_2_problems(r))
     if r.schema_version >= 3:
         p.extend(_version_3_problems(r))
+    if r.schema_version >= 4:
+        p.extend(_version_4_problems(r))
 
     # Discards.
     if r.discarded != (r.discard_reason is not None):
@@ -1401,7 +1838,12 @@ def record_problems(r: RunRecordV1) -> list[str]:
     return p
 
 
-SCHEMA_VERSIONS: dict[int, type[RunRecordV1]] = {1: RunRecordV1, 2: RunRecordV2, 3: RunRecordV3}
+SCHEMA_VERSIONS: dict[int, type[RunRecordV1]] = {
+    1: RunRecordV1,
+    2: RunRecordV2,
+    3: RunRecordV3,
+    4: RunRecordV4,
+}
 
 
 def _reject_constant(name: str):

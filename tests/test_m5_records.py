@@ -651,7 +651,8 @@ def _set(rec, path, value):
 MALFORMED = {
     "unknown top-level field": (("clock_offset_s",), 0.1),
     "unknown nested field": (("unit", "variant"), 1),
-    "version 4 is not defined": (("schema_version",), 4),
+    "version 5 is not defined": (("schema_version",), 5),
+    "a version-3 record claiming version 4": (("schema_version",), 4),
     "a version-2 record claiming version 1": (("schema_version",), 1),
     "version as a string": (("schema_version",), "1"),
     "version as a bool": (("schema_version",), True),

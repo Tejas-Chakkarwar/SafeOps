@@ -38,6 +38,7 @@ from safeops.experiment.schema import (
     RunRecordV1,
     RunRecordV2,
     RunRecordV3,
+    RunRecordV4,
     validate_record_json,
 )
 from safeops.faults.injector import InjectedFault
@@ -97,7 +98,8 @@ def _rejects(rec: dict, match: str) -> None:
 
 def test_new_records_are_version_3_and_dispatch_picks_the_version(good) -> None:
     assert good["schema_version"] == SCHEMA_VERSION == 3
-    assert SCHEMA_VERSIONS == {1: RunRecordV1, 2: RunRecordV2, 3: RunRecordV3}
+    # Version 4 (decision 0034) is loadable; the production writer still writes 3 until M11B-4.
+    assert SCHEMA_VERSIONS == {1: RunRecordV1, 2: RunRecordV2, 3: RunRecordV3, 4: RunRecordV4}
     assert issubclass(RunRecordV3, RunRecordV2)  # every version-1 and version-2 rule runs
     assert type(validate_record_json(json.dumps(good))) is RunRecordV3
     assert set(V3_FIELDS) <= set(good) and "cache_policy" in good["provenance"]
