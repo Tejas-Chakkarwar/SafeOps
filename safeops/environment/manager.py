@@ -237,6 +237,89 @@ def _selects(selector: dict, labels: dict) -> bool:
     return bool(selector) and all((labels or {}).get(k) == v for k, v in selector.items())
 
 
+# The Chaos Mesh kinds M11 injects (decision 0033 §15.2). Their residue can only be checked
+# if the API serves them, so the chaos listing requires both (fail closed).
+ADOPTED_CHAOS_RESOURCES = ("networkchaos", "podchaos")
+
+
+class ChaosInspectionError(Exception):
+    """The Chaos Mesh kinds couldn't be listed completely. Never read as "no chaos"."""
+
+
+def chaos_resources(api_resources: str) -> list[tuple[str, str]]:
+    """(resource, kind) of every namespaced chaos-mesh.org kind, from `kubectl api-resources
+    --api-group=chaos-mesh.org --namespaced=true --no-headers`.
+
+    Fail closed: a line that isn't a namespaced chaos-mesh.org resource, or a listing without
+    an adopted kind (NetworkChaos, PodChaos), means the residue of those kinds can't be
+    established, and that is never "clean"."""
+    found: list[tuple[str, str]] = []
+    for line in api_resources.splitlines():
+        if not line.strip():
+            continue
+        cols = line.split()
+        # NAME [SHORTNAMES] APIVERSION NAMESPACED KIND
+        if len(cols) < 4 or not cols[-3].startswith(f"{CHAOS_API_GROUP}/") or cols[-2] != "true":
+            raise ChaosInspectionError(f"not a namespaced chaos-mesh.org resource: {line!r}")
+        found.append((f"{cols[0]}.{CHAOS_API_GROUP}", cols[-1]))
+    served = {resource.split(".", 1)[0] for resource, _ in found}
+    missing = [r for r in ADOPTED_CHAOS_RESOURCES if r not in served]
+    if missing:
+        raise ChaosInspectionError(
+            f"the API serves no {missing} (chaos-mesh.org): their residue can't be checked"
+        )
+    return found
+
+
+def _template_images(spec: dict) -> dict[str, str]:
+    pod = (spec.get("template") or {}).get("spec") or {}
+    return {
+        c["name"]: c.get("image")
+        for section in ("initContainers", "containers")
+        for c in pod.get(section) or []
+    }
+
+
+def pod_image_residue(pods: list[dict], replicasets: list[dict], statefulsets: list[dict]) -> list:
+    """Running testbed containers whose image differs from their owning workload's template
+    (decision 0033 §16, the new pod-image check). PodChaos pod-failure swaps a container's
+    image for the pause image and restores it at its duration's end. A swap that was never
+    restored stays on the pod, invisible to the desired-state diff, which reads workloads.
+
+    The template is the pod's own revision's: its ReplicaSet's (Deployments) or its
+    StatefulSet's. A pod whose owner can't be resolved is reported, never passed (fail
+    closed)."""
+    owners = {("ReplicaSet", r["metadata"]["name"]): r["spec"] for r in replicasets}
+    owners |= {("StatefulSet", s["metadata"]["name"]): s["spec"] for s in statefulsets}
+    problems = []
+    for pod in pods:
+        name = pod["metadata"]["name"]
+        ref = next(
+            (r for r in pod["metadata"].get("ownerReferences") or [] if r.get("controller")), None
+        )
+        spec = owners.get((ref.get("kind"), ref.get("name"))) if ref else None
+        if spec is None:
+            problems.append(f"Pod/{name}: no owning workload template to check its images against")
+            continue
+        want = _template_images(spec)
+        pod_spec = pod.get("spec") or {}
+        have = {
+            c["name"]: c.get("image")
+            for section in ("initContainers", "containers")
+            for c in pod_spec.get(section) or []
+        }
+        if set(have) != set(want):
+            problems.append(f"Pod/{name}: containers {sorted(have)} differ from {sorted(want)}")
+            continue
+        for container, image in sorted(have.items()):
+            if image != want[container]:
+                problems.append(
+                    f"Pod/{name}: container {container} runs image {image!r}, but its"
+                    f" template says {want[container]!r} (a pause swap left behind?)"
+                )
+    return problems
+
+
 def stability_problems(deployments, statefulsets, services, slices, pods) -> list[str]:
     """Why the testbed isn't settled yet; empty when it is. Pure, for tests."""
     out = []
@@ -364,19 +447,24 @@ class EnvironmentManager:
         return self._k().get_json(kinds, "-n", self.cfg.namespace)["items"]
 
     def _chaos_objects(self) -> list[tuple[str, str, str]]:
-        """(resource, kind, name) of every Chaos Mesh object in the testbed namespace."""
+        """(resource, kind, name) of every Chaos Mesh object in the testbed namespace. Every
+        one is SafeOps's: the testbed namespace is, whole (decisions 0021, 0022). Objects in
+        other namespaces aren't listed, and so are never swept or reported."""
         out = self._k().read(
             "api-resources", f"--api-group={CHAOS_API_GROUP}", "--namespaced=true", "--no-headers"
         )
         found = []
-        for line in out.splitlines():
-            if not line.strip():
-                continue
-            cols = line.split()
-            resource, kind = f"{cols[0]}.{CHAOS_API_GROUP}", cols[-1]
+        for resource, kind in chaos_resources(out):
             for obj in self._items(resource):
                 found.append((resource, kind, obj["metadata"]["name"]))
         return found
+
+    def _pod_image_residue(self) -> list[str]:
+        """The PodChaos residue proof (decision 0033 §16): every testbed container runs its
+        owning workload's template image."""
+        return pod_image_residue(
+            self._items("pods"), self._items("replicasets"), self._items("statefulsets")
+        )
 
     def _desired_objects(self) -> list[dict]:
         from safeops import manifests
@@ -658,6 +746,7 @@ class EnvironmentManager:
                 f"{kind}/{name} ({resource}) still present"
                 for resource, kind, name in self._chaos_objects()
             ]
+            problems += self._pod_image_residue()
             problems += [
                 f"{kind}/{name}: unexpected object in the testbed"
                 for _, kind, name, _ in self._unexpected(desired_objects, rbac)

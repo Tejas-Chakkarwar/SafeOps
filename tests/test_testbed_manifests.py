@@ -195,6 +195,12 @@ def test_experiment_controller_rbac_is_exactly_proxy_get_update_by_name() -> Non
         "*",
         "create",
     ) not in granted
+    # Decision 0033 §15.2: create exactly the two adopted chaos kinds, and nothing else.
+    chaos_create = {r for g, r, v in granted if g == "chaos-mesh.org" and v == "create"}
+    assert chaos_create == {"networkchaos", "podchaos"}
+    assert not {
+        (g, r, v) for g, r, v in granted if g == "chaos-mesh.org" and v in ("update", "patch")
+    }
     assert len(roles) == 2
     assert not [o for o in system if o["kind"] in ("ClusterRole", "ClusterRoleBinding")]
 

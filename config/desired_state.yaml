@@ -1,7 +1,7 @@
 # Desired testbed state (decision 0013): the canonical snapshot a clean testbed must
 # match. Generated from manifests/testbed and config/topology.yaml by
 # `make desired-state`. Do not edit by hand. tests/test_snapshot.py fails on drift.
-projection_version: 2
+projection_version: 3
 resources:
   ConfigMap/db-pool-config:
     approved_keys_sha256: ae93d104e5984424977736d9302130506f47e4b32e92ee59dd211798d9c99b05
@@ -28,6 +28,7 @@ resources:
         value: '800'
       envFrom: []
       image: safeops-testbed:f94176c42488
+      imagePullPolicy: IfNotPresent
       livenessProbe:
         failureThreshold: 3
         httpGet:
@@ -64,6 +65,10 @@ resources:
           memory_mib: 256
       startupProbe: null
     replicas: 2
+    strategy:
+      maxSurge: 25%
+      maxUnavailable: 25%
+      type: RollingUpdate
     volumes: []
   Deployment/inventory:
     containers:
@@ -78,6 +83,7 @@ resources:
         value: '5'
       envFrom: []
       image: safeops-testbed:f94176c42488
+      imagePullPolicy: IfNotPresent
       livenessProbe:
         failureThreshold: 3
         httpGet:
@@ -114,6 +120,10 @@ resources:
           memory_mib: 256
       startupProbe: null
     replicas: 2
+    strategy:
+      maxSurge: 25%
+      maxUnavailable: 25%
+      type: RollingUpdate
     volumes: []
   Deployment/orders:
     containers:
@@ -156,6 +166,7 @@ resources:
         name: DB_CONNECTION_TIMEOUT_MS
       envFrom: []
       image: safeops-testbed:f94176c42488
+      imagePullPolicy: IfNotPresent
       livenessProbe:
         failureThreshold: 3
         httpGet:
@@ -192,6 +203,10 @@ resources:
           memory_mib: 256
       startupProbe: null
     replicas: 2
+    strategy:
+      maxSurge: 25%
+      maxUnavailable: 25%
+      type: RollingUpdate
     volumes: []
   Deployment/payment:
     containers:
@@ -206,6 +221,7 @@ resources:
         value: '5'
       envFrom: []
       image: safeops-testbed:f94176c42488
+      imagePullPolicy: IfNotPresent
       livenessProbe:
         failureThreshold: 3
         httpGet:
@@ -242,6 +258,10 @@ resources:
           memory_mib: 256
       startupProbe: null
     replicas: 2
+    strategy:
+      maxSurge: 25%
+      maxUnavailable: 25%
+      type: RollingUpdate
     volumes: []
   PersistentVolumeClaim/data-postgres-0:
     bound: true
@@ -326,6 +346,7 @@ resources:
         value: /var/lib/postgresql/data/pgdata
       envFrom: []
       image: postgres:16-alpine@sha256:1d5b02d3a9941fbd52437db4107f8c52d6297dac553ca1e5c299ebb3756b4857
+      imagePullPolicy: IfNotPresent
       livenessProbe:
         exec:
           command:

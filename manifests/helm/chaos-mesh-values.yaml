@@ -6,3 +6,9 @@ dashboard:
   create: false
 controllerManager:
   replicaCount: 1      # 3 replicas on one kind node buy nothing and cost memory (0003 F2)
+  # pod-failure's pause image: the sandbox image the pinned kind node already holds, never the
+  # chart's public-registry default (decision 0033 §14). From config/cluster.yaml, where it is
+  # bound to the node image digest; bootstrap asserts it is on the node before installing.
+  podChaos:
+    podFailure:
+      pauseImage: ${CHAOS_PAUSE_IMAGE}

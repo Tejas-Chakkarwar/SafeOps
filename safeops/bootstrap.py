@@ -485,10 +485,46 @@ def _can_i(
     return can_i_answer(proc)
 
 
-def rbac_checks(cfg: ClusterConfig) -> list[str]:
-    """experiment-controller may proxy GET/PUT to exactly the workload generator."""
+# The Chaos Mesh kinds the experiment-controller may create (decision 0033 §15.2): exactly
+# the two the M11 catalog adopts, by name, in the testbed namespace only.
+ADOPTED_CHAOS_KINDS = ("networkchaos", "podchaos")
+# Kinds no accepted decision adopts (0033 §15.2): never created, never updated or patched.
+UNADOPTED_CHAOS_KINDS = ("httpchaos", "stresschaos", "iochaos", "schedules", "workflows")
+
+
+def experiment_controller_rbac_expectations(cfg: ClusterConfig) -> list[tuple]:
+    """experiment-controller may proxy GET/PUT to exactly the workload generator, reset and
+    verify the testbed, and create exactly the adopted Chaos Mesh kinds (0033 §15)."""
     wl, svc = cfg.workload_namespace, cfg.workload_service
-    expect = [  # (verb, resource, subresource, namespace, expected)
+    ns = cfg.namespace
+    chaos = [  # 0033 §15.2: create the two adopted kinds, in the testbed only
+        ("create", f"{kind}.chaos-mesh.org", None, ns, True) for kind in ADOPTED_CHAOS_KINDS
+    ]
+    chaos += [  # the reset sweep's existing rights on every chaos kind, unchanged
+        (verb, f"{kind}.chaos-mesh.org", None, ns, True)
+        for kind in ADOPTED_CHAOS_KINDS + UNADOPTED_CHAOS_KINDS
+        for verb in ("get", "list", "watch", "delete")
+    ]
+    chaos += [  # no update or patch of any chaos kind, adopted or not
+        (verb, f"{kind}.chaos-mesh.org", None, ns, False)
+        for kind in ADOPTED_CHAOS_KINDS + UNADOPTED_CHAOS_KINDS
+        for verb in ("update", "patch")
+    ]
+    chaos += [  # no create of any kind no decision adopts
+        ("create", f"{kind}.chaos-mesh.org", None, ns, False) for kind in UNADOPTED_CHAOS_KINDS
+    ]
+    chaos += [  # the same verbs in every other namespace
+        ("create", f"{kind}.chaos-mesh.org", None, other, False)
+        for kind in ADOPTED_CHAOS_KINDS
+        for other in (cfg.system_namespace, cfg.chaos_namespace, "default")
+    ]
+    chaos += [
+        ("patch", "statefulsets.apps", "scale", ns, False),
+        ("update", "statefulsets.apps", "scale", ns, False),
+        ("get", "nodes", None, ns, False),
+        ("list", "nodes", None, ns, False),
+    ]
+    return [  # (verb, resource, subresource, namespace, expected)
         ("get", f"services/{svc}", "proxy", wl, True),
         ("update", f"services/{svc}", "proxy", wl, True),
         ("create", f"services/{svc}", "proxy", wl, False),
@@ -501,7 +537,7 @@ def rbac_checks(cfg: ClusterConfig) -> list[str]:
         ("delete", "deployments.apps", None, cfg.namespace, True),
         ("update", "statefulsets.apps", None, cfg.namespace, True),
         ("delete", "networkchaos.chaos-mesh.org", None, cfg.namespace, True),
-        ("create", "networkchaos.chaos-mesh.org", None, cfg.namespace, False),  # Milestone 4
+        *chaos,  # decision 0033 §15
         ("create", "pods", "exec", cfg.namespace, False),
         ("delete", "pods", None, cfg.namespace, False),
         ("list", "deployments.apps", None, cfg.chaos_namespace, False),
@@ -518,8 +554,12 @@ def rbac_checks(cfg: ClusterConfig) -> list[str]:
         ("create", "endpoints", None, cfg.namespace, False),
         ("get", "secrets", None, cfg.system_namespace, False),
     ]
+
+
+def rbac_checks(cfg: ClusterConfig) -> list[str]:
+    """Every identity's can-i rows, live: experiment-controller, reader, executor."""
     failures = []
-    for verb, resource, sub, ns, want in expect:
+    for verb, resource, sub, ns, want in experiment_controller_rbac_expectations(cfg):
         got = _can_i(cfg, verb, resource, sub, ns)
         if got != want:
             what = f"{resource}" + (f" --subresource={sub}" if sub else "")
@@ -602,6 +642,12 @@ def executor_rbac_expectations(cfg: ClusterConfig, topology=None) -> list[tuple]
         ("create", "serviceaccounts", "token", cfg.system_namespace, False),
         ("patch", "roles.rbac.authorization.k8s.io/safeops-executor", None, ns, False),
         ("patch", "networkchaos.chaos-mesh.org", None, ns, False),
+        # 0033 §15.2: the executor never creates or changes chaos.
+        *[
+            (verb, f"{kind}.chaos-mesh.org", None, ns, False)
+            for kind in ("networkchaos", "podchaos")
+            for verb in ("create", "update", "patch", "delete")
+        ],
         ("patch", "namespaces/testbed", None, ns, False),
         ("delete", "namespaces", None, ns, False),
         ("list", "nodes", None, ns, False),
@@ -653,6 +699,12 @@ def reader_rbac_expectations(cfg: ClusterConfig) -> list[tuple]:
         ("list", "persistentvolumeclaims", None, ns, False),
         ("list", "networkchaos.chaos-mesh.org", None, ns, False),
         ("list", "podchaos.chaos-mesh.org", None, ns, False),
+        # 0033 §15.2: the reader never creates or changes chaos.
+        *[
+            (verb, f"{kind}.chaos-mesh.org", None, ns, False)
+            for kind in ("networkchaos", "podchaos")
+            for verb in ("create", "update", "patch", "delete")
+        ],
         ("list", "roles.rbac.authorization.k8s.io", None, ns, False),
         ("create", "serviceaccounts", "token", ns, False),
         # Prometheus: GET through its Service proxy only.
@@ -679,6 +731,39 @@ def reader_rbac_expectations(cfg: ClusterConfig) -> list[tuple]:
         ("list", "namespaces", None, ns, False),
     ]
     return expect
+
+
+def _api_server(kubeconfig: Path, context: str) -> str:
+    """The API server URL of `context` in a kubeconfig file (never the current-context)."""
+    import yaml
+
+    kc = yaml.safe_load(Path(kubeconfig).read_text())
+    ctx = next(c["context"] for c in kc["contexts"] if c["name"] == context)
+    return next(c["cluster"]["server"] for c in kc["clusters"] if c["name"] == ctx["cluster"])
+
+
+def assert_pause_image_present(cfg: ClusterConfig, inspector=None) -> None:
+    """Chaos Mesh's pod-failure pause image must already be on the kind node before Chaos Mesh
+    is installed (decision 0033 §14). Read through the host-side node inspection (identity
+    first, a fixed read-only argv), never Kubernetes. It is never pulled, and the chart's
+    public default is never a fallback: anything short of proof stops bootstrap."""
+    from safeops.environment.node import NodeCheckError, NodeInspector, normalize_image_ref
+
+    try:
+        if inspector is None:
+            server = _api_server(cfg.kubeconfig_path, cfg.kube_context)
+            inspector = NodeInspector(cfg, expected_api_server=server)
+        inventory = inspector.image_inventory()
+        want = normalize_image_ref(cfg.chaos_pause_image)
+    except (NodeCheckError, OSError, KeyError, StopIteration, TypeError, ValueError) as exc:
+        raise GuardError(
+            f"the pod-failure pause image could not be proven present on the node: {exc}"
+        ) from exc
+    if want not in inventory:
+        raise GuardError(
+            f"the pod-failure pause image {want} is not on the kind node; it is never pulled"
+            " and the chart's public default is never used (decision 0033 §14)"
+        )
 
 
 def wait_rollouts(k: Kubectl, namespaces: tuple[str, ...]) -> None:
@@ -837,6 +922,9 @@ def up() -> None:
     identity = [o for o in ours["system"] if o["kind"] != "Namespace"]
     for batch in (namespaces, identity):  # namespaces must exist before what lives in them
         k.apply(batch, cluster_scope=scope)
+
+    _say(f"checking the pod-failure pause image {cfg.chaos_pause_image} is on the node")
+    assert_pause_image_present(cfg)  # before Chaos Mesh is installed (0033 §14)
 
     for release, spec in _charts(cfg).items():
         _say(f"installing {release} {spec['version']} into {spec['namespace']}")

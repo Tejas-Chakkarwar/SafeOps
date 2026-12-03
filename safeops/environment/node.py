@@ -9,6 +9,7 @@ gets an exception, and verify_clean_state counts that as "not clean" (fail close
 
 from __future__ import annotations
 
+import re
 import subprocess
 from collections.abc import Callable
 
@@ -62,6 +63,13 @@ done
 """
 _PROCESS_SCRIPT = "ps -eo pid=,comm=,args="
 
+# The node's image store (decision 0033 §A3, §14): containerd's k8s.io namespace, the one the
+# kubelet uses, listed by reference only. Fixed argv, run without a shell, with nothing from
+# the caller in it, and read-only: `images list` never pulls, tags, removes or prunes.
+IMAGE_INVENTORY_ARGV = ("ctr", "--namespace", "k8s.io", "images", "list", "--quiet")
+# One reference per line: registry/path[:tag][@digest], or a bare content digest.
+_IMAGE_LINE = re.compile(r"[a-z0-9][a-z0-9._/:@+-]*", re.ASCII | re.IGNORECASE)
+
 
 class NodeCheckError(Exception):
     """The node couldn't be identified or inspected. Fail closed: treat the node as not clean."""
@@ -87,6 +95,48 @@ def parse_qdisc_output(out: str) -> list[str]:
         if len(parts) >= 3 and parts[1] == "qdisc" and parts[2] in RESIDUE_QDISCS:
             found.append(f"{parts[2]} qdisc in network namespace {parts[0]}: {' '.join(parts[1:])}")
     return found
+
+
+def normalize_image_ref(ref: str) -> str:
+    """An image reference in its full registry form, the form containerd stores (decision 0033
+    §A3): a reference without a registry is Docker Hub's, `docker.io/`, and a Docker Hub image
+    with one path component is an official image, `docker.io/library/`. Tag and digest are
+    kept exactly; an untagged, undigested reference is `:latest`. Already-full references
+    (`registry.k8s.io/pause:3.10`, `docker.io/library/x:y`) are unchanged."""
+    if not isinstance(ref, str) or not ref or any(ch.isspace() for ch in ref):
+        raise NodeCheckError(f"not an image reference: {ref!r}")
+    name, at, digest = ref.partition("@")
+    first, slash, rest = name.partition("/")
+    has_registry = bool(slash) and ("." in first or ":" in first or first == "localhost")
+    if not has_registry:
+        rest = name
+        first = "docker.io"
+    if first == "docker.io" and "/" not in rest:
+        rest = f"library/{rest}"
+    last = rest.rsplit("/", 1)[-1]
+    if ":" not in last and not at:
+        rest += ":latest"
+    return f"{first}/{rest}" + (f"@{digest}" if at else "")
+
+
+def parse_image_inventory(out: str) -> frozenset[str]:
+    """The node's image references, normalized. Fail closed (decision 0021): an empty listing
+    (a kind node always holds its own images) or any line that isn't one reference means the
+    inventory couldn't be read, never that the image is absent."""
+    lines = out.splitlines()
+    if not any(ln.strip() for ln in lines):
+        raise NodeCheckError(
+            "image inventory returned no images at all; refusing to call it absent"
+        )
+    refs = set()
+    for line in lines:
+        ref = line.strip()
+        if not ref:
+            continue
+        if not _IMAGE_LINE.fullmatch(ref):
+            raise NodeCheckError(f"image inventory line is not an image reference: {ref[:120]!r}")
+        refs.add(ref if ref.startswith("sha256:") else normalize_image_ref(ref))
+    return frozenset(refs)
 
 
 Runner = Callable[..., subprocess.CompletedProcess]
@@ -164,6 +214,12 @@ class NodeInspector:
             if comm in RESIDUE_PROCESSES or argv0 in RESIDUE_PROCESSES:
                 found.append(f"{comm} process on the node (pid {pid}): {args[:120]}")
         return found
+
+    def image_inventory(self) -> frozenset[str]:
+        """Every image reference in the node's kubelet image store, normalized (0033 §A3).
+        Identity first; a fixed read-only argv, no shell."""
+        self.verify_identity()
+        return parse_image_inventory(self._docker("exec", self.node, *IMAGE_INVENTORY_ARGV))
 
     def residue(self) -> list[str]:
         return self.qdisc_residue() + self.process_residue()

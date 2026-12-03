@@ -64,7 +64,13 @@ rules:
     verbs: ["get", "list", "watch", "delete"]
   - apiGroups: ["chaos-mesh.org"]
     resources: ["*"]
-    verbs: ["get", "list", "watch", "delete"]  # reset removes chaos; injecting it is Milestone 4
+    verbs: ["get", "list", "watch", "delete"]  # reset's chaos sweep removes every chaos kind
+  # Milestone 11 (decision 0033 §15.2): create exactly the two adopted kinds, by name (create
+  # can't be restricted by resourceNames). No update or patch, no other kind; Chaos Mesh's own
+  # controller creates PodNetworkChaos and patches pods under its own identity.
+  - apiGroups: ["chaos-mesh.org"]
+    resources: ["networkchaos", "podchaos"]
+    verbs: ["create"]
   # Inventory (Milestone 3 review, H1): verify must see every other kind the testbed could
   # hold. Reset may delete stray objects of these configuration kinds...
   - apiGroups: [""]

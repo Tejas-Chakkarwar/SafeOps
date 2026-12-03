@@ -7176,3 +7176,499 @@ new = '''
     if False:
         raise ManifestError(
             f"run record version {record.schema_version} has no surface field(s) {missing}"'''
+
+# --- Milestone 11B-2: shared M11 infrastructure (decision 0033 §10, §14-§16, §A3) -------------
+
+[[mutant]]
+id = "M11B2-1"
+source = "0033 §10 rule 5 M11B-2: projection version 3"
+target = "safeops/environment/desired.py"
+guard = "a desired state of another projection version is refused, never reinterpreted"
+kills = [
+    "tests/test_m11b2_projection.py::test_another_projection_version_is_refused[2]",
+]
+old = '''
+    if data.get("projection_version") != snap.SNAPSHOT_PROJECTION_VERSION:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B2-2"
+source = "0033 §10 rule 5 M11B-2: strategy API default"
+target = "safeops/environment/snapshot.py"
+guard = "an absent strategy is RollingUpdate"
+kills = [
+    "tests/test_m11b2_projection.py::test_an_absent_strategy_is_the_api_default",
+]
+old = '''
+    kind = raw.get("type") or DEFAULT_STRATEGY_TYPE'''
+new = '''
+    kind = raw.get("type")'''
+
+[[mutant]]
+id = "M11B2-3"
+source = "0033 §10 rule 5 M11B-2: strategy API default"
+target = "safeops/environment/snapshot.py"
+guard = "the RollingUpdate default is maxSurge 25%"
+kills = [
+    "tests/test_m11b2_projection.py::test_the_manifest_and_its_defaulted_live_object_project_identically[live0]",
+]
+old = '''
+DEFAULT_MAX_SURGE = "25%"'''
+new = '''
+DEFAULT_MAX_SURGE = 1'''
+
+[[mutant]]
+id = "M11B2-4"
+source = "0033 §10 rule 5 M11B-2: strategy projected"
+target = "safeops/environment/snapshot.py"
+guard = "the Deployment projection carries its strategy"
+kills = [
+    "tests/test_m11b2_projection.py::test_reset_recreates_a_drifted_deployment_from_its_manifest",
+    "tests/test_m11b2_projection.py::test_the_desired_state_file_is_the_current_render",
+]
+old = '''
+        "strategy": strategy(spec),
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M11B2-5"
+source = "0033 §10 rule 5 M11B-2: imagePullPolicy projected"
+target = "safeops/environment/snapshot.py"
+guard = "each container projects its imagePullPolicy"
+kills = [
+    "tests/test_m11b2_projection.py::test_another_pull_policy_projects_differently[Never]",
+]
+old = '''
+                "imagePullPolicy": image_pull_policy(c),
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M11B2-6"
+source = "0033 §10 rule 5 M11B-2: imagePullPolicy API default"
+target = "safeops/environment/snapshot.py"
+guard = "an omitted pull policy is Always for :latest, else IfNotPresent"
+kills = [
+    "tests/test_m11b2_projection.py::test_an_omitted_pull_policy_is_the_api_default[safeops-testbed:latest-Always]",
+]
+old = '''
+    return "Always" if image_tag(image) == "latest" else "IfNotPresent"'''
+new = '''
+    return "IfNotPresent"'''
+
+[[mutant]]
+id = "M11B2-7"
+source = "0033 §10 M11B-2: Recreate projects differently"
+target = "safeops/environment/snapshot.py"
+guard = "Recreate never projects as the default strategy"
+kills = [
+    "tests/test_m11b2_projection.py::test_any_other_strategy_projects_differently[strategy0]",
+]
+old = '''
+    if kind != "RollingUpdate":'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B2-8"
+source = "0033 §15.2 M11B-2: create only the adopted kinds"
+target = "manifests/system/experiment-controller.yaml"
+guard = "create is granted on networkchaos and podchaos only"
+kills = [
+    "tests/test_m11b2_rbac.py::test_the_controller_may_create_no_other_chaos_kind[httpchaos]",
+]
+old = '''
+    resources: ["networkchaos", "podchaos"]
+    verbs: ["create"]'''
+new = '''
+    resources: ["*"]
+    verbs: ["create"]'''
+
+[[mutant]]
+id = "M11B2-9"
+source = "0033 §15.1 M11B-2: the reset sweep is kept"
+target = "manifests/system/experiment-controller.yaml"
+guard = "delete on every chaos kind stays for the reset sweep"
+kills = [
+    "tests/test_m11b2_rbac.py::test_the_reset_sweep_rights_are_kept_on_every_chaos_kind[delete-httpchaos]",
+]
+old = '''
+    verbs: ["get", "list", "watch", "delete"]  # reset's chaos sweep removes every chaos kind'''
+new = '''
+    verbs: ["get", "list", "watch"]  # reset's chaos sweep removes every chaos kind'''
+
+[[mutant]]
+id = "M11B2-10"
+source = "0033 §A3 M11B-2: no nodes access"
+target = "safeops/bootstrap.py"
+guard = "the controller's can-i rows deny nodes"
+kills = [
+    "tests/test_m11b2_rbac.py::test_every_live_can_i_row_holds_on_the_manifests[experiment-controller]",
+]
+old = '''
+        ("list", "nodes", None, ns, False),
+    ]
+    return ['''
+new = '''
+        ("list", "nodes", None, ns, True),
+    ]
+    return ['''
+
+[[mutant]]
+id = "M11B2-11"
+source = "0033 §15.2 M11B-2: no pods/delete"
+target = "manifests/system/experiment-controller.yaml"
+guard = "the controller never deletes pods"
+kills = [
+    "tests/test_m11b2_rbac.py::test_no_pod_delete_no_scale_subresource_no_nodes",
+]
+old = '''
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]'''
+new = '''
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "delete"]'''
+
+[[mutant]]
+id = "M11B2-12"
+source = "0033 §15.2 M11B-2: no update or patch of chaos"
+target = "manifests/system/experiment-controller.yaml"
+guard = "the adopted kinds are created, never updated or patched"
+kills = [
+    "tests/test_m11b2_rbac.py::test_the_controller_may_update_or_patch_no_chaos_kind[patch-networkchaos]",
+]
+old = '''
+    resources: ["networkchaos", "podchaos"]
+    verbs: ["create"]'''
+new = '''
+    resources: ["networkchaos", "podchaos"]
+    verbs: ["create", "patch"]'''
+
+[[mutant]]
+id = "M11B2-13"
+source = "0033 §14 M11B-2: the pause-image Helm value path"
+target = "manifests/helm/chaos-mesh-values.yaml"
+guard = "the value sits at controllerManager.podChaos.podFailure.pauseImage"
+kills = [
+    "tests/test_m11b2_pause_image.py::test_the_helm_value_path_is_exact_and_carries_the_configured_image",
+]
+old = '''
+  podChaos:
+    podFailure:
+'''
+new = '''
+  podChaos:
+    podFailures:
+'''
+
+[[mutant]]
+id = "M11B2-14"
+source = "0033 §14 M11B-2: the pause-image override"
+target = "manifests/helm/chaos-mesh-values.yaml"
+guard = "the configured node-local image, never the chart\"s public default"
+kills = [
+    "tests/test_m11b2_pause_image.py::test_the_helm_value_path_is_exact_and_carries_the_configured_image",
+]
+old = '''
+      pauseImage: ${CHAOS_PAUSE_IMAGE}'''
+new = '''
+      pauseImage: gcr.io/google-containers/pause:latest'''
+
+[[mutant]]
+id = "M11B2-15"
+source = "0033 §14 M11B-2: pause image bound to the node digest"
+target = "safeops/cluster.py"
+guard = "a pause image derived from another node digest is refused"
+kills = [
+    "tests/test_m11b2_pause_image.py::test_a_new_node_image_makes_the_pause_image_stale",
+]
+old = '''
+    if cfg.chaos_pause_image_node_digest != node_digest:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B2-16"
+source = "0033 §14 M11B-2: the containerd layout picks the key"
+target = "safeops/kind_pause.py"
+guard = "the config\"s own version selects its sandbox key"
+kills = [
+    "tests/test_m11b2_pause_image.py::test_containerd_2_config_version_3_reads_pinned_images_sandbox",
+]
+old = '''
+    path, key = SANDBOX_KEYS[version]'''
+new = '''
+    path, key = SANDBOX_KEYS[2]'''
+
+[[mutant]]
+id = "M11B2-17"
+source = "0033 §14 M11B-2: containerd 1.x sandbox_image"
+target = "safeops/kind_pause.py"
+guard = "version 2 reads plugins.\"io.containerd.grpc.v1.cri\".sandbox_image"
+kills = [
+    "tests/test_m11b2_pause_image.py::test_the_pinned_node_images_config_is_version_2_and_names_its_sandbox_image",
+]
+old = '''
+        ("plugins", "io.containerd.grpc.v1.cri", "sandbox_image"),'''
+new = '''
+        ("plugins", "io.containerd.grpc.v1.cri", "sandbox"),'''
+
+[[mutant]]
+id = "M11B2-18"
+source = "0033 §14 M11B-2: never a compiled-in default"
+target = "safeops/kind_pause.py"
+guard = "a missing sandbox key stops; nothing is assumed"
+kills = [
+    "tests/test_m11b2_pause_image.py::test_without_the_layouts_own_key_the_lookup_stops[v2-missing]",
+]
+old = '''
+            raise PauseImageError(
+                f"containerd config version {version} doesn't set {key}; the compiled-in"
+                " default is never assumed"
+            )'''
+new = '''
+            return SandboxImage(version, key, "registry.k8s.io/pause:3.10")'''
+
+[[mutant]]
+id = "M11B2-19"
+source = "0033 §14 M11B-2: the lookup is inert"
+target = "safeops/kind_pause.py"
+guard = "the lookup container has no network"
+kills = [
+    "tests/test_m11b2_pause_image.py::test_the_lookup_command_is_inert_offline_and_reads_one_file",
+]
+old = '''
+        "--network",
+        "none",'''
+new = '''
+        "--network",
+        "host",'''
+
+[[mutant]]
+id = "M11B2-20"
+source = "0033 §14 M11B-2: the node image is never pulled"
+target = "safeops/kind_pause.py"
+guard = "docker run never pulls"
+kills = [
+    "tests/test_m11b2_pause_image.py::test_the_lookup_command_is_inert_offline_and_reads_one_file",
+]
+old = '''
+        "--pull",
+        "never",'''
+new = '''
+        "--pull",
+        "missing",'''
+
+[[mutant]]
+id = "M11B2-21"
+source = "0033 §14 M11B-2: the node image is never pulled"
+target = "safeops/kind_pause.py"
+guard = "a missing node image stops before any run"
+kills = [
+    "tests/test_m11b2_pause_image.py::test_a_missing_node_image_stops_and_is_never_pulled",
+]
+old = '''
+    _docker(runner, ["docker", "image", "inspect", "--format", "{{.Id}}", node_image])
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M11B2-22"
+source = "0033 §14 M11B-2: bootstrap asserts presence"
+target = "safeops/bootstrap.py"
+guard = "an absent pause image stops bootstrap"
+kills = [
+    "tests/test_m11b2_pause_image.py::test_absent_or_unprovable_stops_bootstrap[inspector0-is not on the kind node]",
+]
+old = '''
+    if want not in inventory:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B2-23"
+source = "0033 §16 M11B-2: the chaos listing fails closed"
+target = "safeops/environment/manager.py"
+guard = "a listing without both adopted kinds is never clean"
+kills = [
+    "tests/test_m11b2_residue.py::test_a_listing_without_an_adopted_kind_fails_closed[-['networkchaos', 'podchaos']]",
+    "tests/test_m11b2_residue.py::test_an_unservable_listing_is_dirty_not_clean",
+]
+old = '''
+    if missing:
+        raise ChaosInspectionError('''
+new = '''
+    if False:
+        raise ChaosInspectionError('''
+
+[[mutant]]
+id = "M11B2-24"
+source = "0033 §16 M11B-2: chaos objects are residue"
+target = "safeops/environment/manager.py"
+guard = "a remaining NetworkChaos or PodChaos object makes verify dirty"
+kills = [
+    "tests/test_m11b2_residue.py::test_an_adopted_chaos_object_is_residue_whatever_its_phase[Running-networkchaos.chaos-mesh.org-NetworkChaos]",
+]
+old = '''
+                for resource, kind, name in self._chaos_objects()
+            ]
+            problems += self._pod_image_residue()'''
+new = '''
+                for resource, kind, name in self._chaos_objects()
+                if False
+            ]
+            problems += self._pod_image_residue()'''
+
+[[mutant]]
+id = "M11B2-25"
+source = "0033 §16 M11B-2: the pod-image check"
+target = "safeops/environment/manager.py"
+guard = "a container off its template image is residue"
+kills = [
+    "tests/test_m11b2_residue.py::test_a_pause_swap_left_behind_is_residue",
+]
+old = '''
+            if image != want[container]:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M11B2-26"
+source = "0033 §16 M11B-2: the pod-image check fails closed"
+target = "safeops/environment/manager.py"
+guard = "a pod with no resolvable template is reported"
+kills = [
+    "tests/test_m11b2_residue.py::test_an_unresolvable_pod_is_reported_never_passed[pod0-replicasets0-no owning workload template]",
+]
+old = '''
+            problems.append(f"Pod/{name}: no owning workload template to check its images against")
+'''
+new = '''
+            pass
+'''
+
+[[mutant]]
+id = "M11B2-27"
+source = "0033 §16 M11B-2: verify runs the pod-image check"
+target = "safeops/environment/manager.py"
+guard = "verify includes the PodChaos residue proof"
+kills = [
+    "tests/test_m11b2_residue.py::test_verify_runs_the_pod_image_check",
+]
+old = '''
+            problems += self._pod_image_residue()'''
+new = '''
+            pass'''
+
+[[mutant]]
+id = "M11B2-28"
+source = "0033 §A3 M11B-2: normalization to docker.io/library"
+target = "safeops/environment/node.py"
+guard = "an official Docker Hub image normalizes under library/"
+kills = [
+    "tests/test_m11b2_preflight.py::test_the_frozen_references_normalize_to_docker_io_library",
+]
+old = '''
+    if first == "docker.io" and "/" not in rest:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B2-29"
+source = "0033 §A3 M11B-2: one cached reference fails"
+target = "safeops/environment/preflight.py"
+guard = "a cached frozen reference on any node is CACHE_PRESENT"
+kills = [
+    "tests/test_m11b2_preflight.py::test_one_frozen_reference_on_one_node_fails[docker.io/library/safeops-testbed:latest]",
+]
+old = '''
+        present += [(name, ref) for ref in frozen if ref in inventory]'''
+new = '''
+        present += []'''
+
+[[mutant]]
+id = "M11B2-30"
+source = "0033 §A3 M11B-2: every eligible node"
+target = "safeops/environment/preflight.py"
+guard = "all eligible nodes must be clean, not any one"
+kills = [
+    "tests/test_m11b2_preflight.py::test_every_node_is_checked_even_after_a_clean_one",
+]
+old = '''
+    for inspector, name in zip(inspectors, names, strict=True):'''
+new = '''
+    for inspector, name in list(zip(inspectors, names, strict=True))[:1]:'''
+
+[[mutant]]
+id = "M11B2-31"
+source = "0033 §A3 M11B-2: an inspection failure fails closed"
+target = "safeops/environment/preflight.py"
+guard = "a node that can\"t be inspected is never absent"
+kills = [
+    "tests/test_m11b2_preflight.py::test_one_node_that_cant_be_inspected_fails_everything[identity]",
+]
+old = '''
+        except NodeCheckError as exc:
+            return ImageCachePreflight(
+                INSPECTION_UNAVAILABLE, names, (), f"node {name}: not proven absent: {exc}"
+            )'''
+new = '''
+        except NodeCheckError:
+            continue'''
+
+[[mutant]]
+id = "M11B2-32"
+source = "0033 §A3 M11B-2: an empty inventory fails closed"
+target = "safeops/environment/preflight.py"
+guard = "no usable inventory is never absent"
+kills = [
+    "tests/test_m11b2_preflight.py::test_one_node_that_cant_be_inspected_fails_everything[empty]",
+]
+old = '''
+        if not isinstance(inventory, frozenset) or not inventory:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B2-33"
+source = "0033 §A3 M11B-2: no eligible node fails closed"
+target = "safeops/environment/preflight.py"
+guard = "no eligible node is never PASS"
+kills = [
+    "tests/test_m11b2_preflight.py::test_no_eligible_node_fails_closed",
+]
+old = '''
+    if not inspectors:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B2-34"
+source = "0033 §A3 M11B-2: the inventory parser fails closed"
+target = "safeops/environment/node.py"
+guard = "an empty listing is never read as absent"
+kills = [
+    "tests/test_m11b2_preflight.py::test_an_empty_or_malformed_inventory_fails_closed[]",
+]
+old = '''
+    if not any(ln.strip() for ln in lines):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B2-35"
+source = "0033 §A3 M11B-2: eligibility by NodeInspector identity"
+target = "safeops/environment/preflight.py"
+guard = "a declared node without an identity check is refused"
+kills = [
+    "tests/test_m11b2_preflight.py::test_a_declared_worker_node_is_refused",
+]
+old = '''
+    if roles != ["control-plane"]:'''
+new = '''
+    if "control-plane" not in roles:'''

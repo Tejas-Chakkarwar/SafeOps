@@ -154,7 +154,7 @@ def test_a_persisted_snapshot_round_trips_with_its_version() -> None:
     assert again.projection_version == snap.SNAPSHOT_PROJECTION_VERSION
 
 
-@pytest.mark.parametrize("version", [1, 3, "2", True, None])
+@pytest.mark.parametrize("version", [1, 2, 4, "3", True, None])
 def test_another_projection_version_is_refused(version) -> None:
     raw = json.loads(GOLDEN.to_persisted_json())
     raw["projection_version"] = version

@@ -7,9 +7,9 @@ annotations, controller-made ReplicaSets and Pods) is dropped, and API-server de
 normalized, so a manifest and the live object it produced project identically.
 
 Projected fields (§11.1):
-  Deployment   replicas; per container: image, env (incl. ConfigMap/Secret refs), envFrom,
-               readiness, liveness and startup probes (every Probe field), resource
-               requests and limits (kept separate,
+  Deployment   replicas; strategy (v3); per container: image, imagePullPolicy (v3), env
+               (incl. ConfigMap/Secret refs), envFrom, readiness, liveness and startup
+               probes (every Probe field), resource requests and limits (kept separate,
                decision 0011); config volumes
   Service      selector, ports, headless, type, ready_endpoint_count,
                endpoint_owner_services (from EndpointSlices)
@@ -34,7 +34,18 @@ from safeops.topology import PROJECTED_KINDS  # noqa: F401
 
 # Created by Kubernetes in every namespace; not part of the testbed (same rule as ownership).
 IGNORED = frozenset({("ConfigMap", "kube-root-ca.crt")})
-SNAPSHOT_PROJECTION_VERSION = 2  # 2: full Probe projection + startupProbe (0013)
+# 2: full Probe projection + startupProbe (0013).
+# 3: Deployment strategy and container imagePullPolicy, each normalized to the Kubernetes API
+#    default, so a manifest that omits them and the live object it produced project
+#    identically (decision 0033 §10 rule 5). A version is never reinterpreted: persisted
+#    snapshots and config/desired_state.yaml of another version are refused, not converted.
+SNAPSHOT_PROJECTION_VERSION = 3
+
+# The API server's defaults (apps/v1 SetDefaults_Deployment): no strategy is RollingUpdate,
+# and a RollingUpdate without rollingUpdate parameters is maxSurge 25% / maxUnavailable 25%.
+DEFAULT_STRATEGY_TYPE = "RollingUpdate"
+DEFAULT_MAX_SURGE = "25%"
+DEFAULT_MAX_UNAVAILABLE = "25%"
 
 
 # --- quantities --------------------------------------------------------------------------
@@ -161,6 +172,52 @@ def _env_from(env_from: list | None) -> list:
     return out
 
 
+def image_tag(image: str) -> str:
+    """The tag of an image reference as the kubelet's defaulting reads it: the text after the
+    last ':' of the last path component, before any digest. An untagged, undigested reference
+    is implicitly ':latest'; a digest-only reference has no tag."""
+    name, at, _digest = image.partition("@")
+    last = name.rsplit("/", 1)[-1]
+    tag = last.rsplit(":", 1)[1] if ":" in last else ""
+    return "latest" if not tag and not at else tag
+
+
+def image_pull_policy(container: dict) -> str | None:
+    """The container's imagePullPolicy, normalized to the API default (core/v1
+    SetDefaults_Container): Always for a ':latest' (or implicitly latest) image, otherwise
+    IfNotPresent. An explicit value is kept as written (decision 0033 §10 rule 5)."""
+    policy = container.get("imagePullPolicy")
+    if policy:
+        return policy
+    image = container.get("image")
+    if not isinstance(image, str) or not image:
+        return None
+    return "Always" if image_tag(image) == "latest" else "IfNotPresent"
+
+
+def strategy(spec: dict) -> dict:
+    """A Deployment's strategy, normalized to the API defaults (decision 0033 §10 rule 5).
+
+    No strategy, or a RollingUpdate without parameters, is RollingUpdate 25% / 25%, exactly
+    what the API server stores. A Recreate carries only its type: the API refuses
+    rollingUpdate with it. Any other value is kept as written, so it can never project equal
+    to the default."""
+    raw = spec.get("strategy")
+    raw = raw if isinstance(raw, dict) else {}
+    kind = raw.get("type") or DEFAULT_STRATEGY_TYPE
+    if kind != "RollingUpdate":
+        out: dict = {"type": kind}
+        if raw.get("rollingUpdate") is not None:
+            out["rollingUpdate"] = raw["rollingUpdate"]
+        return out
+    rolling = raw.get("rollingUpdate") or {}
+    return {
+        "type": "RollingUpdate",
+        "maxSurge": rolling.get("maxSurge", DEFAULT_MAX_SURGE),
+        "maxUnavailable": rolling.get("maxUnavailable", DEFAULT_MAX_UNAVAILABLE),
+    }
+
+
 def _containers(spec: dict) -> list:
     out = []
     for c in sorted(spec.get("containers") or [], key=lambda c: c["name"]):
@@ -168,6 +225,7 @@ def _containers(spec: dict) -> list:
             {
                 "name": c["name"],
                 "image": c.get("image"),
+                "imagePullPolicy": image_pull_policy(c),
                 "env": _env(c.get("env")),
                 "envFrom": _env_from(c.get("envFrom")),
                 "readinessProbe": _probe(c.get("readinessProbe")),
@@ -202,6 +260,7 @@ def deployment(obj: dict) -> dict:
     pod = spec.get("template", {}).get("spec", {})
     return {
         "replicas": spec.get("replicas", 1),
+        "strategy": strategy(spec),
         "containers": _containers(pod),
         "volumes": _config_volumes(pod),
     }

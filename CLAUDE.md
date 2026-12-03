@@ -16,7 +16,7 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > - M11A-1 catalog, protocol and Run Record V4 freeze: closed at `6f29882` (decisions 0033 and 0034).
 > - M11A-1 follow-up amendment and the fail-closed smoke-cost correction (2026-12-03 amendments to 0033 and 0034): committed. M11A closed at `494e432`.
 > - M11B implementation runs as four independently reviewed passes:
->   - **M11B-1 shared core: implemented (`f350d96`), with adversarial-review fixes and their implementation resolutions in decision 0035.** Decision 0035 covers:
+>   - **M11B-1 shared core: closed at `ff8c999`** (`f350d96` plus adversarial-review fixes; implementation resolutions in decision 0035). Decision 0035 covers:
 >     - the written record version must represent the symptom: the V3 writer refuses `failed_attempt_rate` specs until M11B-4;
 >     - A2 needs a target-owned change;
 >     - attribution is fail-closed on malformed evidence;
@@ -33,7 +33,17 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >     - the new information-wall tests.
 >
 >     The production writer still writes V3 (`SCHEMA_VERSION = 3`). The live spec surface carries both `http_5xx_rate -> HighErrorRate` (current production `bad-deployment-config`) and `failed_attempt_rate -> WorkloadDegradation` until M11B-3.
->   - M11B-2 shared infrastructure (projection v3, desired state, RBAC, Chaos Mesh pause image, residue checks, bad-image node preflight): not started.
+>   - **M11B-2 shared infrastructure: implemented, pending independent review.** Covers:
+>     - snapshot projection v3: Deployment `strategy` and container `imagePullPolicy`, both normalized to the API defaults, in a regenerated `config/desired_state.yaml`;
+>     - the 0033 §15.2 RBAC delta: create `networkchaos`/`podchaos` only, with the reset sweep's `chaos-mesh.org/*` get/list/watch/delete kept;
+>     - the Chaos Mesh pause image `registry.k8s.io/pause:3.10`, bound in `config/cluster.yaml` to the node digest it came from (`python -m safeops.kind_pause derive`); bootstrap asserts it is on the node before installing;
+>     - fail-closed chaos residue (both adopted kinds must be served) and the §16 pod-image check;
+>     - the host-side node image inventory and the §A3 bad-image preflight (`safeops/environment/preflight.py`).
+>
+>     Carried forward:
+>     - The final M11C cluster is rebuilt from the final M11B surface before C1. The pause image is shared Chaos Mesh infrastructure for all four families.
+>     - The bad-image cache preflight is host-side only (`NodeInspector`, never Kubernetes `nodes` RBAC). Its reference normalization (`docker.io/library/…`) and node eligibility (`verify_identity()`) follow 0033 §A3.
+>     - A future M11C `attribution_unverified` whose detail reads "malformed attribution evidence" is a harness-defect stop, not a qualification failure.
 >   - M11B-3 the ten fault specs and backends, the catalog migration to the M11 surface, the spec-time attribution structural check: not started.
 >   - M11B-4 qualification bundles, orchestration and CLI, the production V4 writer and finalizer, the attribution runner placement, M11D smoke support: not started.
 > - M11C live five-seed qualification: not started.

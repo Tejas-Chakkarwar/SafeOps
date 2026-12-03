@@ -65,7 +65,11 @@ class FakeKubectl:
 
     def read(self, *args):
         assert args[0] == "api-resources"
-        return "networkchaos   chaos-mesh.org/v1alpha1   true   NetworkChaos\n"
+        # Chaos Mesh 2.8.8 serves both adopted kinds; the listing requires them (0033 §15.2).
+        return (
+            "networkchaos   chaos-mesh.org/v1alpha1   true   NetworkChaos\n"
+            "podchaos       chaos-mesh.org/v1alpha1   true   PodChaos\n"
+        )
 
     def delete(self, resource, kind, name, namespace):
         self.ops.append(("delete", kind, name))

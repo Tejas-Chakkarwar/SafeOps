@@ -176,6 +176,8 @@ class ClusterConfig:
     postgres_image: str
     chaos_mesh_repo: str
     chaos_mesh_version: str
+    chaos_pause_image: str
+    chaos_pause_image_node_digest: str
     prometheus_chart_repo: str
     prometheus_chart_version: str
     prometheus_service: str
@@ -228,7 +230,30 @@ def parse_cluster_config(data: dict, root: Path = REPO_ROOT) -> ClusterConfig:
         raise ValueError("kube_context must be 'kind-' + cluster_name (kind's naming)")
     if len(set(cfg.bootstrap_namespaces)) != len(cfg.bootstrap_namespaces):
         raise ValueError("SafeOps namespaces must be distinct")
+    _check_pause_image(cfg)
     return cfg
+
+
+# Chaos Mesh 2.8.8's own pod-failure default: a public-registry image, never acceptable here.
+CHAOS_DEFAULT_PAUSE_IMAGE = "gcr.io/google-containers/pause:latest"
+
+
+def _check_pause_image(cfg: ClusterConfig) -> None:
+    """The pause image is a bootstrap constant derived from the pinned node image, so it is
+    valid only for that image's digest (decision 0033 §14). A node-image change makes it
+    stale, and it is refused until derived again, never silently reused."""
+    _, at, node_digest = cfg.kind_node_image.partition("@")
+    if not at or not node_digest.startswith("sha256:"):
+        raise ValueError("kind_node_image must be pinned by sha256 digest")
+    if cfg.chaos_pause_image_node_digest != node_digest:
+        raise ValueError(
+            "chaos_pause_image was derived from node image digest"
+            f" {cfg.chaos_pause_image_node_digest}, but kind_node_image is pinned to"
+            f" {node_digest}; derive it again (python -m safeops.kind_pause derive)"
+        )
+    image = cfg.chaos_pause_image
+    if not image or any(ch.isspace() for ch in image) or image == CHAOS_DEFAULT_PAUSE_IMAGE:
+        raise ValueError(f"chaos_pause_image {image!r} is not a node-local sandbox image")
 
 
 def load_cluster_config(path: Path = CLUSTER_CONFIG_PATH) -> ClusterConfig:

@@ -121,7 +121,11 @@ class InventoryKubectl:
         return {"items": [o for o in self.desired if o["kind"] in wanted]}
 
     def read(self, *args):
-        return ""  # no chaos kinds
+        # The adopted chaos kinds are served (0033 §15.2), and hold no objects here.
+        return (
+            "networkchaos   chaos-mesh.org/v1alpha1   true   NetworkChaos\n"
+            "podchaos       chaos-mesh.org/v1alpha1   true   PodChaos\n"
+        )
 
     def delete(self, resource, kind, name, namespace):
         self.ops.append(("delete", kind, name))
@@ -167,6 +171,7 @@ def test_verify_reports_stray_objects(tmp_path) -> None:
     env.wait_stabilization_window = lambda: True
     env.capture_snapshot = load_desired_state
     env._chaos_objects = lambda: []
+    env._pod_image_residue = lambda: []  # the PodChaos pod-image check (0033 §16)
     env._unexpected = lambda *a: [
         ("networkpolicies.networking.k8s.io", "NetworkPolicy", "deny-orders", True)
     ]

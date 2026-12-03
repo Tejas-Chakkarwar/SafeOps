@@ -77,6 +77,7 @@ def template_values(cfg: ClusterConfig, images: dict[str, str]) -> dict[str, str
         "PROMETHEUS_SERVICE": cfg.prometheus_service,
         "PROMETHEUS_SERVICE_PORT": str(cfg.prometheus_service_port),
         "CHAOS_NAMESPACE": cfg.chaos_namespace,
+        "CHAOS_PAUSE_IMAGE": cfg.chaos_pause_image,
         "POSTGRES_IMAGE": cfg.postgres_image,
         "TESTBED_IMAGE": images["testbed"],
         "LOADGEN_IMAGE": images["loadgen"],

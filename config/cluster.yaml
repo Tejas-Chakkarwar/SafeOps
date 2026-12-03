@@ -48,6 +48,15 @@ postgres_image: postgres:16-alpine@sha256:1d5b02d3a9941fbd52437db4107f8c52d6297d
 # Helm chart pins, installed with --repo so the user's Helm repo list is never touched.
 chaos_mesh_repo: https://charts.chaos-mesh.org
 chaos_mesh_version: 2.8.8
+# Chaos Mesh pod-failure pause image (decision 0033 §14; Helm value
+# controllerManager.podChaos.podFailure.pauseImage). The chart default is a public-registry
+# image; this is the sandbox image the pinned kind node already holds, so pod-failure never
+# contacts a registry. It is read once, inertly, from the pinned node image's
+# /etc/containerd/config.toml (`python -m safeops.kind_pause derive`: containerd config
+# version 2, key plugins."io.containerd.grpc.v1.cri".sandbox_image), and bound to that node
+# image's digest below: a different kind_node_image is refused until it is derived again.
+chaos_pause_image: registry.k8s.io/pause:3.10
+chaos_pause_image_node_digest: sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 prometheus_chart_repo: https://prometheus-community.github.io/helm-charts
 prometheus_chart_version: 29.47.2        # Prometheus v3.16.0
 prometheus_service: prometheus-server
