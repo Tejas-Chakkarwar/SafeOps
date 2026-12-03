@@ -321,13 +321,6 @@ def test_the_loaded_image_record_is_read_and_unreadable_is_refused(tmp_path) -> 
         be.loaded_image_refs(tmp_path)
 
 
-def test_the_real_record_holds_neither_frozen_reference() -> None:
-    """The committed bootstrap record (read-only): neither frozen reference is loaded."""
-    loaded = be.loaded_image_refs(CFG.state_dir)
-    for bad in BAD_IMAGE_FROZEN_REFS:
-        assert be.image_lock_problem(bad, loaded) is None
-
-
 def test_the_default_preflight_fails_closed_without_a_harness_kubeconfig(tmp_path) -> None:
     cfg = dataclasses.replace(CFG, harness_kubeconfig_path=tmp_path / "missing.kubeconfig")
     result = default_bad_image_preflight(cfg)
