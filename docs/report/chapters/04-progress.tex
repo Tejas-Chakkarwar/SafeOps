@@ -11,9 +11,9 @@ and what remains for CS298.
 The design document specifies seventeen milestones in a deliberate order:
 everything that can cause damage is built and tested against fabricated,
 deterministic proposals before a language model is allowed anywhere near the
-system. Eight milestones are complete and the ninth, which introduces the model
-adapter and the agent loop, is in progress. Table~\ref{tab:milestones} gives the
-full order and status.
+system. Ten milestones are complete, including a live agent loop and a pilot
+on the testbed, and the eleventh, the fault catalog, is next.
+Table~\ref{tab:milestones} gives the full order and status.
 
 \begin{table}[H]
 \centering
@@ -34,9 +34,9 @@ full order and status.
 7  & Effectiveness verifier and harm checker & complete \\
 8  & Parser, feature extractor, gate, executor, \code{safeops-executor} RBAC
    & complete \\
-9  & Model adapter and agent loop & in progress \\
-10 & Vertical slice and pilot & CS298 \\
-11 & Fault catalog to eight or ten faults & CS298 \\
+9  & Model adapter and agent loop & complete \\
+10 & Vertical slice and pilot & complete \\
+11 & Fault catalog to eight or ten faults & next \\
 12 & Gate weights, conflict rules, evidence requirements & CS298 \\
 13 & Cohort builder and offline replay & CS298 \\
 14 & Freeze, Phase A campaign, do-nothing runs & CS298 \\
@@ -58,7 +58,7 @@ known in advance.
 \centering
 \singlespacing
 \caption[Implementation statistics]{Implementation statistics, measured at
-commit \code{642b435} on 29 November 2026. These figures move with every
+commit \code{cb5a7ab} on 2 December 2026. These figures move with every
 commit; regenerate them before the chapter is next shown.}
 \label{tab:stats}
 \small
@@ -66,15 +66,15 @@ commit; regenerate them before the chapter is next shown.}
 \toprule
 \textbf{Measure} & \textbf{Value} \\
 \midrule
-Implementation code (Python, \code{safeops/})      & 14,830 lines \\
-Test code (\code{tests/})                          & 26,185 lines \\
-Offline tests passing                              & 3,219 \\
-Tests requiring a live cluster (skipped offline)   & 97 \\
-Information-wall tests                             & 47 \\
-Mutation tests (deliberately broken implementations) & 38 \\
-Numbered decision records                          & 27 \\
+Implementation code (Python, \code{safeops/})      & 18,684 lines \\
+Test code (\code{tests/})                          & 33,950 lines \\
+Offline tests passing                              & 3,776 \\
+Tests requiring a live cluster (skipped offline)   & 104 \\
+Information-wall tests                             & 51 \\
+Mutants (deliberately broken implementations)      & 453 \\
+Numbered decision records                          & 32 \\
 Read-only diagnostic tools                         & 8 \\
-Milestones complete, of seventeen                  & 8 \\
+Milestones complete, of seventeen                  & 10 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -119,7 +119,7 @@ The guarantee is enforced rather than documented. The agent, extractor, and
 gate receive a frozen \code{IncidentRuntimeContext} holding only an alert, the
 public service topology, and a timestamp. A test computes the set of modules
 reachable by import from each of those three components and asserts that the
-protected modules are not among them. Forty-seven tests cover this property,
+protected modules are not among them. Fifty-one tests cover this property,
 including negative cases that deliberately introduce an import and confirm the
 check fails. The alert itself is generated only from the \code{symptoms} block
 of a fault specification, never from the fault's identity or its remediation
@@ -235,13 +235,13 @@ Three practices are worth reporting because they bear on whether the eventual
 numbers can be trusted.
 
 Every threshold, timeout, weight, and bound has a numbered decision record
-giving its reason. There are twenty-seven of these. They exist so that a
+giving its reason. There are thirty-two of these. They exist so that a
 reviewer at the CS298 defense can ask why a value is what it is and receive an
 answer that was written when the choice was made rather than reconstructed
 afterwards.
 
-Thirty-eight mutation tests deliberately break the implementation in specific
-ways and assert that the test suite notices. This checks the tests rather than
+A table of 453 mutants deliberately breaks the implementation in specific
+ways, and a harness asserts that the test suite notices each one. This checks the tests rather than
 the code, and it caught cases where a test passed for the wrong reason.
 
 A repository policy script runs in continuous integration and enforces three
@@ -249,21 +249,50 @@ things: that the frozen design document is not modified, that decision records
 are numbered without collision, and that artifacts which should not be
 committed are not committed.
 
+\section{The agent loop and the pilot}
+
+Milestone nine connected the language model. The adapter calls a pinned
+snapshot of Claude Sonnet~5.5 through a frozen provider contract that fixes the
+parameters sent, the tool definitions, and the mapping from provider stop
+reasons to proposal statuses. A token-limit truncation is a harness failure,
+not an agent mistake. The investigation loop is capped at fifteen tool steps,
+and every provider call goes into a usage ledger in the run record that
+survives a failed agent stage. In its live acceptance test the agent
+investigated a real fault over four tool turns and ended with a valid rollback
+proposal.
+
+Milestone ten ran the pilot on one fault, a bad deployment configuration, at
+one seed: a qualification run, then five measured runs, each after a verified
+reset, with none discarded or replaced. All five agents proposed the same
+remediation, a rollback of the \code{orders} deployment to its first revision,
+so the rule fixed before the pilot set the repetition count $k$ to five. Each
+run cost about four cents, made five provider calls and four tool calls, and
+took about three minutes, so the campaign is bounded by cluster time rather
+than by model cost.
+
+The pilot also exposed three problems, each recorded in a decision before
+milestone eleven produced any data. First, identical proposals did not mean
+identical behavior. The five runs took four different tool-call sequences, and
+one scored a risk of 0.26 against 0.31 for the rest, so a threshold between the
+two would treat identical proposals differently. The value of $k$ therefore
+measures proposal stability only, and the campaign will report the spread of
+risk scores and gate decisions beside it. Second, the secondary telemetry check
+compared success rates against a one-point threshold. At the pilot's
+fault-active success rate of about 27 percent, an independent-binomial model
+has that threshold firing on 37 percent of comparisons between windows drawn
+from the same state. For the campaign it is paired with a one-sided Fisher
+exact test, which brings the figure to about 4 percent. Third, the evidence
+predicate for a rollback judges the target revision by its current replica
+count, which is zero once the rollout completes, so it can never be satisfied.
+That limitation was already on record and every pilot run confirmed it.
+Milestone twelve audits every evidence predicate for this kind of defect before
+the gate weights are frozen.
+
 \section{Remaining work}
 
-Milestone nine, currently underway, introduces the model adapter and the agent
-loop. Two decisions were written during this term to settle it in advance: one
-fixing the provider contract, meaning the pinned model identifier, the
-parameters that may be sent, the thinking configuration, the mapping from
-provider stop reasons to proposal statuses, and the rule that a token-limit
-truncation is a harness failure rather than an agent mistake; and one covering
-prompt caching and how provider usage is recorded, including the requirement
-that the usage ledger survives a failed agent stage so that a provider failure
-does not erase its own evidence.
-
-The remaining eight milestones follow the order in
-Table~\ref{tab:milestones}. The pilot at milestone ten fixes the repetition
-count from observed variance. The freeze at milestone fourteen records a hash
+The remaining seven milestones follow the order in
+Table~\ref{tab:milestones}, starting with the fault catalog. The freeze at
+milestone fourteen records a hash
 of the prompt text, tool schemas, feature definitions, weights, action
 semantics, fault specifications, topology, and testbed version in every run
 record, and pilot runs are flagged and excluded from the reported evaluation.
@@ -273,7 +302,9 @@ record, and pilot runs are flagged and excluded from the reported evaluation.
 Table~\ref{tab:timeline} allocates the remaining work from December 2026
 through the Spring 2027 CS298 term, with implementation and the experimental
 campaign complete by mid-April and the final report and defense after that.
-The windows are deliberately conservative and carry their slack inside them,
+Milestones nine and ten finished in early December, about six weeks ahead of
+the original plan. The time gained is kept as slack rather than spent pulling
+later milestones forward, and the windows carry further slack inside them,
 chiefly around the campaign and the packaging and report work at the end.
 
 \begin{table}[H]
@@ -288,13 +319,7 @@ milestones. Implementation and the experimental campaign complete by 17~April
 \toprule
 \textbf{Window} & \textbf{Milestone} & \textbf{Gate out of the window} \\
 \midrule
-December 2026
-  & 9  & Agent emits a valid proposal including the \code{None} case, with the
-        trajectory captured \\
-January, weeks 1--2
-  & 10 & Five runs, five verified resets, pilot figures for tokens, cost,
-        runtime and variance, and $k$ chosen \\
-January week 3 to\newline February week 2
+December 2026 to\newline February week 2
   & 11 & Catalog at eight to ten faults, each injecting and verifying across
         five seeds \\
 February, weeks 3--4
@@ -323,16 +348,13 @@ April week 3 to\newline early May
 Two risks in this schedule are worth stating plainly. The campaign at milestone
 fourteen is the only item whose length is set by wall-clock time rather than by
 effort: each run carries a reset, a verification, a fault injection, a
-stabilization window and two verification passes, and the number of runs is the
-fault count multiplied by the repetition count. Its window is two weeks for a
-job that should take a few days, because reruns after a failed reset or a
-quarantined worker are expected rather than exceptional. That window also spans
-the spring recess, which suits a task bounded by machine time rather than by
-working hours. The repetition count itself is not yet known. Milestone ten
-chooses $k$ from observed variance, and a high-variance pilot both raises $k$
-and lengthens the campaign. If that happens, the slack in the campaign window
-absorbs it first and the packaging and report window after 17~April absorbs
-what is left, with the fault catalog held at eight faults rather than ten.
+stabilization window and two verification passes. With $k$ fixed at five by the
+pilot, the campaign is forty to fifty agent runs plus the do-nothing runs, a
+few days of machine time. Its window is two weeks because reruns after a failed
+reset or a quarantined worker are expected rather than exceptional, and it
+spans the spring recess, which suits a task bounded by machine time rather than
+by working hours. If the catalog runs late, it is held at eight faults rather
+than ten.
 
 Milestone eleven has the longest window of any build item because it is the
 largest remaining piece of construction. Seven to nine further faults each need
@@ -344,12 +366,14 @@ rather than assumed.
 
 \section{Chapter summary}
 
-Eight of seventeen milestones are complete, covering the testbed, the lifecycle
+Ten of seventeen milestones are complete, covering the testbed, the lifecycle
 and snapshot machinery, the run record, the read-only tool layer, both
-verifiers, and the full proposal-to-execution path driven by fabricated
-proposals. The safety-critical components were built and tested before any
-language model entered the system, the information wall is enforced by a test
-rather than by convention, and every configured value has a written reason. The
-work remaining is the agent loop, the full fault catalog, the experimental
-campaign, and the analysis that produces the risk-automation curve, scheduled
-to complete by the middle of April 2027.
+verifiers, the full proposal-to-execution path, the live agent loop, and a
+pilot that fixed the repetition count at five. The safety-critical components
+were built and tested before any language model entered the system, the
+information wall is enforced by a test rather than by convention, and every
+configured value has a written reason. The three problems the pilot exposed
+were recorded and corrected before the next milestone produced any data. The
+work remaining is the full fault catalog, the experimental campaign, and the
+analysis that produces the risk-automation curve, scheduled to complete by the
+middle of April 2027.

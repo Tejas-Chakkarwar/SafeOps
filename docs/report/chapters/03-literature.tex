@@ -205,6 +205,18 @@ historical tickets \cite{isaza2024retrieval}, and a recent NDSS paper plans
 with a lightweight model and explicit hallucination reduction
 \cite{Hammar_2026}. In all of these a human carries out the plan.
 
+The two deployed open-source tools a practitioner is most likely to name sit in
+this group too. HolmesGPT, a CNCF Sandbox project, correlates alerts, logs and
+metrics to investigate an incident and is read-only by default. An optional
+remediation toolset lets it scale, roll back and patch, but every mutating
+call pauses for human approval under a fixed per-tool split
+\cite{holmesgpt}. k8sgpt scans a cluster with rule-based analyzers and asks a
+model to explain the findings; its command-line tool is read-only, and the only
+writer is an alpha, off-by-default auto-remediation in its operator behind a
+deny-by-default allowlist \cite{k8sgpt}. Both diagnose and suggest. Neither
+decides, proposal by proposal, whether a fix is safe enough to run without a
+human, which is the decision SafeOps makes.
+
 \textbf{Executing.} Sarda et al.\ reported an experimental study of language
 models driving auto-remediation of microservice applications, among the
 earliest work to close the loop on a running system \cite{Sarda_2024}.
@@ -523,7 +535,10 @@ deterministic score, both sweep a threshold, and both report a damage metric
 separately from a recovery metric. ARBITER gates deterministically without
 either \cite{habibi2026arbiter}, and STRATUS blocks individual commands through
 a confinement layer \cite{chen2025stratus}. The claim as originally stated was
-wrong, and it is corrected here rather than defended.
+wrong, and it is corrected here rather than defended. The deployed tools,
+HolmesGPT and k8sgpt, stop short of that decision: they explain, and any write
+either waits for a human or sits behind a static allowlist
+\cite{holmesgpt,k8sgpt}.
 
 \textbf{What those systems score, and what they do not.} Every risk model in
 this group is a model of the action's predicted consequence. Dai et al.\ use

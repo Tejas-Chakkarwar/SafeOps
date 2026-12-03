@@ -24,7 +24,7 @@ throughout, roman front matter and arabic body, IEEE numeric citations via
 
 ```
 main.tex                 preamble, front matter wiring, chapter includes
-safeops.bib              91 entries, all cited
+safeops.bib              93 entries, all cited
 chapters/
   00-titlepage.tex       title page
   00-abstract.tex        abstract and keywords
@@ -49,7 +49,7 @@ external image dependencies.
 Chapters 1 to 3 come to 29 numbered pages, four over Chun's 20 to 25 range.
 They were 25 before the full-text pass found four recent systems that already
 gate cluster mutations per action; covering them properly, correcting the gap
-claim, and then qualifying the corrected claim after review cost four pages. Chapter 4 adds 10 more, including the CS298 schedule in Section 4.10, and
+claim, and then qualifying the corrected claim after review cost four pages. Chapter 4 adds 10 more (milestones 9 and 10 added on 2 December 2026), including the CS298 schedule in Section 4.11, and
 comes out before the CS298 final. References run 9 pages. Front matter is 8 pages in roman numerals.
 
 If 25 is a hard limit, cut in this order. Section 3.6 on chaos engineering and
@@ -84,9 +84,10 @@ grew.
   which says the information wall is something Chapter 4 describes. The TOC,
   list of figures and list of tables update themselves.
 - **SJSU CS298 abstract format.** The department requires a single paragraph
-  under 1,000 characters and no more than six keywords. This abstract is three
-  paragraphs and carries eight keywords, which is fine for an interim report
-  the advisor sets the form of, but it must be cut for the final.
+  under 1,000 characters and no more than six keywords. This abstract is two
+  paragraphs on one page, about 250 words, with six keywords. The keywords
+  already comply; the text must still become one paragraph under 1,000
+  characters for the final.
 - **Keep the search records.** The absence claims rest on the review procedure
   in Section 3.1, and the counts in it (eight papers from the second search,
   24 read in full, 31 partially, 36 at abstract level) are records of your own
