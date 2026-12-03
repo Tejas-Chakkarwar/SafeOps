@@ -12,8 +12,9 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > Done when: "Each fault injects and verifies across 5 seeds" (design §14, verbatim).
 >
 > Subphases:
-> - M11A-0 feasibility audit: complete (`bdf2000`).
-> - M11A-1 catalog, protocol and Run Record V4 freeze: decisions 0033 and 0034, ready for independent review.
+> - M11A-0 feasibility audit: closed (`bdf2000`).
+> - M11A-1 catalog, protocol and Run Record V4 freeze: closed at `6f29882` (decisions 0033 and 0034).
+> - M11A-1 follow-up amendment (2026-12-03 amendments to 0033 and 0034): ready for independent review.
 > - M11B implementation: not started.
 > - M11C live five-seed qualification: not started.
 > - M11D review and M12 handoff: not started.
@@ -37,6 +38,15 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > - **Attribution (0033 §6).** The alert target is the deepest SafeOps-manageable failing service on the verified failing path (never postgres), checked by the harness before the alert is built. This replaces 0015's interim rule.
 > - **Reader tools.** The 0023 §16 carry-forwards are covered by the information-wall gates of 0033 §14 and §17.
 > - **Live change control (0033 §21).** No replacement seeds, no live parameter sweeps, no per-fault thresholds or windows; a failing fault stops its family for owner review.
+> - **M11 closure gate: the V4 smoke (0033 amendment §A1; 0034 amendment).**
+>   - M11C uses provider-free five-seed qualification bundles for fault and harness qualification.
+>   - Before M11D closes and before the M14 freeze, one provider-backed `bad-deployment-config` seed-0 smoke run on the final M11 surface must produce a real RunRecordV4, write it to `data/qualification/m11d/v4-smoke/`, reload it and validate it.
+>   - The smoke is qualification evidence. It is never appended to `.safeops/pilot-manifest.json`, is excluded from campaign accounting and analysis, and doesn't alter `k`.
+>   - All smoke attempts together are capped at $1.00 of provider spend. The cumulative spend is recomputed before each attempt from every preserved smoke-attempt provider ledger, failed attempts included.
+> - **Before live M11C injection (0033 amendment §A3–§A4):**
+>   - the bad-image node-cache absence preflight runs through the existing host-side kind-node inspection (`safeops/environment/node.py`), with no `nodes` RBAC;
+>   - a fresh cluster built from the final M11B shared-infrastructure surface, including the local Chaos Mesh pause image, is in place before C1;
+>   - a smoke-driven repair requalifies every M11C family it invalidates under 0033 §20.3 before M11D can close.
 >
 > Frozen by Milestone 10, and not re-estimated here: `k = 5` (0031's M10C amendment). It measures proposal-signature stability only (0031's post-M10 amendment).
 >
@@ -52,8 +62,7 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >   - the cost-cadence and normalization protocol;
 >   - risk-score and replay-decision variability reporting;
 >   - the Revision-6 design reconciliation before the campaign;
->   - whether M11 qualification seeds become final campaign units (undecided; 0033 §18);
->   - the first provider-backed V4 record gets the first-live-record check M10B gave V3 (0033 §20.1).
+>   - whether M11 qualification seeds become final campaign units (undecided; 0033 §18). The first real V4 record is now an M11D gate, not an M14 item (0033 amendment §A1).
 > - **Revision 6** reconciles the M11 catalog changes (0033 §3):
 >   - the replacements and renames;
 >   - the bad-image diagnostic wording, if it changes from `ImagePullBackOff`;

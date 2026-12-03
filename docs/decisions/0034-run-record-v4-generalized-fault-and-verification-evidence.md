@@ -293,3 +293,42 @@ Neither depends on the live spec module's sets.
 - No attribution evidence object in the run record (§6).
 - No collection of non-held window measurements beyond the observations' own counts. 0028's "no `fault_verification_windows`" still holds.
 - No change to cost, provider, trajectory, gate, execution, harm, outcome or recovery-window semantics.
+
+## Amendment, 2026-12-03: post-acceptance review before M11B, the first-real-V4 gate
+
+**Chronology.** This decision was frozen and committed as `6f29882` before any M11 implementation or live data. This amendment follows an independent review of that pre-live text. When it was written, no V4 code, no V4 record and no provider-backed M11 run existed. So it is set before the event it governs, and changes no schema rule above.
+
+**Offline evidence is necessary, not sufficient.** The §10 tests are necessary for M11 closure but don't suffice:
+- golden V1, V2 and V3;
+- the offline V4 negative and mutation tests;
+- M11C's component-validated qualification bundles (0033 §20.1).
+
+**The added requirement.** Before M11 closes, **one authentic provider-backed run on the final M11 surface must:**
+1. traverse the normal RunRecordV4 assembly, writer and finalizer;
+2. be written to the dedicated qualification location `data/qualification/m11d/v4-smoke/`;
+3. be reloaded and revalidated successfully, identically.
+
+This is decision 0033's M11D smoke (amendment §A1): `bad-deployment-config`, seed 0. Its success criterion, $1.00 cumulative spend cap, ledger-based accounting and repair and requalification rules are there.
+
+**What that first real V4 record is:**
+- qualification evidence;
+- **not** an M10 pilot record;
+- **never** appended to `.safeops/pilot-manifest.json`;
+- **not** a final campaign record;
+- **excluded** from M14 campaign accounting and selection.
+
+**What it doesn't do:**
+- alter V1, V2 or V3;
+- migrate an M10 record;
+- change `k`;
+- loosen any strict validation rule. It is validated by exactly the §2–§7 rules, with no qualification-specific relaxation.
+
+**Failed attempts leave evidence.** A smoke attempt that contacts the provider but fails before a complete V4 record is finalized still preserves enough to audit both cost and defect:
+- its provider ledger (the `model_calls` attempt list, in the §2 and V3 ledger shape);
+- the provider and model provenance;
+- the attempt start time;
+- the failure stage and error.
+
+They go in the same qualification location. That is attempt evidence, **not** a RunRecordV4. No fake or incomplete V4 record is defined for it, and none is defined for provider-free M11C bundles either (§9's standalone component validators apply to those).
+
+**Unchanged.** The §8 historical-parser freeze is retained exactly. M11B must prove that the V1–V3 `held`/`value` validation stays active after the live spec gains `failed_attempt_rate` and the new fault mechanisms.
