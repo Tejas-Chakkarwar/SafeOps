@@ -10,7 +10,13 @@ The research question is how much autonomous remediation can be safely allowed a
 
 It's an MS Computer Science project at San José State University (CS297, Fall 2026 → CS298, Spring 2027), advised by Prof. Robert Chun.
 
-> **Status:** under active development. Milestones 1–8 of 17 are complete: a reproducible testbed, a verified environment lifecycle, the first fault with symptom-only alerts, a validated, immutable run record, the agent's bounded read-only tools, the effectiveness and harm verifiers, and the proposal parser, feature extractor, gate and executor, tested on fabricated inputs. Milestone 9 (model adapter and agent loop) is next. The agent and the final gate weights are still to come, so **there are no results yet**. See [Roadmap](#roadmap).
+> **Status:** under active development. Milestones 1–10 of 17 are complete. Milestone 11 (the fault catalog) is current.
+>
+> The pipeline runs end to end against a live model: a reproducible testbed, a verified environment lifecycle, symptom-only alerts, an LLM agent with bounded read-only tools, the proposal parser, the pre-v1 feature extractor and an always-act gate, the executor, the effectiveness and harm verifiers, and a validated, immutable run record.
+>
+> **Pilot results exist; final results do not.** Milestone 10's measurement pilot was one fault, one seed and five completed runs plus a qualification run. It chose the repeat count `k = 5` and measured cost, tokens and runtime. Those numbers exist to plan the campaign. They are not study conclusions.
+>
+> The evaluation campaign, the final gate weights (Gate v1), the offline replay and the risk-automation curve are still to come. A post-pilot audit (decision 0032) records the methodology corrections made before Milestone 11. See [Roadmap](#roadmap).
 
 ---
 
@@ -79,13 +85,21 @@ make cluster-test    # live RBAC, lifecycle, fault and run-record tests
 make cluster-down
 ```
 
-`safeops run --fault bad-deployment-config --seed 0 --trial 0` runs every stage that exists so far, from the reset through fault injection to the symptom-only alert. It stops at the agent, which arrives at Milestone 9.
+`safeops run --fault bad-deployment-config --seed 0 --trial 0` runs one complete experimental unit:
+- reset, then steady state;
+- fault injection and symptom verification;
+- the agent's investigation;
+- feature extraction, then the gate and the executor;
+- effectiveness and harm verification;
+- the post-run reset, then the immutable run record.
+
+It needs a provider API key in the environment and makes real, billed model requests. Today the live gate is always-act (Phase A). `safeops run --dry-run` prints the stages and runs nothing. `safeops replay` (Milestone 13) and `safeops analyze` (Milestone 15) are still loud stubs.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `safeops/` | The system: CLI, environment lifecycle, snapshots, faults, run records, the effectiveness and harm verifiers, the risk gate and the executor, and later the agent |
+| `safeops/` | The system: CLI, environment lifecycle, snapshots, faults, the model adapter and agent loop, the parser, feature extractor, gates and executor, the effectiveness and harm verifiers, run records, and pilot analysis |
 | `testbed/` | The testbed services and load generator (Python), built into reproducible images |
 | `manifests/`, `kind/` | Kubernetes manifests, Helm values, the kind cluster definition |
 | `config/` | Topology, desired state, workload and cluster configuration; changing these changes the experimental condition |
@@ -103,7 +117,7 @@ make cluster-down
     - no generated data, local state or credentials are tracked;
     - the decision log is numbered without gaps.
 - **Live tests run deliberately at milestone boundaries**, never in CI.
-- **Hand-written, tested code** for the parts whose bugs produce wrong numbers without crashing: the canonicalizer, the run-record validator, the harm checker, and later the metrics. Safety- and experiment-critical rules are covered by negative tests and mutation checks.
+- **Hand-written, tested code** for the parts whose bugs produce wrong numbers without crashing: the canonicalizer, the run-record validator, the harm checker, the pilot analysis, and later the final metrics. Safety- and experiment-critical rules are covered by negative tests and mutation checks.
 
 ## Roadmap
 
@@ -117,8 +131,10 @@ make cluster-down
 | 6 | Read-only tools and `safeops-reader` RBAC | ✅ |
 | 7 | Effectiveness verifier and harm checker | ✅ |
 | 8 | Parser, feature extractor, gate, executor (with fabricated proposals) | ✅ |
-| 9 | Model adapter and agent loop | next |
-| 10–17 | Pilot, fault catalog, gate weights, replay, campaign, analysis, Helm packaging, demo | |
+| 9 | Model adapter and agent loop | ✅ |
+| 10 | Measurement pilot: cost, tokens, runtime, variance; `k` chosen | ✅ |
+| 11 | Fault catalog to 8–10 faults | current |
+| 12–17 | Gate weights (Gate v1), replay, campaign, analysis, Helm packaging, demo | |
 
 ## License
 

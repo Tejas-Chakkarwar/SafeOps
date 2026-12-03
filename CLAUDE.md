@@ -18,11 +18,24 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > - the all-failed-attempts symptom metric before `memory-limit-low` (0017 §3)
 > - the reader-tool carry-forwards (0023 §16)
 >
-> Frozen by Milestone 10, and not re-estimated here:
-> - `k = 5` (0031's M10C amendment)
-> - Decision 0028's `delta = 0.01`, no binary p95 rule, `factor` not applicable (0028's M10C amendment; Milestone 14 records them in campaign provenance)
+> Frozen by Milestone 10, and not re-estimated here: `k = 5` (0031's M10C amendment). It measures proposal-signature stability only (0031's post-M10 amendment).
 >
-> Feature removal is Milestone 12's, under 0031's frozen two-part rule. It needs this milestone's catalog for the structural review.
+> Telemetry diagnostic for the campaign: 0028's post-M10 amendment supersedes M10C's delta-only rule for the future campaign; M10's own analysis stays under the old rule. Decision 0032 indexes the audit. Never retune any of it from Milestone 11 outcomes.
+>
+> Carried forward (decision 0032, Owners):
+> - **M12:**
+>   - the evidence-predicate semantic-validity and reachability audit (0032 §D.6), beside 0031's two-part constancy rule. Feature removal needs this milestone's catalog for the structural review;
+>   - the 0025 D§7.3 per-requirement satisfiability report.
+> - **M14:**
+>   - the final Decision-0028 campaign freeze: post-fault primary comparator and steady-state sensitivity comparator, a `delta` floor of 0.01 AND one-sided Fisher exact at 0.05, the last measured recovery window, missing evidence reported as UNAVAILABLE;
+>   - a standard-library-only exact Fisher implementation unless explicitly superseded;
+>   - the cost-cadence and normalization protocol;
+>   - risk-score and replay-decision variability reporting;
+>   - the Revision-6 design reconciliation before the campaign.
+> - **M15:**
+>   - the two telemetry diagnostics stay separately labelled;
+>   - unavailable is never clean;
+>   - discordance is not one causal mechanism.
 >
 > **Evidence-consistency invariant (applies from Milestone 6 on).** Every status, boolean, classification, digest, truncation indicator, aggregate, or other derived value written into the run record is validated against the evidence stored beside it, in `schema._evidence_problems` (version-2 additions in `schema._version_2_problems` and `tools.contracts.step_problems`). Write the invariant, with negative and mutation tests proving contradictory records are rejected, **in the same change that introduces the field**. Never defer it to review: Milestone 5 needed several review rounds to close exactly this defect class. For Milestone 7 this meant in particular: `effective` and `harmful` are validated against the measurements and violations they're derived from, never trusted as independent booleans. It's a record-integrity rule, not permission to add redundant evidence fields: validate only relationships where both the derived value and its defining evidence are already part of the approved record model.
 
@@ -36,12 +49,12 @@ Completed:
 - Milestone 7 (harm checker `4aeb543`, closure `36c80d4`: effectiveness verifier, recovery budget, version-2 effective/recovery-time rule and runner integration; review fixes `cb5d2fd`; pre-Milestone-8 workload numeric/timing hardening `4f4bf29`). Decision 0024 and its amendments, and 0011's Milestone 7 amendment; the unmapped-action constraint is carried to Milestone 8.
 - Milestone 8 (8A parser routing `cdf9a32`, read path `c5b6bb4`, topology provenance `760348b`; 8B executor semantics `20d3e80`, hardening `c4ff01a`, evidence preservation `6d81a8c`, Kubernetes boundary `1f5a8dd`, direct-PATCH transport `4ef618b`, live proof `0381f99`, uid-independent audit test `f81f11c`; run-topology binding `abbdc9a`, closure `98aef3a`): strict parser and six `ProposalStatus` routes, risk features, gate with strategy swap, action executor with five `ExecutionStatus` values, `Phase.EXECUTOR` and patch-only `safeops-executor` RBAC. Decision 0025 and its amendments; the `ToolContext` topology obligation is carried to Milestone 9.
 - Milestone 9 (caching and model configuration decisions `92d6709`, provider contract and usage accounting `747d6f2`, pre-Milestone-9 gaps `2409abd`, complete V3 contract `1d386d4`; 9A provider freeze and run record version 3 `04be9e3`, review fixes `0eb7bef`; 9B-1 provider boundary, prompt and tool surface `d08c1c7`, review fixes `22a4e17`, successful-provider-response budget `376ac4c`; 9B-2 investigation loop and runner integration `f523c05`, post-closure counted offline guards and one bound `ClusterConfig` `ba07547`; 9B-3 live acceptance and close `bab1b8e`; review fixes `3a85743`: reset/verify on the bound config, the cluster guard covers the executor's PATCH): run record version 3, final with no V4, with the runner-owned `model_calls` ledger, cache and adapter provenance, workload and recovery windows, and `totals.agent_seconds`; the production Anthropic adapter on a frozen provider and tool surface with bounded retry and error semantics; the real investigation loop built per run, capped at 15 dispatched tool steps and 16 successful provider responses, timed by the runner; counted offline provider and cluster guards; one bound `ClusterConfig` per runner. Live acceptance inside a 12-request ceiling: one multi-turn investigation (4 tool turns, terminal `valid_action` `rollback_deployment`, trajectory recorded) and a 5m cache write then read with no 1-hour write; read-only cluster and tool proofs and runtime Kubernetes-version provenance. Decisions 0026–0029 and their amendments; 0028's final amendment keeps `kube_context` and `cluster_name` out of version 3. Discharged: `ToolContext` consumes the run's bound topology and never reloads `config/topology.yaml`; `max_tokens` or context-window truncation is an infrastructure failure, never `invalid_output`; the provider ledger is runner-owned, in version 3, with per-step token fields null. Carried to Milestone 10: decision 0030 (`8277db9`, amended `cbe37f3`), including its 2026-12-01 amendment, owns pilot measurement and cost methodology; the strict-output relaxation rule stays live. Hardening, not Milestone 9 work and not a Milestone 10 criterion, closed before Milestone 10A-1: `EnvironmentManager._default_rebuild` now launches `python -m safeops.bootstrap down` and then `up` through the module-level seam `safeops.environment.manager._run` (bound to `subprocess.run` in production); the counted offline cluster guard patches that seam, and the rebuild-specific tests (`tests/test_cluster_ownership.py`, `tests/test_m3_review.py`) patch the seam instead of process-global `subprocess.run`. Mutant M10H-1 is killed from source only. Recorded observations, not Milestone 10 criteria unless a decision adopts them (0027's Milestone 9 review amendment): the live-provider request count carried across pytest sessions is operator-supplied, and no live Milestone 9 record went through the real writer and version-3 validator.
-- Milestone 10 (pilot protocol decision 0031 `32f9a06`, M10A-0 review `ab230f1`; pre-M10A-1 rebuild-guard hardening `1102f24`; M10A-1 offline pilot analysis, rate card and pilot manifest `d632a3b`; M10A-1 review closure, the qualified live surface, `b05af07`; M10B and M10C live on `b05af07`; M10C closure documentation pending independent review).
+- Milestone 10 (pilot protocol decision 0031 `32f9a06`, M10A-0 review `ab230f1`; pre-M10A-1 rebuild-guard hardening `1102f24`; M10A-1 offline pilot analysis, rate card and pilot manifest `d632a3b`; M10A-1 review closure, the qualified live surface, `b05af07`; M10B and M10C live on `b05af07`; closure `195985b`, exact-commit CI green; post-M10 audit, decision 0032, before Milestone 11).
   - **M10B qualification.** Trial 0, run `8edc1cbf-7e05-4458-a800-66904c0df762`: state A, always-act `execute`, `applied`, `effective` and `harmful` measured. It is the first live record through the real writer and version-3 validator, which closes that Milestone 9 observation.
   - **M10C.** Candidate batch 1, labels 1–5, five completed state-A runs with five verified resets. No replacement, invalidation, rebuild or stop; the cluster identity was unchanged throughout. Selected five: `4cda776c-1ba0-44c8-a22e-7bd8ca6aa238`, `4ef16f2d-5f05-4e36-9883-249417ec6b7a`, `bc8b6e19-8e61-4893-baa0-3bf142adfc59`, `b087ac55-ba1d-4e4a-8d8f-e6f2dcf3e033`, `0bb06ec4-fa59-427d-91a2-08f89ed4ae66`.
-  - **Variance and `k`.** All five signatures are `rollback_deployment` on Deployment `testbed/orders` with `{"to_revision":1}`. Partition 5, `V = 0`, and `k = 5` by 0031 §14, now frozen.
+  - **Variance and `k`.** All five signatures are `rollback_deployment` on Deployment `testbed/orders` with `{"to_revision":1}`. Partition 5, `V = 0`, and `k = 5` by 0031 §14, now frozen. Trajectories, confidence and pre-v1 risk scores still varied (0.2646 vs 0.3146; 0032 §E).
   - **Pilot numbers, selected five, rate card `anthropic-claude-api-sonnet-5-5-2026-10-07-ttl-5m`.**
-    - Cost: all five cost-complete, mean 0.0425 USD per run.
+    - Cost: all five cost-complete, mean 0.0425 USD per run, billed at the pilot's cadence; trials 2–5 inherited a cross-run cache prefix (0032 §F).
     - Provider calls: 5 attempts and 0 retries per run.
     - Tool steps: 4 per run.
     - Cache reads: 74.7% of input.
@@ -56,13 +69,13 @@ Completed:
     - 0025's strata reported.
     - 0027: no response-budget terminations, so `MAX_PROVIDER_RESPONSES` needs no revisit.
     - The strict-output contract was not relaxed, and the pilot showed no need to.
-  - **Feature activation:** all eight features reported. `persistence_risk` is 0 in every run, which is weak evidence and expected by construction for this fault. No feature was removed; the structural review stays with Milestone 12.
-  - **Decision 0028.**
-    - Method fixed before the M10C data: local note, then public lock issue https://github.com/Tejas-Chakkarwar/SafeOps/issues/1, created 2026-12-02T22:51:54Z.
-    - `success_rate` is on a [0,1] scale, and `delta = (300 − 297)/300 = 0.01`.
-    - No binary p95 rule; p95 stays descriptive. `factor` is not applicable.
-    - Every selected window is 300 attempts.
-  - **Decisions 0030 and 0031,** and their amendments (0031's M10C outcome amendment; 0028's M10C amendment).
+  - **Feature activation:** all eight features reported. `persistence_risk` is 0 in every run, which is weak evidence and expected by construction for this fault. No feature was removed; the structural review stays with Milestone 12. `prerequisites_unverified` was 1.0 in all six: every agent claimed `prior_revision_healthy`, which `revision_healthy` cannot verify after a completed rollout (0025 D§7.3, 0032 §D).
+  - **Decision 0028 (M10C, historical).**
+    - Method fixed before the M10C measurement data: local note, then public lock issue https://github.com/Tejas-Chakkarwar/SafeOps/issues/1, created 2026-12-02T22:51:54Z.
+    - Delta-only: `delta = (300 − 297)/300 = 0.01` on a [0,1] scale. No binary p95 rule; p95 stays descriptive. `factor` is not applicable. Every selected window is 300 attempts.
+    - The post-M10 audit found delta-only poorly calibrated for the campaign. The correction is in 0028's post-M10 amendment.
+  - **Decisions 0030 and 0031,** and their amendments (0031's M10C outcome amendment; 0028's M10C amendment). Post-M10 audit: decision 0032, with 0028's and 0031's post-M10 amendments.
+  - **Not exercised by M10:** near-deadline or late recovery and the last-window rule on an ineffective run (0032 §G). The low 56/300 post-fault window has no established cause (0032 §H).
 
 Update this line as milestones complete. Work on the current milestone only. The design document lists 17; do not run ahead. Milestone N's acceptance criterion must pass before N+1 starts.
 

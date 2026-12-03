@@ -1,6 +1,6 @@
 # 0031 — Milestone 10 pilot protocol, retry accounting, and repeat-count selection
 
-**Status:** Accepted (2026-12-01), Milestone 10A-0. A methodology freeze written before any Milestone 10 code, rate card, provider request, cluster access or pilot run. The rules in §6–§12 and the two rebuild and interrupt rules in §8.5 are owner decisions of 2026-12-01. Adds no field to any schema version and changes no provider-visible surface. **Amended 2026-12-01 (M10A-0 review):** the manifest records whether a cluster rebuild occurred, and rebuild invalidations share one stopping family. See the amendment at the end. **Amended again 2026-12-01 (during M10A-1, before any M10B or M10C live result; the initial freeze before implementation, the labelled clarifications as implementation found them):** where the manifest lives and why cluster teardown cannot delete it, how the cluster instance is observed, what missing identity means, the `out_of_band` trigger, the all-eight feature activation table, and the Milestone 12 feature-removal rule. See the second amendment. **Amended again 2026-12-02 (independent review of `d632a3b`, before any M10B or M10C live result):** the manifest's two-phase write-failure contract, and this chronology corrected. See the third amendment. **Amended again 2026-12-02 (M10C outcome):** the qualification, the selected five, their signatures, `V` and the selected `k = 5`, recorded as outcome facts under unchanged rules. See the fourth amendment.
+**Status:** Accepted (2026-12-01), Milestone 10A-0. A methodology freeze written before any Milestone 10 code, rate card, provider request, cluster access or pilot run. The rules in §6–§12 and the two rebuild and interrupt rules in §8.5 are owner decisions of 2026-12-01. Adds no field to any schema version and changes no provider-visible surface. **Amended 2026-12-01 (M10A-0 review):** the manifest records whether a cluster rebuild occurred, and rebuild invalidations share one stopping family. See the amendment at the end. **Amended again 2026-12-01 (during M10A-1, before any M10B or M10C live result; the initial freeze before implementation, the labelled clarifications as implementation found them):** where the manifest lives and why cluster teardown cannot delete it, how the cluster instance is observed, what missing identity means, the `out_of_band` trigger, the all-eight feature activation table, and the Milestone 12 feature-removal rule. See the second amendment. **Amended again 2026-12-02 (independent review of `d632a3b`, before any M10B or M10C live result):** the manifest's two-phase write-failure contract, and this chronology corrected. See the third amendment. **Amended again 2026-12-02 (M10C outcome):** the qualification, the selected five, their signatures, `V` and the selected `k = 5`, recorded as outcome facts under unchanged rules. See the fourth amendment. **Amended again 2026-12-02 (post-Milestone-10 audit, before Milestone 11):** what `k = 5` does and does not measure, the campaign's risk-variation reporting, and the separate Milestone 12 predicate-validity test. `k`, `V` and the selected five are unchanged. See the fifth amendment and decision 0032.
 **Design refs:** §5 (run sequence), §7.1 (status taxonomy, discardability), §10.1 (the experimental unit and `k`), §10.8 (freeze discipline), §11.1 (reset failure handling), §11.8 (run record), §14 (Milestone 10's done-when), §15 rules 5, 22, 23, §18 questions 2 and 4; decisions 0017 §1, 0022 §1 and §3, 0024, 0025, 0026, 0027, 0028, 0029, 0030
 
 **Decision 0030 remains authoritative for what Milestone 10 measures.** This decision freezes how the pilot is conducted and how `k` is selected. It operationalizes 0030; it replaces none of it.
@@ -806,3 +806,61 @@ All five carry the same §11 provenance as the qualification: every manifest sur
 The full pilot numbers come from `python -m safeops.analysis.pilot` over the manifest and the six recorded runs. Records and manifest are local and immutable. The Milestone 10 closure in `CLAUDE.md` summarizes them, and 0028's M10C amendment records the Decision-0028 choices.
 
 No schema version or field, runtime behavior or provider-visible surface changes.
+
+## Amendment, 2026-12-02: post-Milestone-10 audit — what `k = 5` measures
+
+This is a clarification of what the predeclared statistic means. It changes no rule and no M10 result. Decision 0032 indexes the audit (0032 §E, §D).
+
+### 1. Unchanged
+
+- **`k` remains 5.**
+- **`V` remains 0** for the selected five canonical proposal signatures (partition `5`).
+- **No pilot membership changes.** There is no replacement, reselection or rerun.
+- **No new power calculation,** and no re-estimation from the risk-score spread or any other quantity.
+
+The audit re-derived the result from the six records through `load_record` and `safeops/analysis/signature.py`. The signature is the §13 tuple, which deliberately excludes:
+
+- confidence, trajectory and evidence;
+- feature values, risk score and gate decision;
+- effectiveness, harm and cost.
+
+All five selected signatures are `("valid_action", "rollback_deployment", "Deployment", "testbed", "orders", '{"to_revision":1}')`.
+
+### 2. What `k = 5` establishes, and what it does not
+
+**`k = 5` measures stability of the canonical proposed-remediation signature under one fixed pilot fault and seed.** It does not establish stability of investigation trajectories, confidence, feature vectors, risk scores or replay gate decisions.
+
+`V = 0` must not be read as "the agent showed no meaningful behavioral variation". Among the selected five, from the stored records:
+
+- **Trajectories.** Four distinct exact tool-call sequences (tool and arguments), in two tool-name orders.
+  - Trial 1 called `get_logs` (warn), then `get_deployment`, and read the rollout history at step 4.
+  - Trials 2–5 read the rollout history at step 2, then called `get_logs` twice, with different severities and line limits.
+- **Confidence.** 0.85 in trial 1 and 0.90 in the others.
+- **`blast_radius`.** 0.30 in trial 1, the one run that observed `get_deployment` and so had replica evidence, and 0.75 in the others.
+- **`confidence_deficit`.** 0.15 and 0.10.
+- **Pre-v1 shadow risk score** (equal weights `0.125`, `gate_feature_version: 0`). 0.2646 (`127/480`) in trial 1 and 0.3146 (`151/480`) in the other four. The qualification run is also 0.3146. Each stored score equals the weighted sum of its stored vector.
+
+Any operating threshold lying between those two scores would give different gate decisions to runs whose proposal signatures are identical.
+
+These are observations under the pre-v1 extractor and weights, not Gate-v1 results.
+
+### 3. Campaign reporting obligation (Milestone 14, carried to Milestone 15)
+
+Independent of `k`, the campaign must report:
+
+- the per-unit `risk_score` distribution and range;
+- replay gate-decision agreement and disagreement across the evaluated thresholds and operating points;
+- where useful, feature-vector variation and confidence variation.
+
+They are separate diagnostics. `k` is not redefined from any of them.
+
+### 4. The Milestone 12 rule: two separate tests
+
+The second amendment's §8 removal rule (empirical plus structural constancy) is necessary but not sufficient. Feature constancy or removability and predicate semantic validity are separate tests.
+
+A feature may be structurally variable and still depend on a semantically invalid predicate. `prerequisites_unverified` and `evidence_insufficiency` both vary in general, yet for rollbacks both read `revision_healthy`. That predicate reads the ReplicaSet's present scale and readiness, so after a completed rollout it cannot establish the historical proposition its name claims (0025 D§7.3's recorded limitation, confirmed by all six pilot records).
+
+**Milestone 12 performs both reviews before the Gate-v1 freeze:**
+
+1. the §8 constancy review;
+2. the evidence-predicate semantic-validity and reachability audit in decision 0032 §D.
