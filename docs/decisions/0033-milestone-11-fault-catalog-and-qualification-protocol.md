@@ -1034,10 +1034,10 @@ It is a safety ceiling, not a target. The full budget is never spent on purpose.
   1. enumerate every preserved smoke-attempt record and ledger in the qualification location;
   2. price each one;
   3. sum them, failed attempts included;
-  4. start the next attempt only if `cumulative + R ≤ $1.00`, where R is the per-attempt reservation below. Otherwise it refuses.
+  4. start the next attempt only if `cumulative + R ≤ $1.00`, where R is the per-attempt reservation below. Otherwise it refuses. *(→ Tightened by §A6: the next attempt also requires that no earlier attempt is UNRECONCILED or UNRESOLVED, and "cumulative" means reconciled cumulative spend.)*
 - **Pricing.** Each attempt is priced with the repository's existing per-run cost method (`safeops.analysis.cost.run_cost`, decision 0030), using the rate card the existing selection rule picks for the attempt's provider, model and date.
-- **Surrogate charge for unpriceable calls.** A provider call whose usage can't be priced completely, such as a `provider_error` attempt with no usage, or an attempt with no matching rate card, is charged **$0.05**, or its partial priced cost if that is larger. $0.05 is above the whole mean M10 run cost of $0.0425, and about 6× a typical single M10 call. It is an accounting surrogate, not a cost estimate. A failed provider call is never omitted from the sum.
-- **Reservation R = $0.25 per attempt.** That is about 6× the mean M10 run cost. If any single attempt's own priced cost exceeds R, the reservation assumption has failed: stop, and return for owner review.
+- **Unpriceable calls.** *(The fixed $0.05 surrogate charge that `1d1f485` set here was removed by §A6. It wasn't fail-closed. An incompletely priced call now records its known cost as PARTIAL and makes its attempt UNRECONCILED until it is reconciled from provider-side evidence.)* A failed provider call is never omitted from the accounting.
+- **Reservation R = $0.25 per attempt.** That is about 6× the mean M10 run cost. If any single attempt's own priced cost exceeds R, the reservation assumption has failed: stop, and return for owner review. *(→ Clarified by §A6. R is only a pre-start admission guard. It is not an upper bound on an attempt's cost, a billing ceiling, or a surrogate for a missing cost. An overrunning attempt's actual amount is recorded, never clipped to R.)*
 - **Over the cap.** If the cap would be exceeded:
   1. stop;
   2. preserve all evidence;
@@ -1214,3 +1214,110 @@ M11B may extend or refactor that abstraction cleanly, with its own fail-closed p
   - the db-pool three-way gate and the distinctness gate;
   - RBAC, reset and residue;
   - `k = 5`.
+
+### A6. Fail-closed smoke-cost accounting (2026-12-03 correction, after review of `1d1f485`)
+
+**Chronology.**
+- The original freeze is `6f29882`; the follow-up amendment is `1d1f485`.
+- A final independent review of `1d1f485` found that its fixed $0.05 surrogate for an unpriceable provider call was not fail-closed. This section corrects only that accounting rule, and freezes the provider-isolation prerequisite that makes the correction workable.
+- When it was written there was still no M11 implementation, no M11C live data and no provider-backed smoke, so no billing was observed and nothing is tuned from an outcome.
+
+**Unchanged:**
+- the $1.00 cumulative cap;
+- the $0.25 reservation;
+- the smoke unit, success criterion, storage and requalification rule;
+- everything else in A1–A5.
+
+**Why no fixed surrogate is safe** (checked from source):
+- the request contract sets `MAX_TOKENS = 128_000` (`safeops/models/request.py`);
+- the frozen rate card prices Sonnet 5.5 output at `"10"` USD per million tokens (`safeops/analysis/rate_cards/anthropic-claude-api.json`, every `claude-sonnet-5-5` row).
+
+So **one** call's output alone can reach 128,000 × $10 / 1,000,000 = **$1.28**, before any input cost. A call whose usage is lost after substantial generation may, in principle, already exceed the whole cap. This isn't claimed to be likely, only possible under the frozen contract. **No fixed amount below the cap ($0.05, $0.25 or any other) can conservatively stand in for an unknown cost.** Fail-closed accounting can't assume otherwise.
+
+**The existing accounting model is per call, and is kept.** The provider ledger is one `model_calls` entry per provider attempt (call). `safeops.analysis.cost.run_cost` prices each call per token class from the rate card and sums them; it counts calls without complete usage as `unknown_usage_attempts`. No per-call budget is introduced. The only controls remain the $0.25 per-attempt reservation and the $1.00 cumulative cap.
+
+**Accounting states per smoke attempt** (smoke evidence only, never RunRecordV4 fields):
+
+| State | When | What is recorded | Further attempts |
+|---|---|---|---|
+| RECONCILED, fully priced | every call is completely priced from its preserved ledger and the frozen rate card | each call's actual priced cost; attempt cost = their sum | allowed, subject to the admission rule |
+| UNRECONCILED | any call can't be completely priced: for example a `provider_error` call with no usage, missing usage counters, or no matching rate-card row | every available ledger field; any known partial cost, labelled **PARTIAL** and never called actual, final or reconciled; why pricing is incomplete | **none** while it lasts |
+| RECONCILED from provider records | an UNRECONCILED attempt whose actual charge was then established from authoritative provider-side evidence (below) | the reconciled actual amount; the source used; the SafeOps-side PARTIAL evidence, kept | allowed, subject to the admission rule |
+| UNRESOLVED | the actual charge can't be established from authoritative provider-side evidence | everything above | **none, ever**: the cap is treated as exhausted |
+
+**One unpriceable call makes the whole attempt UNRECONCILED**, because the attempt's total actual cost is then unknown.
+
+**Reconciliation procedure** (for an UNRECONCILED attempt):
+1. Identify the calls whose ledger can't establish complete priced usage.
+2. Preserve the SafeOps-side partial ledger and evidence.
+3. Obtain the actual billed or used amount from the provider's own authoritative records. Acceptable categories, where the provider offers them: a billing record, a usage record, a request-level usage or cost record, or other authoritative provider-side accounting evidence. A source is never fabricated, and a final cost is never inferred from the SafeOps-side partial ledger when the information needed to price it is missing.
+4. Record the reconciled provider cost.
+5. Record the source category used.
+6. Preserve the reconciliation evidence, as non-secret metadata, under `data/qualification/m11d/v4-smoke/`.
+7. Change the attempt's state from UNRECONCILED to RECONCILED.
+8. Recompute the cumulative spend from every attempt.
+9. Apply the $1.00 cap before considering another attempt.
+
+**If reconciliation is impossible:**
+- record the attempt as UNRESOLVED;
+- treat the $1.00 M11D smoke cap as **exhausted**;
+- preserve all evidence;
+- start no further provider-backed smoke attempt;
+- return for owner review.
+
+**What is never done to clear the state:**
+- assign a surrogate amount;
+- delete the attempt;
+- restart the budget;
+- create a new qualification directory or a new provider identity to evade the exhausted cap;
+- continue because the known partial amount is small.
+
+**Partial costs and the reservation:**
+- **A known PARTIAL cost above $0.25:** this also establishes a reservation overrun. Record it, keep the attempt UNRECONCILED, trigger owner review, and reconcile.
+- **A known PARTIAL cost at or above $1.00:** the cap is necessarily exhausted, whatever the unknown remainder. No further attempt may start.
+- **A fully priced attempt above $0.25:** record its actual amount, never clipped to $0.25, preserve the evidence, and trigger owner review under A1's overrun rule.
+
+**R = $0.25 is only a pre-start admission guard.** It protects against starting an attempt when too little budget remains. It is not:
+- an estimate of the maximum possible cost;
+- an upper bound on one attempt;
+- a billing ceiling;
+- a substitute for missing billing data.
+
+**Admission rule (replaces A1's step 4).** A new smoke attempt may start only when all of these hold:
+1. no earlier smoke attempt is UNRECONCILED or UNRESOLVED;
+2. the reconciled cumulative spend over every preserved attempt (fully priced and provider-reconciled, failed attempts included) plus R is at most $1.00;
+3. the provider-isolation prerequisite below is verified.
+
+Otherwise the attempt is refused.
+
+**Durable state.** Before every attempt, the driver rebuilds the state from the preserved evidence in `data/qualification/m11d/v4-smoke/`. In-process, session and shell counters are never authoritative, so the state survives process, shell, session or machine handoff, compaction and M11D interruption. The scan must recognize:
+- successful and failed attempts;
+- attempts with and without a finalized RunRecordV4;
+- fully priced and PARTIAL calls;
+- UNRECONCILED, RECONCILED and UNRESOLVED attempts;
+- provider-side reconciliation records.
+
+Evidence is never deleted to lower the spend.
+
+**Provider-isolation prerequisite.** Provider-side usage may be aggregated by key or workspace and time window, rather than per request. So reconciliation must not depend on telling the smoke apart from unrelated traffic.
+- **A dedicated identity.** M11D runs the smoke under a **dedicated provider API key, or a dedicated workspace or accounting scope**. It is used for nothing but M11D smoke attempts throughout the smoke and reconciliation window: no manual testing, no other SafeOps milestone, no other project, no interactive experiment, no unrelated call.
+- **The reconciled spend** may therefore be the provider-side usage or billing for that dedicated identity over the isolated window, provided no unrelated traffic used it during the window.
+- **Secrets.** The key itself is secret. It is never written to:
+  - a repository file, decision or `CLAUDE.md`;
+  - qualification evidence or `data/qualification/`;
+  - a RunRecordV4 or the provider ledger;
+  - a log, test output or reconstruction note.
+
+  It is never printed, and never hashed into evidence.
+- **What is retained.** Only a **non-secret accounting identifier**: the provider workspace name, the provider key's label or name, a non-secret internal alias, or the accounting-scope name. Plus the smoke window's start and end timestamps, and the reconciliation source category.
+- **Before the first attempt, M11D verifies operationally that:**
+  - the selected identity is dedicated to the window;
+  - no unrelated workload is expected to share it;
+  - the non-secret identifier is known;
+  - provider-side usage or billing for that scope can be inspected if reconciliation becomes necessary.
+
+  If the available setup can't isolate smoke usage well enough to reconcile an unknown call: **don't begin the smoke; return for owner review.** Never start under a shared identity and hope reconciliation works out afterwards.
+
+This is a qualification-accounting prerequisite, not an experimental variable. It changes no model, prompt, sampling setting, provider semantics, fault, seed, threshold, window or `k`.
+
+**RunRecordV4 is unaffected.** It stays the scientific run record. Accounting states, PARTIAL amounts, reconciliation records and the non-secret identity alias are M11D qualification evidence beside it, never V4 fields (decision 0034's amendment). An attempt that never finalizes a valid V4 record still preserves its ledger and accounting evidence there. No fake V4 record is created to hold accounting state.

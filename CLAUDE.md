@@ -43,6 +43,12 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >   - Before M11D closes and before the M14 freeze, one provider-backed `bad-deployment-config` seed-0 smoke run on the final M11 surface must produce a real RunRecordV4, write it to `data/qualification/m11d/v4-smoke/`, reload it and validate it.
 >   - The smoke is qualification evidence. It is never appended to `.safeops/pilot-manifest.json`, is excluded from campaign accounting and analysis, and doesn't alter `k`.
 >   - All smoke attempts together are capped at $1.00 of provider spend. The cumulative spend is recomputed before each attempt from every preserved smoke-attempt provider ledger, failed attempts included.
+>   - **Accounting is fail-closed (0033 §A6).**
+>     - Spend is summed from the per-call ledgers when every call can be priced.
+>     - Any call that can't be priced completely marks its attempt UNRECONCILED, with only a PARTIAL amount recorded. No further smoke attempt starts until the actual cost is reconciled from provider-side billing or usage records.
+>     - If reconciliation is impossible, the $1.00 cap is treated as exhausted.
+>     - The $0.25 reservation is only a pre-attempt admission guard.
+>     - The smoke uses a dedicated provider key or workspace during its accounting window, so provider-side reconciliation is attributable. Secret credential material is never persisted.
 > - **Before live M11C injection (0033 amendment §A3–§A4):**
 >   - the bad-image node-cache absence preflight runs through the existing host-side kind-node inspection (`safeops/environment/node.py`), with no `nodes` RBAC;
 >   - a fresh cluster built from the final M11B shared-infrastructure surface, including the local Chaos Mesh pause image, is in place before C1;
