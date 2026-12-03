@@ -82,6 +82,9 @@ class FakeCluster:
         self.ops: list[tuple] = []
         self.sent: list[dict] = []  # every object replaced or created, as sent
         self.fail: dict[tuple, Exception] = {}
+        # Like ``fail``, but raised AFTER the write is stored: a request the server applied
+        # whose response was lost (a timeout).
+        self.fail_after: dict[tuple, Exception] = {}
         self.chaos: dict[tuple[str, str], dict] = {}
         self._rv = 1000
 
@@ -114,6 +117,9 @@ class FakeCluster:
         obj["metadata"]["resourceVersion"] = str(self._rv)
         obj["status"] = stored.get("status")
         self.store[(RESOURCE[obj["kind"]], obj["metadata"]["name"])] = obj
+        exc = self.fail_after.pop(key, None)
+        if exc is not None:
+            raise exc
 
     def create(self, objects) -> None:
         objects = list(objects)

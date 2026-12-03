@@ -8246,13 +8246,12 @@ old = '''
         # Step 2.
         try:
             self._set_pool(DB_POOL_HEALTHY, injected)
-        except Exception as exc:
-            _compensate(
-                exc, [("delete the run's NetworkChaos", lambda: _delete_chaos(self._k, ref))]
-            )'''
+        except Exception as exc:'''
 new = '''
-        self._set_pool(DB_POOL_HEALTHY, injected)
-        self._k.create([chaos])'''
+        try:
+            self._set_pool(DB_POOL_HEALTHY, injected)
+            self._k.create([chaos])
+        except Exception as exc:'''
 
 [[mutant]]
 id = "M11B3-39"
@@ -8293,9 +8292,18 @@ kills = [
     "tests/test_m11b3_chaos_backends.py::test_a_step_2_failure_deletes_the_runs_chaos_and_keeps_the_original_error",
 ]
 old = '''
-                exc, [("delete the run's NetworkChaos", lambda: _delete_chaos(self._k, ref))]'''
+                        lambda: self._restore_if_written(injected),
+                    ),
+                    ("delete the run's NetworkChaos", lambda: _delete_chaos(self._k, ref)),
+                ],
+            )
+        # Step 3.'''
 new = '''
-                exc, []'''
+                        lambda: self._restore_if_written(injected),
+                    ),
+                ],
+            )
+        # Step 3.'''
 
 [[mutant]]
 id = "M11B3-42"
@@ -8467,5 +8475,115 @@ kills = [
 ]
 old = '''
         if declared != ("ConfigMap", "db-pool-config", "max_pool_size", "orders", "postgres"):'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B3-55"
+source = "0037 §1 M11B-3 review: a template fault starts only from the desired state"
+target = "safeops/faults/backends.py"
+guard = "a leftover template is never captured as the pre-injection state"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_a_template_fault_starts_only_from_the_desired_state",
+    "tests/test_m11b3_kube_backends.py::test_a_template_fault_refuses_any_other_drift_too",
+]
+old = '''
+        _require_desired_deployment(deploy, target.name)'''
+new = '''
+        pass'''
+
+[[mutant]]
+id = "M11B3-56"
+source = "0037 §1 M11B-3 review: a selector fault starts only from the desired selector"
+target = "safeops/faults/backends.py"
+guard = "a leftover selector is never captured as the pre-injection state"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_a_selector_fault_starts_only_from_the_desired_selector",
+]
+old = '''
+        if before != healthy:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B3-57"
+source = "0037 §3 M11B-3 review: a landed step-2 write is undone"
+target = "safeops/faults/backends.py"
+guard = "a ConfigMap write that reached the server is restored before the chaos is deleted"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_a_step_2_write_that_landed_is_restored_before_the_chaos_is_deleted",
+]
+old = '''
+        if current == injected:
+            self._set_pool(injected, DB_POOL_HEALTHY)'''
+new = '''
+        if False:
+            self._set_pool(injected, DB_POOL_HEALTHY)'''
+
+[[mutant]]
+id = "M11B3-58"
+source = "0037 §4 M11B-3 review: every restart changes the template"
+target = "safeops/faults/backends.py"
+guard = "the restart value is later than the one already on the template"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_a_restart_value_is_always_later_than_the_one_on_the_template",
+    "tests/test_m11b3_chaos_backends.py::test_clear_restarts_orders_even_on_the_injections_clock_reading",
+]
+old = '''
+        if previous is not None and previous.tzinfo is not None and value <= previous:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B3-59"
+source = "0037 §5 M11B-3 review: no boolean where a value is frozen"
+target = "safeops/faults/backends.py"
+guard = "a boolean variant value is refused even though it equals an int"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_a_bool_where_a_value_is_frozen_is_refused_before_contact",
+]
+old = '''
+    if any(
+        isinstance(getattr(variant, f), bool) for f in getattr(variant, "__dataclass_fields__", ())
+    ):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B3-60"
+source = "0037 §5 M11B-3 review: version 3 holds one backend"
+target = "safeops/experiment/records.py"
+guard = "the V3 writer refuses a two-backend fault with an explicit error"
+kills = [
+    "tests/test_m11b3_catalog.py::test_the_v3_writer_refuses_a_two_backend_fault_explicitly",
+]
+old = '''
+            if fault.backend is None:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M11B3-61"
+source = "0037 §2 M11B-3 review: clear() after a remediation restores the strategy"
+target = "safeops/faults/backends.py"
+guard = "a repaired template's fault-local Recreate is still restored by clear()"
+kills = [
+    "tests/test_m11b3_kube_backends.py::test_clear_after_remediation_still_restores_the_strategy",
+]
+old = '''
+        if now not in (captured["injected"], captured["fields"]) or strategy != {"type": RECREATE}:'''
+new = '''
+        if now != captured["injected"] or strategy != {"type": RECREATE}:'''
+
+[[mutant]]
+id = "M11B3-62"
+source = "0037 §2 M11B-3 review: db-pool clear() after a remediation"
+target = "safeops/faults/backends.py"
+guard = "a pool the remediation already restored is not rewritten or restarted"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_db_pool_clear_after_remediation_only_deletes_the_chaos",
+]
+old = '''
+        if current == fault.captured["max_pool_size"]:'''
 new = '''
         if False:'''

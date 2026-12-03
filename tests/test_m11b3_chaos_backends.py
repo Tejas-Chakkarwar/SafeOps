@@ -562,3 +562,53 @@ def test_the_pool_allowlist_holds_by_itself(no_shared_contract, target, pool) ->
     backend = be.PoolWithPostgresDelay(Untouchable(), "testbed", "2.8.8", RUN_ID, lambda: T0)
     with pytest.raises(ContainmentError):
         backend.apply(bent, PoolDelayVariant(pool, 150))
+
+
+# --- M11B-3 review fixes (decision 0037) --------------------------------------------------------
+
+
+def test_a_step_2_write_that_landed_is_restored_before_the_chaos_is_deleted() -> None:
+    """A ConfigMap PUT the server applied but whose response was lost (a timeout)."""
+    k = FakeCluster()
+    k.fail_after[("replace", "ConfigMap", "db-pool-config")] = CommandError("timed out")
+    with pytest.raises(CommandError, match="timed out") as exc:
+        injector(k).inject("db-pool-exhaustion", 0, run_id=RUN_ID)
+    assert k.writes() == [
+        ("create", "NetworkChaos", NAME),
+        ("replace", "ConfigMap", "db-pool-config"),  # landed, then failed
+        ("replace", "ConfigMap", "db-pool-config"),  # "1" -> "10"
+        ("delete", "NetworkChaos", NAME),
+    ]
+    assert _pool(k) == "10" and k.chaos == {}
+    assert any("compensated" in n for n in exc.value.__notes__)
+
+
+def test_a_restart_value_is_always_later_than_the_one_on_the_template() -> None:
+    before = "2026-12-03T12:00:00.000000Z"
+    assert be.next_restart_value(None, T0) == before
+    assert be.next_restart_value(before, T0) == "2026-12-03T12:00:00.000001Z"
+    assert be.next_restart_value("2026-12-03T13:00:00Z", T0) == "2026-12-03T13:00:00.000001Z"
+    assert be.next_restart_value("2026-12-03T11:00:00Z", T0) == before
+    assert be.next_restart_value("not a time", T0) == before
+
+
+def test_clear_restarts_orders_even_on_the_injections_clock_reading() -> None:
+    """Inject and clear on one clock reading: clear's restart still changes the template."""
+    k = FakeCluster()
+    inj = injector(k)
+    fault = inj.inject("db-pool-exhaustion", 0, run_id=RUN_ID)
+    key = executor_mod.RESTART_ANNOTATION
+    first = k.obj("Deployment", "orders")["spec"]["template"]["metadata"]["annotations"][key]
+    inj.clear(fault)
+    second = k.obj("Deployment", "orders")["spec"]["template"]["metadata"]["annotations"][key]
+    assert second > first
+
+
+def test_db_pool_clear_after_remediation_only_deletes_the_chaos() -> None:
+    k = FakeCluster()
+    inj = injector(k)
+    fault = inj.inject("db-pool-exhaustion", 0, run_id=RUN_ID)
+    k.obj("ConfigMap", "db-pool-config")["data"]["max_pool_size"] = "10"  # patch_configmap
+    k.ops.clear()
+    inj.clear(fault)
+    assert k.writes() == [("delete", "NetworkChaos", NAME)]

@@ -534,3 +534,104 @@ def test_containment_also_refuses_a_spec_under_another_fault_id() -> None:
     spec = dataclasses.replace(load_fault_spec("replica-count-zero"), id="bad-image-tag")
     with pytest.raises(ContainmentError, match="is not 'replica-count-zero'"):
         be.check_contract(spec, spec.injection.variants[0], "testbed")
+
+
+# --- M11B-3 review fixes (decision 0037) --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "fault_id, seed, leftover",
+    [
+        # seed 0 -> variant 1 (48Mi); inventory left at the other variant's 32Mi
+        ("memory-limit-low", 0, ("resources", {"requests": {"cpu": "100m", "memory": "32Mi"},
+                                               "limits": {"cpu": "500m", "memory": "32Mi"}})),
+        ("bad-image-tag", 0, ("image", "safeops-testbed:latest")),
+        ("readiness-probe-misconfig", 0, ("readinessProbe", {"httpGet": {"path": "/ready",
+                                                                       "port": "http"},
+                                                           "periodSeconds": 5})),
+    ],
+)  # fmt: skip
+def test_a_template_fault_starts_only_from_the_desired_state(fault_id, seed, leftover) -> None:
+    """A leftover from an earlier fault is never captured as the pre-injection state."""
+    k = FakeCluster()
+    name = MECHANISMS[load_fault_spec(fault_id).injection.action].target.name
+    (c,) = k.obj("Deployment", name)["spec"]["template"]["spec"]["containers"]
+    c[leftover[0]] = leftover[1]
+    with pytest.raises(FaultInjectionError, match="not in its desired state"):
+        _inj(k).inject(fault_id, seed)
+    assert k.writes() == []
+
+
+def test_a_template_fault_refuses_any_other_drift_too() -> None:
+    k = FakeCluster()
+    k.obj("Deployment", "payment")["spec"]["replicas"] = 3
+    with pytest.raises(FaultInjectionError, match="not in its desired state"):
+        _inj(k).inject("readiness-probe-misconfig", 0)
+    assert k.writes() == []
+
+
+def test_a_selector_fault_starts_only_from_the_desired_selector() -> None:
+    k = FakeCluster()
+    k.obj("Service", "payment-svc")["spec"]["selector"] = {"app": "paymnet"}  # a leftover
+    with pytest.raises(FaultInjectionError, match="not the healthy pre-state"):
+        _inj(k).inject("service-selector-mismatch", 0)  # seed 0 -> "payments"
+    assert k.writes() == []
+
+
+def test_a_bool_where_a_value_is_frozen_is_refused_before_contact() -> None:
+    from safeops.faults.mechanisms import ReplicasVariant
+
+    spec = load_fault_spec("replica-count-zero")
+    bent = dataclasses.replace(
+        spec, injection=dataclasses.replace(spec.injection, variants=(ReplicasVariant(False),))
+    )
+    assert ReplicasVariant(False) == ReplicasVariant(0)  # why equality alone isn't enough
+    with pytest.raises(ContainmentError, match="boolean"):
+        _inj(Untouchable()).inject_spec(bent, 0)
+
+
+@pytest.mark.parametrize("fault_id", RECREATE_FAULTS)
+def test_clear_after_remediation_still_restores_the_strategy(fault_id) -> None:
+    """Rollback (or the resources patch) repairs the template but leaves Recreate (0033 §7.2);
+    clear() then restores the strategy, with the template, in one write."""
+    k = FakeCluster()
+    inj = _inj(k)
+    fault = inj.inject(fault_id, 0)
+    name = k.sent[0]["metadata"]["name"]
+    (c,) = k.obj("Deployment", name)["spec"]["template"]["spec"]["containers"]
+    for key, value in fault.captured["fields"].items():  # the remediation's effect
+        c[key] = copy.deepcopy(value)
+    k.ops.clear()
+    inj.clear(fault)
+    assert k.writes() == [("replace", "Deployment", name)]
+    assert k.obj("Deployment", name)["spec"]["strategy"] == DEFAULT_STRATEGY
+
+
+@pytest.mark.parametrize(
+    "fault_id, kind, name, repair",
+    [
+        ("replica-count-zero", "Deployment", "inventory", ("spec", "replicas", 2)),
+        ("service-selector-mismatch", "Service", "payment-svc",
+         ("spec", "selector", {"app": "payment"})),
+    ],
+)  # fmt: skip
+def test_clear_after_remediation_has_nothing_to_write(fault_id, kind, name, repair) -> None:
+    k = FakeCluster()
+    inj = _inj(k)
+    fault = inj.inject(fault_id, 0)
+    k.obj(kind, name)[repair[0]][repair[1]] = repair[2]
+    k.ops.clear()
+    inj.clear(fault)
+    assert k.writes() == []
+
+
+def test_bdc_clear_after_rollback_has_nothing_to_write() -> None:
+    k = FakeCluster()
+    inj = _inj(k)
+    fault = inj.inject("bad-deployment-config", 0)
+    (c,) = k.obj("Deployment", "orders")["spec"]["template"]["spec"]["containers"]
+    entry = next(e for e in c["env"] if e["name"] == fault.variant.env)
+    entry["value"] = fault.previous_value  # rollback_deployment's effect on the value
+    k.ops.clear()
+    inj.clear(fault)
+    assert k.writes() == []

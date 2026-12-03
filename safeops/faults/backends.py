@@ -27,7 +27,7 @@ import copy
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from safeops.faults.mechanisms import (
@@ -128,6 +128,10 @@ def check_contract(spec, variant, namespace: str) -> Mechanism:
         problems.append(f"target {inj.target} is not {mechanism.target}")
     if inj.strategy != mechanism.strategy:
         problems.append(f"strategy {inj.strategy!r} is not {mechanism.strategy!r}")
+    if any(
+        isinstance(getattr(variant, f), bool) for f in getattr(variant, "__dataclass_fields__", ())
+    ):
+        problems.append(f"variant {variant!r} holds a boolean where a value is frozen")
     if type(variant) is not mechanism.variant_type or variant not in [
         v for _, v in mechanism.variants
     ]:
@@ -173,6 +177,17 @@ def _read(kubectl, resource: str, kind: str, name: str, namespace: str) -> dict:
     return obj
 
 
+def desired_resource(kind: str, name: str) -> dict:
+    """The resource's canonical desired state (config/desired_state.yaml, projection v3): what
+    reset restores and verify proves. An injection starts only from it."""
+    from safeops.environment.desired import load_desired_state
+
+    try:
+        return load_desired_state().resources[(kind, name)]
+    except (OSError, ValueError, KeyError) as exc:
+        raise FaultInjectionError(f"no desired state for {kind}/{name} to start from") from exc
+
+
 def _container(deploy: dict, name: str) -> dict:
     containers = deploy.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
     matches = [c for c in containers if isinstance(c, dict) and c.get("name") == name]
@@ -200,8 +215,28 @@ def restart_deployment(kubectl, namespace: str, name: str, now: datetime) -> Non
     deploy = _read(kubectl, "deployment", "Deployment", name, namespace)
     template = deploy.setdefault("spec", {}).setdefault("template", {})
     annotations = template.setdefault("metadata", {}).setdefault("annotations", {})
-    annotations[RESTART_ANNOTATION] = restart_annotation_value(now)
+    annotations[RESTART_ANNOTATION] = next_restart_value(annotations.get(RESTART_ANNOTATION), now)
     kubectl.replace([_for_put(deploy)])
+
+
+def next_restart_value(existing: object, now: datetime) -> str:
+    """A restart value strictly later than the one on the template, as the executor's
+    _restart_value guarantees: an equal value would change nothing, so no rollout would start
+    and the new configuration would never be consumed."""
+    value = now.astimezone(UTC) if isinstance(now, datetime) and now.tzinfo else None
+    if value is None:
+        raise ValueError("a restart timestamp needs a timezone-aware datetime")
+    if isinstance(existing, str) and existing:
+        try:
+            previous = datetime.fromisoformat(existing.replace("Z", "+00:00"))
+        except ValueError:
+            previous = None
+        if previous is not None and previous.tzinfo is not None and value <= previous:
+            value = previous.astimezone(UTC) + timedelta(microseconds=1)
+    text = restart_annotation_value(value)
+    if text == existing:  # an unparsable value that happens to be equal
+        text = restart_annotation_value(value + timedelta(microseconds=1))
+    return text
 
 
 # --- Chaos Mesh objects (0033 §7.7-§7.9, §14, §A2) --------------------------------------------
@@ -358,6 +393,19 @@ def _set_fields(container: dict, values: dict) -> None:
             container[key] = copy.deepcopy(value)
 
 
+def _require_desired_deployment(deploy: dict, name: str) -> None:
+    """The Deployment's canonical projection must be its desired state (projection v3, the
+    form verify compares), so a leftover from an earlier fault is never captured as the
+    "pre-injection" state that clear() would restore."""
+    from safeops.environment import snapshot
+
+    want = desired_resource("Deployment", name)
+    if snapshot.deployment(deploy) != want:
+        raise FaultInjectionError(
+            f"Deployment/{name} is not in its desired state: not the healthy pre-state"
+        )
+
+
 class DeploymentTemplate(_KubeBackend):
     """set_container_image, set_readiness_probe, set_container_memory: one PUT that sets the
     fault-local Recreate (rollingUpdate removed) together with the broken template fields
@@ -399,6 +447,7 @@ class DeploymentTemplate(_KubeBackend):
                 f"Deployment/{target.name} already uses Recreate: not the desired rollout, and"
                 " not one this injection would establish"
             )
+        _require_desired_deployment(deploy, target.name)
         _set_fields(container, injected)
         # Replace the whole strategy: a Recreate strategy can't keep rollingUpdate (the API
         # rejects it), so no defaulted rollingUpdate block survives into the PUT.
@@ -417,7 +466,11 @@ class DeploymentTemplate(_KubeBackend):
         captured = fault.captured
         now = _template_state(fault.spec.injection.action, container)
         strategy = deploy.setdefault("spec", {}).get("strategy")
-        if now != captured["injected"] or strategy != {"type": RECREATE}:
+        # Still injected, or already repaired by a remediation (rollback or the resources patch
+        # restores the template but leaves the fault-local Recreate, 0033 §7.2, §10 rule 3).
+        # Either way the strategy and template are restored together; anything else is not
+        # this injection's state, and reset owns it.
+        if now not in (captured["injected"], captured["fields"]) or strategy != {"type": RECREATE}:
             raise FaultInjectionError(f"Deployment/{target.name} changed since injection")
         _set_fields(container, captured["fields"])
         if captured["strategy"] is None:
@@ -451,7 +504,10 @@ class DeploymentReplicas(_KubeBackend):
         check_contract(fault.spec, fault.variant, self._ns)
         name = fault.spec.injection.target.name
         deploy = _read(self._k, "deployment", "Deployment", name, self._ns)
-        if deploy.setdefault("spec", {}).get("replicas") != fault.variant.replicas:
+        current = deploy.setdefault("spec", {}).get("replicas")
+        if current == fault.captured["replicas"]:
+            return  # already restored (scale_deployment remediated it): nothing to clear
+        if current != fault.variant.replicas:
             raise FaultInjectionError(f"Deployment/{name} changed since injection")
         deploy["spec"]["replicas"] = fault.captured["replicas"]
         self._k.replace([_for_put(deploy)])
@@ -473,6 +529,12 @@ class ServiceSelector(_KubeBackend):
             raise FaultInjectionError(f"Service/{name} already selects {injected}: no-op")
         if not isinstance(before, dict) or not before:
             raise FaultInjectionError(f"Service/{name} has no selector to replace")
+        healthy = desired_resource("Service", name)["selector"]
+        if before != healthy:
+            raise FaultInjectionError(
+                f"Service/{name} selects {before}, not its desired {healthy}: not the healthy"
+                " pre-state"
+            )
         svc["spec"]["selector"] = injected
         self._k.replace([_for_put(svc)])
         return Applied(self.refs(), captured={"selector": before})
@@ -481,7 +543,10 @@ class ServiceSelector(_KubeBackend):
         check_contract(fault.spec, fault.variant, self._ns)
         name = fault.spec.injection.target.name
         svc = _read(self._k, "service", "Service", name, self._ns)
-        if svc.setdefault("spec", {}).get("selector") != {"app": fault.variant.app}:
+        current = svc.setdefault("spec", {}).get("selector")
+        if current == fault.captured["selector"]:
+            return  # already restored (patch_service remediated it): nothing to clear
+        if current != {"app": fault.variant.app}:
             raise FaultInjectionError(f"Service/{name} changed since injection")
         svc["spec"]["selector"] = copy.deepcopy(fault.captured["selector"])
         self._k.replace([_for_put(svc)])
@@ -678,6 +743,13 @@ class PoolWithPostgresDelay(_ChaosBackend):
     def _restart(self) -> None:
         restart_deployment(self._k, self._ns, "orders", self._clock())
 
+    def _restore_if_written(self, injected: str) -> None:
+        """A failed ConfigMap write may still have reached the server (a timeout after it was
+        stored). Read it back: if it holds the injected value, restore the healthy one."""
+        _, current = self._read_pool()
+        if current == injected:
+            self._set_pool(injected, DB_POOL_HEALTHY)
+
     def apply(self, spec, variant) -> Applied:
         mechanism = self._contain(spec, variant)
         ref = ChaosRef(*NETWORK_CHAOS, self._name(), self._ns)
@@ -698,7 +770,14 @@ class PoolWithPostgresDelay(_ChaosBackend):
             self._set_pool(DB_POOL_HEALTHY, injected)
         except Exception as exc:
             _compensate(
-                exc, [("delete the run's NetworkChaos", lambda: _delete_chaos(self._k, ref))]
+                exc,
+                [
+                    (
+                        f"restore max_pool_size {DB_POOL_HEALTHY!r} if the write landed",
+                        lambda: self._restore_if_written(injected),
+                    ),
+                    ("delete the run's NetworkChaos", lambda: _delete_chaos(self._k, ref)),
+                ],
             )
         # Step 3.
         try:
@@ -723,6 +802,9 @@ class PoolWithPostgresDelay(_ChaosBackend):
         restored value is consumed."""
         self._contain(fault.spec, fault.variant)
         _delete_chaos(self._k, fault.chaos)
+        _, current = self._read_pool()
+        if current == fault.captured["max_pool_size"]:
+            return  # patch_configmap remediated it, and its composite restart consumed it
         self._set_pool(fault.captured["injected"], fault.captured["max_pool_size"])
         self._restart()
 

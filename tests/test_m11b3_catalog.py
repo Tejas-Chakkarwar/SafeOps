@@ -620,3 +620,49 @@ def test_no_ground_truth_reaches_the_alert_or_the_runtime_context(fault_id) -> N
         for text in shown:
             assert token not in text, (token, text)
     assert {f.name for f in __import__("dataclasses").fields(ctx)} == {"alert", "topology", "now"}
+
+
+# --- M11B-3 review fixes (decision 0037) --------------------------------------------------------
+
+
+def test_the_production_runner_reads_the_production_faults_directory() -> None:
+    """Unmarked: the historical V3 tests redirect FAULTS_DIR; this one proves the real wiring."""
+    from safeops.experiment.runner import build_runner
+    from safeops.faults.spec import REPO_ROOT
+
+    built = build_runner()
+    assert FAULTS_DIR == REPO_ROOT / "faults"
+    assert built.records.faults_dir == built.injector._faults_dir == REPO_ROOT / "faults"
+
+
+@pytest.mark.historical_v3_run_path
+def test_the_v3_writer_refuses_a_two_backend_fault_explicitly(tmp_path) -> None:
+    """The last line behind the symptom guard: version 3 holds one backend (0034 §3.3)."""
+    from safeops.faults.injector import FaultBackendRef, InjectedFault
+    from safeops.faults.spec import REPO_ROOT
+    from tests.conftest import FakeInjector
+    from tests.test_m5_records import AgentProvenance, _runner
+
+    compound = load_fault_spec("db-pool-exhaustion", REPO_ROOT / "faults")  # not redirected
+
+    class CompoundInjector(FakeInjector):
+        def inject(self, fault_id, fault_seed):
+            base = super().inject(fault_id, fault_seed)
+            return InjectedFault(
+                base.spec,
+                base.fault_seed,
+                base.variant_index,
+                compound.injection.variants[0],
+                None,
+                base.injected_at,
+                None,
+                backends=(
+                    FaultBackendRef("chaos-mesh", "2.8.8"),
+                    FaultBackendRef("kubernetes-api", None),
+                ),
+            )
+
+    writer = RunRecordWriter(runs_dir=tmp_path / "runs", provenance=AgentProvenance())
+    r = _runner(tmp_path, records=writer, injector=CompoundInjector())
+    with pytest.raises(TypeError, match="one fault backend"):
+        r.run(RunUnit("bad-deployment-config", 0, 0))

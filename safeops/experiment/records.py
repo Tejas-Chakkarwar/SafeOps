@@ -359,6 +359,13 @@ class RunRecordWriter:
         if fault is not None:
             # The spec that was actually injected is authoritative.
             provenance["fault_definition_hash"] = fault.spec.definition_sha256
+            if fault.backend is None:
+                # A compound fault ran two backends; version 3 holds exactly one (0034 §3.3).
+                # The symptom guard refuses every such spec first; this is the last line.
+                raise TypeError(
+                    "run record version 3 holds one fault backend, not"
+                    f" {[b.name for b in fault.backends]}; it needs version 4 (M11B-4)"
+                )
             provenance["fault_backend"] = dataclasses.asdict(fault.backend)
 
         verification = f["fault_verification"]

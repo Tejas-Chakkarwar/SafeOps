@@ -44,7 +44,7 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >     - The final M11C cluster is rebuilt from the final M11B surface before C1. The pause image is shared Chaos Mesh infrastructure for all four families.
 >     - The bad-image cache preflight is host-side only (`NodeInspector`, never Kubernetes `nodes` RBAC). Its reference normalization (`docker.io/library/…`) and node eligibility (`verify_identity()`) follow 0033 §A3.
 >     - A future M11C `attribution_unverified` whose detail reads "malformed attribution evidence" is a harness-defect stop, not a qualification failure.
->   - **M11B-3 production ten-fault catalog and backends: implemented, pending independent review** (uncommitted). Covers:
+>   - **M11B-3 production ten-fault catalog and backends: implemented (`771b03b`, CI fix `2a8c7db`), with adversarial-review fixes and their implementation resolutions in decision 0037** (an injection starts only from the desired state; clear() after a remediation; a landed step-2 write is undone; the restart is always a new value). Covers:
 >     - the ten `faults/*.yaml` specs on the frozen M11 surface, equal to one frozen table (`safeops/faults/mechanisms.py`) that the loader and every backend enforce, plus 0033 §6.3's spec-time attribution structural check;
 >     - the Kubernetes-API backends, the Chaos Mesh PodChaos and NetworkChaos backends, the postgres-only StatefulSet backend and the db-pool compound (`safeops/faults/backends.py`), each contained before any contact and with its 0033 §16 `clear()`;
 >     - neutral Chaos object names: `safeops-run-` (an M11B-3 implementation constant) plus 12 hex characters of `sha256(run_id)`.

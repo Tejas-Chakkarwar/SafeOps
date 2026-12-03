@@ -80,9 +80,25 @@ def ground_truth_strings() -> set[str]:
 
     Since M11B-3 the catalog has ten faults, and a few variant values are also healthy cluster
     state that any agent may legitimately see (readiness-probe-misconfig's port name "http" and
-    path "/readyz" are the testbed's own probe's). A value that occurs in the testbed manifests
+    path "/readyz" are the testbed's own probe's). A value that IS a healthy manifest value (an
+    exact scalar, never a mere substring: "/ready" stays a secret though "/readyz" contains it)
     is not evaluator-only, so it isn't a secret here."""
-    healthy = "\n".join(p.read_text() for p in (ROOT / "manifests" / "testbed").glob("*.yaml"))
+    healthy: set[str] = set()
+
+    def scalars(node) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                healthy.add(str(key))
+                scalars(value)
+        elif isinstance(node, list):
+            for item in node:
+                scalars(item)
+        elif node is not None:
+            healthy.add(str(node))
+
+    for path in (ROOT / "manifests" / "testbed").glob("*.yaml"):
+        for doc in yaml.safe_load_all(path.read_text()):
+            scalars(doc)
     found: set[str] = set()
     for path in (ROOT / "faults").glob("*.yaml"):
         spec = yaml.safe_load(path.read_text())

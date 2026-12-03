@@ -259,7 +259,11 @@ class SetContainerEnv:
 
     def clear(self, fault: InjectedFault) -> None:
         check_contract(fault.spec, fault.variant, self._ns)
-        self.remove(fault.spec.injection, fault.variant, fault.previous_value)
+        inj = fault.spec.injection
+        deploy = self._k.get_json("deployment", inj.name, "-n", self._ns)
+        if self._env_entry(deploy, inj, fault.variant.env).get("value") == fault.previous_value:
+            return  # already restored (rollback_deployment remediated it): nothing to clear
+        self.remove(inj, fault.variant, fault.previous_value)
 
 
 class FaultInjector:
