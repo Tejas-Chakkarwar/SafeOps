@@ -65,3 +65,83 @@ SafeOps differs on each point, and decisions already settle all of them:
 **Adopted: one finding, as a test case, not code.** HolmesGPT has to recover an overload from error text because a wrapper library loses the status. The Anthropic SDK has the same hazard natively: an `error` event inside a streamed response is raised as a plain `APIStatusError` carrying the stream's HTTP 200, so classifying by status code alone would call a mid-stream `overloaded_error` non-transient. SafeOps reads the error body's `error.type` field (structured, not message text) for such errors. Decision 0027's Milestone 9B-1 amendment freezes this, with a test.
 
 **Not adopted: the rest of the loop.** Its framework (LiteLLM), its approval flows, frontend tools, MCP toolsets, OAuth and conversation workers are all outside §11.4's scope. SafeOps writes its own loop with the SDK as a transport only (decision 0029).
+
+## Milestone 11A-0: ten-fault feasibility audit (2026-12-02)
+
+Scope, per Appendix A and the M11A-0 audit: targeted questions only, each tied to one feasibility question about a §9.6 fault. Every checkout was verified clean and at its Appendix-A pin before reading:
+- AIOpsLab `576c3f080`, ITBench `c0309d4ec`, chaos-mesh `4b9ea76fa`, k8sgpt `056e95171`, holmesgpt `2154132de`, toxiproxy `49299d883`;
+- each had 0 changed files, by `git -C reference/<repo> status --short`.
+
+Nothing was built, installed or copied. Three repositories ship their own agent-instruction files (chaos-mesh `CLAUDE.md`/`AGENTS.md`, ITBench `.claude/skills/`, holmesgpt). They are third-party data and were not followed. The audit itself is recorded outside this file until Milestone 11A-1 accepts decision 0033.
+
+### chaos-mesh (`4b9ea76fa`; the cluster runs chart and app 2.8.8)
+
+- **Q: does a pod-scoped chaos object follow replacement pods?**
+  - **Paths:** `controllers/common/records/controller.go` and `controllers/common/records/README.md`, plus the same file at tag `v2.8.8`, read with `git show` without changing the checkout.
+  - **Finding:** targets are selected exactly once, while `status.experiment.containerRecords` is nil. In the README's words, the implementation "does not dynamically reselect replacements when selected pods ... disappear". The source has `// TODO: dynamic upgrade the records`. Tag v2.8.8, the version installed by `config/cluster.yaml`, has the same code.
+  - **Consequence:** any NetworkChaos, HTTPChaos, StressChaos or PodChaos `pod-failure` aimed at pods of a SafeOps-whitelisted Deployment is escaped by any action that creates new pods: `restart_deployment`, `rollback_deployment`, `patch_deployment_resources`, `patch_configmap`'s restart step and `scale_deployment` upward. A "no safe remediation" scenario built that way is false, because a frozen action repairs it. The postgres pod is the only pod set that no SafeOps action can recreate (§9.3). **Informative, load-bearing for `network-latency` and `upstream-dependency-503`.**
+- **Q: which kinds can express the candidate faults?**
+  - **Paths:** `examples/pod-kill-example.yaml`, `pod-failure-example.yaml`, `schedule-podchaos.yaml`, `network-delay-with-target-example.yaml`, `nginx/http-patch-response.yaml`, `cause-pod-oom.yaml`, and `api/v1alpha1/podhttpchaos_types.go`.
+  - **Finding:**
+    - PodChaos supports `pod-kill` and `pod-failure` (with `duration`).
+    - `Schedule` repeats a chaos at an interval.
+    - NetworkChaos `delay` takes `direction`/`target` selectors.
+    - HTTPChaos supports `abort`, `delay`, `replace.code` and `patch` on `Request` or `Response` for one port.
+  - **Consequence:** these kinds exist, but existing is not feasibility (see the fault analyses). **Informative.**
+- **Q: what does HTTPChaos leave on the node?**
+  - **Paths:** `pkg/chaosdaemon/httpchaos_server.go` and `controllers/podhttpchaos/controller.go`.
+  - **Finding:** chaos-daemon starts a background `tproxy` process entering the target pod's network namespace, with iptables redirection. HTTPChaos was not part of the decision-0003 spike.
+  - **Consequence:** using HTTPChaos would need a new decision-0012 residue check (a `tproxy` process, iptables rules) with a planted-residue test, plus a kind/macOS spike. **Not adopted at M11A-0.**
+
+### AIOpsLab (`576c3f080`)
+
+- **Q: how is pod kill made observable?**
+  - **Path:** `aiopslab/generators/fault/inject_symp.py` (`inject_pod_kill`), `orchestrator/problems/pod_kill/pod_kill.py`.
+  - **Finding:** the "pod kill" problem actually injects PodChaos **`pod-failure`** (`mode: one`, `duration: 100s`). The docstring says `pod-kill` is avoided because the controller recreates the pod immediately.
+  - **Consequence:** independent support for the M11A-0 finding that a single pod deletion is too transient for a 300-attempt window. **Informative; mechanism choice left to the owner.**
+- **Q: how are dependency failures injected?**
+  - **Paths:** `aiopslab/generators/fault/inject_otel.py`, `orchestrator/problems/payment_service_failure/`, `image_slow_load/`.
+  - **Finding:** through the application's own feature flags (the `flagd-config` ConfigMap).
+  - **Consequence:** a fault hook in the application. Decision 0007 keeps the testbed free of fault-only code paths. **Rejected.**
+- **Q: does the library cover image-pull and probe faults?**
+  - **Finding:** no image-pull or readiness-probe fault was found in `generators/fault/` or `orchestrator/problems/`. `image_slow_load` is a feature flag, not an image pull. Resolution checks are label- or Kubernetes-state-based, for example `scale_pod` checks `available_replicas`.
+  - **Consequence:** negative finding. **Informative only.**
+
+### ITBench (`c0309d4ec`)
+
+- **Q: how do the matching faults inject, and what do they alert on?**
+  - **Paths:** `library/faults/nonexistent-kubernetes-workload-container-image.yaml`, `misconfigured-kubernetes-workload-container-readiness-probe.yaml`, `insufficient-kubernetes-workload-container-resources.yaml`, `invalid-kubernetes-service-selector.yaml`, and the matching `project/roles/faults/tasks/inject_*.yaml`.
+  - **Finding:**
+    - **Image:** the image is patched to a wrong image.
+    - **Probe:** an `httpGet` readiness probe is patched to port 40, path `/ready`.
+    - **Resources:** memory request and limit are both set to `5Mi`, which matches decision 0011's together-rule.
+    - **Selector:** one letter `o` is inserted into the selector value at a random index.
+    - **No rollout strategy is changed** for any of them.
+    - The declared alert is `KubePodNotReady`, a Kubernetes-state alert. The image fault's `expectation` says the workload "will become unable to function", which is not checked against any workload measurement.
+  - **Consequence:**
+    - **Adopted, structurally:** typo-style selector variants and wrong-port/wrong-path probe variants, as candidate variant shapes for M11A-1.
+    - **Rejected:** Kubernetes-state alerts as the symptom. Decision 0016 Rule 3 requires the workload-path steady state to break.
+    - **Rejected:** experiment-labelled values such as an image named for the benchmark. They would leak ground truth through `get_deployment` and events.
+
+### k8sgpt (`056e95171`)
+
+- **Q: what operator-visible wording do these faults produce?**
+  - **Paths:** `pkg/analyzer/service.go`, `pod.go`, `deployment.go`.
+  - **Finding:**
+    - "Service has no endpoints, expected label k=v";
+    - waiting reasons `CrashLoopBackOff` and `ImagePullBackOff`;
+    - `OOMKilled` read from the last termination state;
+    - readiness failures read from `Unhealthy` events;
+    - "Deployment … has N replicas but M are available".
+  - **Consequence:** confirms that the evidence these faults leave is visible through `get_pods`, `get_events` and `get_service` (decision 0023). **Informative only.** No k8sgpt label goes into a SafeOps alert, since alert names stay symptom names (decision 0015).
+
+### toxiproxy (`49299d883`)
+
+- **Q: can it produce HTTP 503, or a latency SafeOps cannot repair?**
+  - **Path:** `README.md`, the Toxics section.
+  - **Finding:** every toxic is TCP-level: latency, down, bandwidth, slow_close, timeout, reset_peer, slicer, limit_data, packet_loss. None writes an HTTP status. As a sidecar it changes the testbed's pod template, and its toxics are in-memory proxy state that a pod restart clears.
+  - **Consequence:** it can't implement `upstream-dependency-503`. As a `network-latency` fallback it would be repairable by `restart_deployment`. **Rejected for both.**
+
+### holmesgpt (`2154132de`)
+
+- No M11A-0 question needed it. Not read.

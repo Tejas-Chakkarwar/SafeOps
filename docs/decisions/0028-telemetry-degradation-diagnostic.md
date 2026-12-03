@@ -325,6 +325,11 @@ Milestone 10 owns three choices: the p95 sample-adequacy rule, `delta` and `fact
   - GitHub's server `createdAt` is 2026-12-02T22:51:54Z.
   - That is before the M10C `start-batch` (about 22:52:20Z), before the first measurement reservation (trial 1, 22:52:52Z) and before the first M10C provider request (trial 1's run, from 22:52:53Z).
   - The issue was not edited afterwards: its `updated_at` equals its `createdAt`.
+  - *Clarification (2026-12-02, Milestone 11A-0 documentation pass; M10 is not reopened and its method is unchanged):*
+    - At M10C closure, issue #1 had `updated_at == createdAt`.
+    - The later post-M10 audit comment (issuecomment-7366688680) changed issue-level `updated_at`.
+    - The original issue body remained unedited.
+    - Subsequent provenance relies on GitHub's body edit history and `lastEditedAt`, not on issue-level `updated_at`.
 - **Why the repository has no earlier copy.** The live records had to be produced on the clean qualified tree, so this file was deliberately not changed before them. The local note records the method's order of events. The public issue gives that order an independent timestamp.
 
 ### 2. Checks run before the lock
