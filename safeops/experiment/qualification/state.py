@@ -18,6 +18,8 @@ States, per family:
 
 from __future__ import annotations
 
+import contextlib
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -46,6 +48,13 @@ NOT_STARTED, STOPPED, REVIEWED, QUALIFIED, INVALIDATED = (
     "qualified",
     "invalidated",
 )
+LOCK_NAME = ".family-run.lock"
+
+
+class QualificationLocked(Exception):
+    """Another family run holds the testbed."""
+
+
 RBAC_SOURCES = (
     "experiment_controller_rbac_expectations",
     "executor_rbac_expectations",
@@ -163,6 +172,7 @@ class CalibrationRecord(_Strict):
     pre_run_clean: bool | None
     pre_run_problems: list[Text]
     steady_state: SteadyState | None
+    delay_applied: bool | None  # Chaos Mesh's record shows D on postgres (0033 §13 "+ D")
     reset_completed: bool | None
     post_run_clean: bool | None
     outcome: P.OutcomeClass
@@ -180,9 +190,20 @@ class CalibrationRecord(_Strict):
             and ss.succeeded >= P.LEG1_MIN_SUCCESSES
         )
         p = []
-        if self.outcome is P.OutcomeClass.PASS and not (passed and self.pre_run_clean is True):
-            p.append("leg 1 passes only on a clean start and >= 297 of 300 (0033 §13)")
-        if self.outcome is P.OutcomeClass.FAULT_FAILURE and (passed or ss is None):
+        if self.outcome is P.OutcomeClass.PASS and not (
+            passed
+            and self.pre_run_clean is True
+            and self.delay_applied is True
+            and self.reset_completed is True
+            and self.post_run_clean is True
+        ):
+            p.append(
+                "leg 1 passes only from a clean start, under the applied delay, with >= 297 of"
+                " 300 and a clean reset after (0033 §13)"
+            )
+        if self.outcome is P.OutcomeClass.FAULT_FAILURE and (
+            passed or ss is None or self.delay_applied is not True
+        ):
             p.append("a failed leg 1 is a measured window short of 297 of 300")
         if self.outcome is not P.OutcomeClass.PASS and not self.detail:
             p.append("a stop preserves why it stopped")
@@ -234,6 +255,31 @@ class QualificationStore:
 
     def write(self, kind: str, ident: str, record) -> Path:
         return persist(record, self.path(kind, ident), KINDS[kind])
+
+    def keep_rejected(self, ident: str, text: str) -> Path:
+        """Keep evidence the harness couldn't validate, outside the evidence set, never lost."""
+        from safeops.experiment.qualification.bundle import write_once
+
+        return write_once(self.root / "rejected" / f"{ident}.json", text)
+
+    @contextlib.contextmanager
+    def lock(self):
+        """One family run at a time on the one testbed. A lock left by a process that died is
+        never broken here: remove it only after confirming no qualification is running."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        path = self.root / LOCK_NAME
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError as exc:
+            raise QualificationLocked(
+                f"another qualification holds {path}; remove it only if none is running"
+            ) from exc
+        try:
+            os.write(fd, f"pid {os.getpid()}\n".encode())
+            os.close(fd)
+            yield
+        finally:
+            path.unlink(missing_ok=True)
 
     def _files(self, base: Path) -> list[Path]:
         if not base.is_dir():
@@ -328,9 +374,12 @@ def family_state(
         if any(r.stop == ref and r.at >= stop[1] for r in reviews):
             return REVIEWED, f"the owner reviewed {ref}"
         return STOPPED, f"stopped at {ref}; an owner review is required (0033 §21)"
+    if commit is None:
+        # Without a clean, readable commit no change since the run can be ruled out (§20.3).
+        return INVALIDATED, "no clean commit to compare against; qualification unconfirmed"
     if infrastructure_id is None or run.infrastructure_id != infrastructure_id:
         return INVALIDATED, "qualified on another infrastructure baseline (0033 §A4)"
-    if commit is not None and run.commit_sha != commit:
+    if run.commit_sha != commit:
         inv = invalidation(run.commit_sha) if invalidation is not None else None
         scoped = {f for r in all_reviews if r.at >= run.started_at for f in r.requalify}
         if inv is None or family in inv.families or family in scoped:

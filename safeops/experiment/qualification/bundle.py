@@ -256,6 +256,7 @@ class SeedBundle(_Strict):
     finished_at: datetime
     commit_sha: Text | None
     tree_clean: bool
+    family_commit: Text | None  # the family run's commit, which item 1 also requires
     unit: Unit
     bad_image_preflight: BadImagePreflightEvidence | None
     injection_error: Text | None
@@ -358,9 +359,9 @@ def derive_items(b) -> dict[int, ItemStatus]:
 
     v, sym, att = b.fault_verification, b.emitted_symptom, b.attribution
     out: dict[int, ItemStatus] = {}
-    out[1] = (
-        "pass" if (b.commit_sha and COMMIT.fullmatch(b.commit_sha) and b.tree_clean) else "fail"
-    )
+    on_surface = bool(b.commit_sha and COMMIT.fullmatch(b.commit_sha) and b.tree_clean)
+    same_run = b.family_commit is None or b.commit_sha == b.family_commit
+    out[1] = "pass" if on_surface and same_run else "fail"
     out[2] = {None: "not_reached", True: "pass", False: "fail"}[b.reset.pre_run_clean]
     if b.fault is not None:
         expected = variant_index(b.seed, _n_variants(b.fault_id))
@@ -523,7 +524,11 @@ def bundle_problems(b: SeedBundle) -> list[str]:
             p.append("the alert target is not the verified symptom's")
         if held is not None and a.fired_at != held.observed_at:
             p.append("alert.fired_at is not the held observation's observed_at")
-    if all(derived[n] == "pass" for n in (11, 12, 13, 14)) and a is None:
+    invalid_alert = (b.outcome.outcome, b.outcome.cause) == (
+        P.OutcomeClass.HARNESS_DEFECT,
+        "component_invalid",
+    )
+    if all(derived[n] == "pass" for n in (11, 12, 13, 14)) and a is None and not invalid_alert:
         p.append("a valid alert was emitted but not kept as the V4 component")
     if b.remediation is not None and b.alert_emitted is None:
         p.append("remediation follows the alert")

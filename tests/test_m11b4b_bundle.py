@@ -104,6 +104,7 @@ def test_the_bundle_holds_exactly_the_20_1_evidence():
         # §20.1: the commit SHA and the tree-clean flag
         "commit_sha",
         "tree_clean",
+        "family_commit",  # item 1 also needs the family run's commit
         # §20.1: the V4 components, validated by 0034's component rules
         "unit",
         "fault",

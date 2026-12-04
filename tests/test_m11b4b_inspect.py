@@ -85,7 +85,13 @@ def test_the_pulling_check_reads_this_seed_s_events_only():
     new = event("new", 1, reason="Started", message="Started container payment")
     ctx, _ = ctx_for(by_verb({("get", "events"): listing(old, new)}))
     out = I.pulling_check(ctx, "testbed", LOAD_START, PAUSE)
-    assert out == {"reference": PAUSE, "events_read": 1, "pulling_events": [], "complete": True}
+    assert out == {
+        "reference": PAUSE,
+        "events_read": 1,
+        "pulling_event_count": 0,
+        "pulling_events": [],
+        "complete": True,
+    }
 
 
 def test_an_unreadable_event_list_is_unavailable_never_a_pass():
@@ -337,3 +343,26 @@ def test_the_markers_are_the_testbed_s_exact_messages():
     service = (Path(__file__).resolve().parent.parent / "testbed/app/service.py").read_text()
     for message in (P.GATEWAY_TIMEOUT_MESSAGE, *P.DATABASE_FAILURE_MESSAGES):
         assert f'"{message}"' in service
+
+
+def test_pulling_evidence_is_bounded_but_counted():
+    events = [
+        event(f"e{i}", 1, reason="Pulling", message=f'Pulling image "{PAUSE}"') for i in range(150)
+    ]
+    ctx, _ = ctx_for(by_verb({("get", "events"): listing(*events)}))
+    out = I.pulling_check(ctx, "testbed", LOAD_START, PAUSE)
+    assert out["pulling_event_count"] == 150 and len(out["pulling_events"]) == I.MAX_LISTED
+    assert len(str(out)) < 64_000
+
+
+def test_delay_applied_reads_chaos_mesh_s_record():
+    from tests.m11b3_fakes import TOPOLOGY
+    from tests.test_m11b4a_production_v4 import ProductionCluster
+
+    cluster = ProductionCluster()
+    obj = {"kind": "NetworkChaos", "metadata": {"name": CHAOS, "namespace": "testbed"}}
+    cluster.chaos[("NetworkChaos", CHAOS)] = obj
+    assert I.delay_applied(cluster, CHAOS, "testbed", TOPOLOGY)["delay_still_applied"] is True
+    cluster.status = {}
+    with pytest.raises(I.InspectionUnavailable):
+        I.delay_applied(cluster, CHAOS, "testbed", TOPOLOGY)

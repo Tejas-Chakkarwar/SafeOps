@@ -606,7 +606,7 @@ def test_every_stop_class_stops_the_family_with_no_next_or_replacement_seed(
     real = h.run_seed
     seen = []
 
-    def run_seed_(family, fault_id, seed, family_run_id):
+    def run_seed_(family, fault_id, seed, family_run_id, **kw):
         seen.append((fault_id, seed))
         if (fault_id, seed) == ("bad-deployment-config", 1):
             if setup == "fault":
@@ -615,7 +615,7 @@ def test_every_stop_class_stops_the_family_with_no_next_or_replacement_seed(
                 _lying(rig, variant_id="payment-url-wrong-service")
             else:
                 rig.environment.pre_clean = False
-        b = real(family, fault_id, seed, family_run_id)
+        b = real(family, fault_id, seed, family_run_id, **kw)
         rig.recovers["bad-deployment-config"] = True
         rig.environment.pre_clean = True
         rig.injector.inject = type(rig.injector).inject.__get__(rig.injector)
@@ -847,10 +847,10 @@ def test_a_failed_leg_1_stops_c4_before_db_pool(tmp_path, monkeypatch):
     rig = _c4(tmp_path, monkeypatch)
     real = rig.harness.db_pool_leg1
 
-    def failing(run_id):
+    def failing(run_id, **kw):
         rig.workload.baseline = 250
         try:
-            return real(run_id)
+            return real(run_id, **kw)
         finally:
             rig.workload.baseline = None
 
@@ -1082,7 +1082,7 @@ def test_an_interrupted_family_run_needs_a_review(tmp_path, monkeypatch):
     rig = family_rig(tmp_path)
     h = rig.harness
 
-    def boom(*a):
+    def boom(*a, **kw):
         raise KeyboardInterrupt
 
     real = h.run_seed
@@ -1125,3 +1125,250 @@ def test_the_unsettled_post_fault_snapshot_is_recorded_and_attribution_still_run
     b = rig.harness.run_seed("C3", "pod-failure", 0, RUN)
     assert b.postfault_settledness.settled is False  # decision 0038's owner amendment
     assert b.attribution.status == "verified" and b.outcome.outcome is OK
+
+
+# --- adversarial-review fixes (74cd685) -----------------------------------------------------------
+
+
+def test_an_alert_v4_refuses_is_kept_as_a_harness_defect_not_lost(tmp_path, monkeypatch):
+    passing_evidence(monkeypatch)
+    rig = Rig(tmp_path)
+    real = rig.harness.alerts.build_alert
+    rig.harness.alerts = type("A", (), {})()
+    naive = {"fired_at": "2026-12-03T12:00:00"}  # the five fields, but not an aware time
+    rig.harness.alerts.build_alert = lambda v: _Alert({**real(v).to_dict(), **naive})
+    b = rig.harness.run_seed("C1", "bad-deployment-config", 0, RUN)
+    assert (b.outcome.outcome, b.outcome.cause) == (HARNESS, "component_invalid")
+    assert all(items(b)[n] == "pass" for n in (11, 12, 13, 14)) and b.alert is None
+    assert load(rig.store.seed_path(b), SeedBundle) == b
+
+
+def test_a_bundle_the_harness_can_t_validate_is_kept_and_stops_the_family(tmp_path, mp):
+    from safeops.experiment.qualification import bundle as B
+    from safeops.experiment.qualification.bundle import BundleWriteError
+
+    passing_evidence(mp)
+    rig = family_rig(tmp_path)
+    mp.setattr(B, "bundle_problems", lambda b: ["a rule the harness broke"])
+    with pytest.raises(BundleWriteError, match="kept at"):
+        rig.harness.run_family("C1", rig.harness.global_preflight())
+    (kept,) = (rig.store.root / "rejected").glob("*.json")
+    assert json.loads(kept.read_text())["fault_id"] == "bad-deployment-config"
+    mp.undo()
+    passing_evidence(mp)
+    assert rig.harness.state("C1")[0] == STOPPED
+
+
+@pytest.mark.parametrize("where", ["pvc", "residue", "verify"])
+def test_an_unreadable_cleanup_verdict_is_an_environment_stop(where, tmp_path, monkeypatch):
+    passing_evidence(monkeypatch)
+    fault_id = "upstream-dependency-failure" if where != "residue" else "network-latency"
+    rig = Rig(tmp_path, fault_id)
+    if where == "pvc":
+        reads = iter([{"name": "data-postgres-0", "uid": "u1", "phase": "Bound"}])
+
+        def pvc(k, ns):
+            try:
+                return next(reads)
+            except StopIteration:
+                raise I.InspectionUnavailable("pvc: timed out") from None
+
+        monkeypatch.setattr(I, "pvc_identity", pvc)
+    elif where == "residue":
+
+        def broken():
+            raise RuntimeError("node unreachable")
+
+        rig.environment._nodes = lambda: type("N", (), {"residue": staticmethod(broken)})()
+    else:
+        real = rig.environment.verify_clean_state
+
+        def verify():
+            if getattr(rig.environment, "post_phase", False):
+                raise RuntimeError("api timeout")
+            return real()
+
+        rig.environment.verify_clean_state = verify
+    b = rig.harness.run_seed(P.family_of(fault_id), fault_id, 0, RUN)
+    assert (b.outcome.outcome, b.outcome.cause) == (ENV, "infrastructure_failure")
+    assert b.outcome.counts_against_fault is False
+
+
+def test_a_genuine_pvc_change_still_fails_the_fault(tmp_path, monkeypatch):
+    before = {"name": "data-postgres-0", "uid": "u1", "phase": "Bound"}
+    after = {"name": "data-postgres-0", "uid": "u2", "phase": "Bound"}
+    _, b = run_seed(
+        tmp_path, monkeypatch, "upstream-dependency-failure", evidence={"pvc": [before, after]}
+    )
+    assert b.outcome.outcome is FAULT and b.outcome.counts_against_fault
+
+
+def _injected_into(pod: str) -> dict:
+    records = [{"id": f"testbed/{pod}", "selectorKey": ".", "phase": "Injected"}]
+    return {"experiment": {"containerRecords": records}}
+
+
+def test_leg_3_reads_the_delay_as_chaos_mesh_applied_it(tmp_path, monkeypatch):
+    rig, b = run_seed(tmp_path, monkeypatch, "db-pool-exhaustion")
+    leg3 = next(c for c in b.per_fault_checks if c.check == P.DB_POOL_LEG_3).evidence
+    assert leg3["applied_to"] == ["postgres"] and leg3["delay_still_applied"] is True
+    # the delay reached another pod: leg 3 isn't "+ D"
+    passing_evidence(monkeypatch)
+    rig = Rig(tmp_path / "other", "db-pool-exhaustion")
+    rig.cluster.status = _injected_into("orders-6d9f-abcde")
+    b = rig.harness.run_seed("C4", "db-pool-exhaustion", 0, RUN)
+    assert b.outcome.cause == f"check:{P.DB_POOL_LEG_3}" and b.outcome.outcome is FAULT
+
+
+def test_an_unreadable_leg_3_delay_is_an_environment_stop(tmp_path, monkeypatch):
+    passing_evidence(monkeypatch)
+    rig = Rig(tmp_path, "db-pool-exhaustion")
+    rig.cluster.status = {}  # not yet reconciled: no evidence either way
+    b = rig.harness.run_seed("C4", "db-pool-exhaustion", 0, RUN)
+    assert (b.outcome.outcome, b.outcome.cause) == (ENV, "infrastructure_failure")
+
+
+@pytest.mark.parametrize("status", [{}, "other"])
+def test_leg_1_never_passes_without_the_delay_on_postgres(status, tmp_path):
+    rig = Rig(tmp_path, "db-pool-exhaustion")
+    rig.cluster.status = _injected_into("orders-6d9f-abcde") if status == "other" else status
+    rec = rig.harness.db_pool_leg1(RUN)
+    assert rec.outcome is ENV and rec.delay_applied in (None, False)
+    assert rig.workload.calls.count("stop") == 1
+
+
+def test_leg_1_records_the_applied_delay_when_it_passes(tmp_path):
+    rec = Rig(tmp_path, "db-pool-exhaustion").harness.db_pool_leg1(RUN)
+    assert rec.outcome is OK and rec.delay_applied is True
+
+
+@pytest.mark.parametrize("cleanup", ["dirty", "raises"])
+def test_leg_1_never_passes_on_an_unverified_cleanup(cleanup, tmp_path):
+    rig = Rig(tmp_path, "db-pool-exhaustion")
+    env = rig.environment
+    real_reset = env.reset_environment
+    resets = []
+
+    def reset():
+        resets.append(1)
+        if len(resets) == 2 and cleanup == "raises":
+            raise RuntimeError("sweep timed out")
+        real_reset()
+
+    env.reset_environment = reset
+    real_verify = env.verify_clean_state
+    env.verify_clean_state = lambda: (
+        type(real_verify())(False, ("NetworkChaos still present",))
+        if len(resets) == 2 and cleanup == "dirty"
+        else real_verify()
+    )
+    rec = rig.harness.db_pool_leg1(RUN)
+    assert rec.outcome is ENV and rec.cause == "cleanup"
+
+
+def test_a_leg_1_pass_needs_a_clean_cleanup_in_the_record_too(tmp_path):
+    from safeops.experiment.qualification.state import CalibrationRecord
+
+    rec = Rig(tmp_path, "db-pool-exhaustion").harness.db_pool_leg1(RUN)
+    data = json.loads(rec.model_dump_json())
+    for field, value in (("post_run_clean", False), ("delay_applied", None)):
+        with pytest.raises(ValueError, match="leg 1 passes only"):
+            CalibrationRecord.model_validate_json(json.dumps({**data, field: value}))
+
+
+def test_leg_1_stops_a_load_whose_start_response_was_lost(tmp_path):
+    rig = Rig(tmp_path, "db-pool-exhaustion")
+
+    def lost():
+        rig.workload.calls.append("start")
+        raise TimeoutError("control response lost")
+
+    rig.workload.start_workload = lost
+    rec = rig.harness.db_pool_leg1(RUN)
+    assert rec.outcome is ENV and rig.workload.calls[-1] == "stop"
+
+
+def test_leg_1_never_stops_someone_else_s_load(tmp_path):
+    from safeops.environment.workload import WorkloadGeneratorBusy
+
+    rig = Rig(tmp_path, "db-pool-exhaustion")
+
+    def busy():
+        raise WorkloadGeneratorBusy("already running")
+
+    rig.workload.start_workload = busy
+    assert rig.harness.db_pool_leg1(RUN).outcome is ENV
+    assert "stop" not in rig.workload.calls
+
+
+def test_a_seed_on_another_commit_than_its_family_run_fails_item_1(tmp_path, monkeypatch):
+    passing_evidence(monkeypatch)
+    rig = Rig(tmp_path)
+    b = rig.harness.run_seed("C1", "bad-deployment-config", 0, RUN, surface="c" * 40)
+    assert items(b)[1] == "fail" and b.family_commit == "c" * 40
+    assert (b.outcome.outcome, b.outcome.cause) == (HARNESS, "surface_not_clean")
+    assert rig.environment.calls == []
+    same = rig.harness.run_seed("C1", "bad-deployment-config", 0, RUN, surface=COMMIT)
+    assert same.outcome.outcome is OK and items(same)[1] == "pass"
+
+
+def test_a_commit_mid_family_run_stops_the_family(tmp_path, monkeypatch):
+    passing_evidence(monkeypatch)
+    rig = family_rig(tmp_path)
+    h = rig.harness
+    real = h.run_seed
+    count = []
+
+    def moving(*a, **kw):
+        count.append(1)
+        if len(count) == 2:
+            rig.source = ("d" * 40, True)  # someone committed between seeds
+        return real(*a, **kw)
+
+    h.run_seed = moving
+    result = h.run_family("C1", h.global_preflight())
+    assert result.outcome is HARNESS and len(result.paths) == 2
+
+
+def test_leg_1_on_another_commit_than_its_family_run_is_refused(tmp_path):
+    rig = Rig(tmp_path, "db-pool-exhaustion")
+    rec = rig.harness.db_pool_leg1(RUN, surface="c" * 40)
+    assert rec.outcome is HARNESS and rec.cause == "surface_not_clean"
+
+
+def test_status_on_a_dirty_tree_never_reports_qualified(tmp_path, monkeypatch):
+    passing_evidence(monkeypatch)
+    rig = family_rig(tmp_path)
+    rig.harness.run_family("C1", rig.harness.global_preflight())
+    rig.source = (None, False)
+    assert rig.harness.state("C1")[0] == INVALIDATED
+
+
+def test_a_family_run_holds_the_testbed_lock_and_releases_it(tmp_path, monkeypatch):
+    passing_evidence(monkeypatch)
+    rig = family_rig(tmp_path)
+    h = rig.harness
+    lock = rig.store.root / ".family-run.lock"
+    real = h.run_seed
+    held = []
+
+    def watching(*a, **kw):
+        held.append(lock.exists())
+        return real(*a, **kw)
+
+    h.run_seed = watching
+    with rig.store.lock():
+        with pytest.raises(QualificationRefused, match="holds"):
+            h.run_family("C1", h.global_preflight())
+    assert h.run_family("C1", h.global_preflight()).outcome is OK
+    assert held and all(held) and not lock.exists()
+
+
+def test_a_lock_left_behind_is_never_broken_by_the_harness(tmp_path, monkeypatch):
+    passing_evidence(monkeypatch)
+    rig = family_rig(tmp_path)
+    rig.store.root.mkdir(parents=True, exist_ok=True)
+    (rig.store.root / ".family-run.lock").write_text("pid 1\n")
+    with pytest.raises(QualificationRefused, match="remove it only if none is running"):
+        rig.harness.run_family("C1", rig.harness.global_preflight())
+    assert (rig.store.root / ".family-run.lock").exists()

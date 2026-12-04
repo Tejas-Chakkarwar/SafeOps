@@ -280,6 +280,7 @@ def passing_evidence(monkeypatch, *, overrides: dict | None = None) -> dict:
         return overrides.get(("pulling", ref)) or {
             "reference": ref,
             "events_read": 3,
+            "pulling_event_count": 0,
             "pulling_events": [],
             "complete": True,
         }
@@ -402,9 +403,9 @@ class FamilyHarness(QualificationHarness):
 
     rig: Rig
 
-    def run_seed(self, family, fault_id, seed, family_run_id):
+    def run_seed(self, family, fault_id, seed, family_run_id, **kw):
         self.rig.use_fault(fault_id)
-        return super().run_seed(family, fault_id, seed, family_run_id)
+        return super().run_seed(family, fault_id, seed, family_run_id, **kw)
 
 
 def family_rig(tmp_path: Path, **kw) -> Rig:

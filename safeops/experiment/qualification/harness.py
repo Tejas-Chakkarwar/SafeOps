@@ -26,7 +26,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from safeops.enums import ExecutionStatus
-from safeops.environment.workload import SteadyStateError, check_steady_state
+from safeops.environment.workload import (
+    SteadyStateError,
+    WorkloadGeneratorBusy,
+    check_steady_state,
+)
 from safeops.experiment.qualification import inspect as I
 from safeops.experiment.qualification import protocol as P
 from safeops.experiment.qualification.bundle import (
@@ -47,6 +51,7 @@ from safeops.experiment.qualification.state import (
     DistinctnessGateRecord,
     FamilyRunRecord,
     PreflightRecord,
+    QualificationLocked,
     QualificationStore,
     ReviewRecord,
     family_state,
@@ -269,7 +274,17 @@ class QualificationHarness:
 
     # --- one seed (0033 §20.2 items 1-19 and the per-fault checks) ---------------------------
 
-    def run_seed(self, family: str, fault_id: str, seed: int, family_run_id: str) -> SeedBundle:
+    def run_seed(
+        self,
+        family: str,
+        fault_id: str,
+        seed: int,
+        family_run_id: str,
+        *,
+        surface: str | None = None,
+    ) -> SeedBundle:
+        """One seed. ``surface`` is the family run's commit: a seed on any other commit fails
+        item 1, so one family run never mixes surfaces (0033 §20.2 item 1, §A4)."""
         attempt_id = str(self.new_id())
         commit, clean = self.source()
         b: dict = {
@@ -283,6 +298,7 @@ class QualificationHarness:
             "started_at": self.wall_clock(),
             "commit_sha": commit,
             "tree_clean": clean,
+            "family_commit": surface,
             "unit": {"fault_id": fault_id, "fault_seed": seed, "trial_index": 0},
             "bad_image_preflight": None,
             "injection_error": None,
@@ -313,7 +329,7 @@ class QualificationHarness:
         touched = False
         run = {"loaded": False, "fault": None, "pvc_before": None}
         frozen = self._frozen_problems()
-        if not _on_surface(commit, clean):
+        if not _on_surface(commit, clean) or (surface is not None and commit != surface):
             # Item 1: the acceptance needs the exact tested commit on a clean tree. Nothing is
             # touched: the seed stops here, never "recorded dirty and continued".
             stop = _harness("surface_not_clean", "item 1: not the recorded commit on a clean tree")
@@ -335,13 +351,13 @@ class QualificationHarness:
                         if stop is None:
                             stop = _env("infrastructure_failure", f"stop_workload failed: {exc}")
         if touched:
-            self._cleanup(b, checks, run["fault"], fault_id, run["pvc_before"])
+            unreadable = self._cleanup(b, checks, run["fault"], fault_id, run["pvc_before"])
+            if stop is None and unreadable is not None:
+                stop = unreadable  # missing evidence is an infrastructure stop, not the fault's
         b["finished_at"] = self.wall_clock()
         return self._finish(b, checks, stop)
 
     def _measure(self, b, checks, run, fault_id, seed, attempt_id) -> None:
-        from safeops.environment.workload import WorkloadGeneratorBusy
-
         env, ns = self.environment, self.namespace
         # Item 2: reset, then verify clean (decision 0013).
         try:
@@ -594,9 +610,13 @@ class QualificationHarness:
             name = fault.chaos.name if fault.chaos is not None else None
             try:
                 present = name is not None and name in self.residue.chaos_names()
+                checks[P.DB_POOL_LEG_3] = (
+                    I.delay_applied(self.kubectl, name, self.namespace, self.topology)
+                    if present
+                    else {"chaos_object": name, "applied_to": [], "delay_still_applied": False}
+                )
             except Exception as exc:
-                raise _env("infrastructure_failure", f"chaos read: {exc}") from exc
-            checks[P.DB_POOL_LEG_3] = {"chaos_object": name, "delay_still_applied": present}
+                raise _env("infrastructure_failure", f"delay unreadable: {exc}") from exc
         partial = SeedBundle.model_construct(**_partial(b))
         items = derive_items(partial)
         for n in (15, 16):
@@ -608,16 +628,21 @@ class QualificationHarness:
         ):
             raise _fault(f"check:{P.DB_POOL_LEG_3}", f"§13 leg 3: {checks[P.DB_POOL_LEG_3]}")
 
-    def _cleanup(self, b, checks, fault, fault_id, pvc_before) -> None:
-        """Items 17-19 run however the seed ended: reset, verify, residue (and the PVC)."""
+    def _cleanup(self, b, checks, fault, fault_id, pvc_before) -> _Stop | None:
+        """Items 17-19 run however the seed ended: reset, verify, residue (and the PVC).
+
+        A verdict that couldn't be read (verify raised, the PVC or a residue read failed) is
+        recorded as unreadable and returned as an infrastructure stop: missing evidence is
+        never a fault failure. A reset that doesn't complete stays item 17's failure."""
         env = self.environment
+        unreadable: _Stop | None = None
         try:
             env.reset_environment()
             b["reset"]["reset_completed"] = True
         except Exception as exc:
             b["reset"]["reset_completed"] = False
             b["reset"]["reset_error"] = f"{type(exc).__name__}: {exc}"[:4000]
-            return
+            return None
         try:
             post = env.verify_clean_state()
             b["reset"]["post_run_clean"] = bool(post.clean)
@@ -625,24 +650,28 @@ class QualificationHarness:
         except Exception as exc:
             b["reset"]["post_run_clean"] = False
             b["reset"]["post_run_problems"] = [f"{type(exc).__name__}: {exc}"[:4000]]
+            unreadable = _env("infrastructure_failure", f"post-run verify unreadable: {exc}")
         if fault is None:
-            return  # nothing was injected: no backend residue to attribute
+            return unreadable  # nothing was injected: no backend residue to attribute
         pvc = None
         if fault_id == P.UPSTREAM and pvc_before is not None:
             try:
                 after = I.pvc_identity(self.kubectl, self.namespace)
+                checks[P.PVC_IDENTITY] = {"before": pvc_before, "after": after}
+                pvc = I.pvc_problems(pvc_before, after)
             except I.InspectionUnavailable as exc:
-                after = None
-                pvc = [str(exc)]
-            checks[P.PVC_IDENTITY] = {"before": pvc_before, "after": after}
-            pvc = I.pvc_problems(pvc_before, after) if pvc is None else pvc
+                checks[P.PVC_IDENTITY] = {"before": pvc_before, "after": None}
+                pvc = [f"unreadable: {exc}"[:4000]]
+                unreadable = unreadable or _env("infrastructure_failure", f"PVC unreadable: {exc}")
         try:
             b["residue"] = I.residue_results(self.residue, fault.spec.injection.action, pvc)
         except I.InspectionUnavailable as exc:
             b["residue"] = {
                 "required": list(I.RESIDUE_BY_MECHANISM[fault.spec.injection.action]),
-                "checks": {"unreadable": [str(exc)]},
+                "checks": {"unreadable": [str(exc)[:4000]]},
             }
+            unreadable = unreadable or _env("infrastructure_failure", f"residue unreadable: {exc}")
+        return unreadable
 
     def _finish(self, b, checks, stop: _Stop | None) -> SeedBundle:
         partial = SeedBundle.model_construct(**_partial(b))
@@ -673,7 +702,17 @@ class QualificationHarness:
             "counts_against_fault": P.COUNTS_AGAINST_FAULT[outcome],
             "stops_family": P.stops_family(outcome),
         }
-        bundle = SeedBundle.model_validate_json(json.dumps(b, default=str))
+        text = json.dumps(b, default=str)
+        try:
+            bundle = SeedBundle.model_validate_json(text)
+        except ValueError as exc:
+            # The harness built evidence its own rules refuse: keep it, outside the evidence
+            # set, and fail closed. The family run stays incomplete, so it waits for review.
+            kept = self.store.keep_rejected(b["attempt_id"], text)
+            raise BundleWriteError(
+                f"seed {b['fault_id']}/{b['seed']} produced a bundle that doesn't validate;"
+                f" kept at {kept}: {exc}"[:4000]
+            ) from exc
         self.store.write_seed(bundle)
         return bundle
 
@@ -708,7 +747,7 @@ class QualificationHarness:
         self.store.write("gates", rec.gate_id, rec)
         return rec
 
-    def db_pool_leg1(self, family_run_id: str) -> CalibrationRecord:
+    def db_pool_leg1(self, family_run_id: str, *, surface: str | None = None) -> CalibrationRecord:
         """§20.4 step 1: healthy pool + D, the 15 s warm-up, one steady-state window. The delay is
         db-pool-exhaustion's own frozen construction (0033 §A2), created and swept like it."""
         from safeops.faults.backends import (
@@ -732,6 +771,7 @@ class QualificationHarness:
             "pre_run_clean": None,
             "pre_run_problems": [],
             "steady_state": None,
+            "delay_applied": None,
             "reset_completed": None,
             "post_run_clean": None,
             "outcome": P.OutcomeClass.ENVIRONMENT_STOP,
@@ -740,8 +780,8 @@ class QualificationHarness:
         }
         env, loaded, touched = self.environment, False, False
         try:
-            if not _on_surface(commit, clean):
-                raise _harness("surface_not_clean", "not the recorded commit on a clean tree")
+            if not _on_surface(commit, clean) or (surface is not None and commit != surface):
+                raise _harness("surface_not_clean", "not the family run's commit on a clean tree")
             frozen = self._frozen_problems() + _db_pool_spec_problems(self.injector)
             if frozen:
                 raise _harness("harness_exception", "; ".join(frozen))
@@ -759,10 +799,25 @@ class QualificationHarness:
                 network_delay_chaos(name, self.namespace, "postgres", P.DB_POOL_DELAY_MS),
                 ref,
             )
-            self.workload.start_workload()
-            loaded = True
+            loaded = True  # before the call: a lost response may still have started it
+            try:
+                self.workload.start_workload()
+            except WorkloadGeneratorBusy:
+                loaded = False  # someone else's load: never stopped from here (0009, W5)
+                raise
             steady = self.workload.verify_steady_state()  # the warm-up, then one window
             rec["steady_state"] = _plain_steady(steady)
+            # "+ D": the delay as Chaos Mesh recorded it on postgres, not merely created.
+            try:
+                delay = I.delay_applied(self.kubectl, name, self.namespace, self.topology)
+            except I.InspectionUnavailable as exc:
+                raise _env("infrastructure_failure", f"leg 1 delay unreadable: {exc}") from exc
+            rec["delay_applied"] = delay["delay_still_applied"]
+            if not rec["delay_applied"]:
+                raise _env(
+                    "infrastructure_failure",
+                    f"leg 1 wasn't measured under D: the delay reached {delay['applied_to']}",
+                )
             passed = (
                 steady.state == "complete"
                 and steady.size == steady.scheduled == P.LEG1_ATTEMPTS
@@ -795,7 +850,14 @@ class QualificationHarness:
                 rec["reset_completed"] = True
                 rec["post_run_clean"] = bool(env.verify_clean_state().clean)
             except Exception:
-                rec["reset_completed"] = rec["reset_completed"] or False
+                rec["reset_completed"] = bool(rec["reset_completed"])
+                rec["post_run_clean"] = False
+            if rec["outcome"] is P.OutcomeClass.PASS and not (
+                rec["reset_completed"] and rec["post_run_clean"]
+            ):
+                # A leg 1 that leaves the testbed unverified never lets db-pool start on it.
+                rec["outcome"], rec["cause"] = P.OutcomeClass.ENVIRONMENT_STOP, "cleanup"
+                rec["detail"] = "leg 1 passed, but its reset or post-run verify didn't"
         record = CalibrationRecord.model_validate_json(json.dumps(rec, default=str))
         self.store.write("calibration", cal_id, record)
         return record
@@ -845,7 +907,14 @@ class QualificationHarness:
             preflight_id=preflight.preflight_id,
             review_id=review_id,
         )
-        self.store.write("family-runs", run.family_run_id, run)
+        try:
+            with self.store.lock():  # one family run at a time on the one testbed
+                self.store.write("family-runs", run.family_run_id, run)
+                return self._run_family(family, run)
+        except QualificationLocked as exc:
+            raise QualificationRefused(str(exc)) from exc
+
+    def _run_family(self, family: str, run: FamilyRunRecord) -> FamilyResult:
         paths: list[str] = []
         seeds_done: list[SeedBundle] = []
 
@@ -858,13 +927,15 @@ class QualificationHarness:
                 paths.append(f"gates/{gate.gate_id}.json")
                 if gate.outcome is not P.OutcomeClass.PASS:
                     return stopped(paths[-1], gate.outcome)
-                cal = self.db_pool_leg1(run.family_run_id)
+                cal = self.db_pool_leg1(run.family_run_id, surface=run.commit_sha)
                 paths.append(f"calibration/{cal.calibration_id}.json")
                 if cal.outcome is not P.OutcomeClass.PASS:
                     return stopped(paths[-1], cal.outcome)
             for seed in frozen_seeds(fault_id):
                 try:
-                    bundle = self.run_seed(family, fault_id, seed, run.family_run_id)
+                    bundle = self.run_seed(
+                        family, fault_id, seed, run.family_run_id, surface=run.commit_sha
+                    )
                 except BundleWriteError:
                     raise  # unpersisted evidence: the run stays stopped until reviewed
                 ref = self.store.relative(self.store.seed_path(bundle))

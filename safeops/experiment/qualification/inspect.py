@@ -35,6 +35,7 @@ GATE_TOOLS = (
     "get_configmap",
 )
 EVENTS_MINUTES = 60  # the tools' own maximum window (decision 0023); the floor is the seed's load
+MAX_LISTED = 20  # listed examples per finding; the verdict reads the full count (rule 12)
 
 
 class InspectionUnavailable(Exception):
@@ -125,11 +126,15 @@ def pulling_events(events: list[dict], reference: str) -> list[str]:
 
 
 def pulling_check(ctx, namespace: str, not_before: datetime, reference: str) -> dict:
+    """Bounded: the count of matching events and at most MAX_LISTED of them. Any match is a
+    non-empty list, so the verdict never depends on how many were kept."""
     events = raw_events(ctx, namespace, not_before)
+    found = pulling_events(events, reference)
     return {
         "reference": reference,
         "events_read": len(events),
-        "pulling_events": pulling_events(events, reference),
+        "pulling_event_count": len(found),
+        "pulling_events": found[:MAX_LISTED],
         "complete": True,
     }
 
@@ -140,10 +145,12 @@ def event_leak_check(ctx, namespace: str, identifiers: list[str]) -> dict:
     from safeops.tools import get_events
 
     shown = _guard("get_events", lambda: get_events(ctx, namespace, EVENTS_MINUTES))
+    found = found_in(shown, identifiers)
     return {
-        "identifiers": identifiers,
+        "identifiers": identifiers[:MAX_LISTED],
         "events_shown": shown.get("event_count"),
-        "found": found_in(shown, identifiers),
+        "found": found[:MAX_LISTED],
+        "found_count": len(found),
         "complete": True,
     }
 
@@ -186,7 +193,39 @@ def information_wall_gate(ctx, kubectl, namespace: str, identifiers: list[str]) 
     for name in GATE_TOOLS:
         output = _guard(name, calls[name])
         found += [{"tool": name, "identifier": i} for i in found_in(output, forbidden)]
-    return {"tools": list(GATE_TOOLS), "identifiers": forbidden, "found": found, "complete": True}
+    return {
+        "tools": list(GATE_TOOLS),
+        "identifier_count": len(forbidden),
+        "identifiers": forbidden[:MAX_LISTED],
+        "found": found[:MAX_LISTED],
+        "found_count": len(found),
+        "complete": True,
+    }
+
+
+# --- db-pool's delay, as Chaos Mesh applied it (0033 §13: the same D through every leg) ---------
+
+
+def delay_applied(kubectl, name: str, namespace: str, topology) -> dict:
+    """Whether the named NetworkChaos delays postgres's pods, read from Chaos Mesh's own record
+    of it (status.experiment.containerRecords, phase Injected), through the reader A4 uses
+    (attribution.network_delay_evidence; decision 0038 §2). The object existing isn't enough:
+    a delay that never reached the pod would let "healthy pool + D" pass without D. A status
+    that can't be read as Chaos Mesh writes it is unavailable, never "applied"."""
+    from safeops.faults.attribution import network_delay_evidence
+    from safeops.faults.backends import NETWORK_CHAOS
+
+    obj = _guard("networkchaos", lambda: kubectl.get_json(NETWORK_CHAOS[1], name, "-n", namespace))
+    pods = _guard("pods", lambda: kubectl.get_json("pods", "-n", namespace)["items"])
+    rs = _guard("replicasets", lambda: kubectl.get_json("replicasets", "-n", namespace)["items"])
+    owners = network_delay_evidence(obj, pods, rs, topology, namespace).network_delay_applied_to
+    if owners is None:
+        raise InspectionUnavailable(f"NetworkChaos {name}: no readable Chaos Mesh record")
+    return {
+        "chaos_object": name,
+        "applied_to": sorted(owners),
+        "delay_still_applied": set(owners) == {"postgres"},
+    }
 
 
 # --- upstream-dependency-failure's data preservation (0033 §16, §20.2) ----------------------------

@@ -9164,9 +9164,9 @@ kills = [
     "tests/test_m11b4b_bundle.py::test_item_1_follows_the_commit_and_the_tree",
 ]
 old = '''
-        "pass" if (b.commit_sha and COMMIT.fullmatch(b.commit_sha) and b.tree_clean) else "fail"'''
+    on_surface = bool(b.commit_sha and COMMIT.fullmatch(b.commit_sha) and b.tree_clean)'''
 new = '''
-        "pass" if (b.commit_sha and COMMIT.fullmatch(b.commit_sha)) else "fail"'''
+    on_surface = bool(b.commit_sha and COMMIT.fullmatch(b.commit_sha))'''
 
 [[mutant]]
 id = "M11B4B-4"
@@ -10167,3 +10167,249 @@ new = '''
         if not postfault.settled:
             raise _harness("harness_exception", "unsettled")
 '''
+
+[[mutant]]
+id = "M11B4B-76"
+source = "0039 M11B-4b review §1: unreadable cleanup evidence is an environment stop"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the cleanup stop is applied"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_an_unreadable_cleanup_verdict_is_an_environment_stop[pvc]",
+]
+old = '''
+            if stop is None and unreadable is not None:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M11B4B-77"
+source = "0039 M11B-4b review §1: a post-run verify that raises is unreadable"
+target = "safeops/experiment/qualification/harness.py"
+guard = "verify raising stops as environment"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_an_unreadable_cleanup_verdict_is_an_environment_stop[verify]",
+]
+old = '''
+            unreadable = _env("infrastructure_failure", f"post-run verify unreadable: {exc}")'''
+new = '''
+            unreadable = None'''
+
+[[mutant]]
+id = "M11B4B-78"
+source = "0039 M11B-4b review §1: an unreadable residue check is unreadable"
+target = "safeops/experiment/qualification/harness.py"
+guard = "residue raising stops as environment"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_an_unreadable_cleanup_verdict_is_an_environment_stop[residue]",
+]
+old = '''
+            unreadable = unreadable or _env("infrastructure_failure", f"residue unreadable: {exc}")'''
+new = '''
+            unreadable = unreadable'''
+
+[[mutant]]
+id = "M11B4B-79"
+source = "0039 M11B-4b review §2: a bundle the harness can't validate is kept"
+target = "safeops/experiment/qualification/harness.py"
+guard = "keep_rejected keeps the raw evidence"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_bundle_the_harness_can_t_validate_is_kept_and_stops_the_family",
+]
+old = '''
+            kept = self.store.keep_rejected(b["attempt_id"], text)'''
+new = '''
+            kept = "nowhere"'''
+
+[[mutant]]
+id = "M11B4B-80"
+source = "0039 M11B-4b review §2: an alert AlertV4 refuses is a keepable harness defect"
+target = "safeops/experiment/qualification/bundle.py"
+guard = "component_invalid is allowed"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_an_alert_v4_refuses_is_kept_as_a_harness_defect_not_lost",
+]
+old = '''
+ and a is None and not invalid_alert:'''
+new = '''
+ and a is None:'''
+
+[[mutant]]
+id = "M11B4B-81"
+source = "0039 M11B-4b review §2: stored Pulling evidence is bounded"
+target = "safeops/experiment/qualification/inspect.py"
+guard = "at most MAX_LISTED examples"
+kills = [
+    "tests/test_m11b4b_inspect.py::test_pulling_evidence_is_bounded_but_counted",
+]
+old = '''
+        "pulling_events": found[:MAX_LISTED],'''
+new = '''
+        "pulling_events": found,'''
+
+[[mutant]]
+id = "M11B4B-82"
+source = "0039 M11B-4b review §3: leg 3 reads Chaos Mesh's record"
+target = "safeops/experiment/qualification/harness.py"
+guard = "leg 3's delay is read, not assumed"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_leg_3_reads_the_delay_as_chaos_mesh_applied_it",
+]
+old = '''
+                    I.delay_applied(self.kubectl, name, self.namespace, self.topology)
+                    if present'''
+new = '''
+                    {"chaos_object": name, "applied_to": ["postgres"], "delay_still_applied": True}
+                    if present'''
+
+[[mutant]]
+id = "M11B4B-83"
+source = "0039 M11B-4b review §3: the delay is postgres's only"
+target = "safeops/experiment/qualification/inspect.py"
+guard = "applied to exactly postgres"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_leg_3_reads_the_delay_as_chaos_mesh_applied_it",
+]
+old = '''
+        "delay_still_applied": set(owners) == {"postgres"},'''
+new = '''
+        "delay_still_applied": bool(owners),'''
+
+[[mutant]]
+id = "M11B4B-84"
+source = "0039 M11B-4b review §3: leg 1 needs the applied delay"
+target = "safeops/experiment/qualification/harness.py"
+guard = "leg 1 refuses a missing delay"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_leg_1_never_passes_without_the_delay_on_postgres[other]",
+]
+old = '''
+            if not rec["delay_applied"]:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M11B4B-85"
+source = "0039 M11B-4b review §3: leg 1's PASS needs the applied delay in the record"
+target = "safeops/experiment/qualification/state.py"
+guard = "the record rule"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_leg_1_pass_needs_a_clean_cleanup_in_the_record_too",
+]
+old = '''
+            and self.delay_applied is True
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M11B4B-86"
+source = "0039 M11B-4b review §3: leg 1 needs a verified cleanup"
+target = "safeops/experiment/qualification/harness.py"
+guard = "a dirty cleanup stops leg 1"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_leg_1_never_passes_on_an_unverified_cleanup[dirty]",
+]
+old = '''
+            if rec["outcome"] is P.OutcomeClass.PASS and not ('''
+new = '''
+            if False and not ('''
+
+[[mutant]]
+id = "M11B4B-87"
+source = "0039 M11B-4b review §3: leg 1's PASS needs a clean post-run verify in the record"
+target = "safeops/experiment/qualification/state.py"
+guard = "the record rule"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_leg_1_pass_needs_a_clean_cleanup_in_the_record_too",
+]
+old = '''
+            and self.post_run_clean is True
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M11B4B-88"
+source = "0039 M11B-4b review §4: leg 1 stops a load whose start response was lost"
+target = "safeops/experiment/qualification/harness.py"
+guard = "loaded before the start call"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_leg_1_stops_a_load_whose_start_response_was_lost",
+]
+old = '''
+            loaded = True  # before the call: a lost response may still have started it
+            try:'''
+new = '''
+            loaded = False  # before the call: a lost response may still have started it
+            try:'''
+
+[[mutant]]
+id = "M11B4B-89"
+source = "0039 M11B-4b review §4: a seed is pinned to its family run's commit"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the seed's surface check"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_seed_on_another_commit_than_its_family_run_fails_item_1",
+]
+old = '''
+        if not _on_surface(commit, clean) or (surface is not None and commit != surface):
+            # Item 1'''
+new = '''
+        if not _on_surface(commit, clean):
+            # Item 1'''
+
+[[mutant]]
+id = "M11B4B-90"
+source = "0039 M11B-4b review §4: item 1 reads the family run's commit"
+target = "safeops/experiment/qualification/bundle.py"
+guard = "item 1's same-run term"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_seed_on_another_commit_than_its_family_run_fails_item_1",
+]
+old = '''
+    same_run = b.family_commit is None or b.commit_sha == b.family_commit'''
+new = '''
+    same_run = True'''
+
+[[mutant]]
+id = "M11B4B-91"
+source = "0039 M11B-4b review §4: leg 1 is pinned to its family run's commit"
+target = "safeops/experiment/qualification/harness.py"
+guard = "leg 1's surface check"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_leg_1_on_another_commit_than_its_family_run_is_refused",
+]
+old = '''
+            if not _on_surface(commit, clean) or (surface is not None and commit != surface):
+                raise _harness("surface_not_clean", "not the family run's commit'''
+new = '''
+            if not _on_surface(commit, clean):
+                raise _harness("surface_not_clean", "not the family run's commit'''
+
+[[mutant]]
+id = "M11B4B-92"
+source = "0039 M11B-4b review §4: a dirty tree never reports QUALIFIED"
+target = "safeops/experiment/qualification/state.py"
+guard = "no comparison, no qualification"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_status_on_a_dirty_tree_never_reports_qualified",
+]
+old = '''
+    if commit is None:
+        # Without a clean'''
+new = '''
+    if False:
+        # Without a clean'''
+
+[[mutant]]
+id = "M11B4B-93"
+source = "0039 M11B-4b review §4: one family run at a time"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the run holds the store lock"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_family_run_holds_the_testbed_lock_and_releases_it",
+]
+old = '''
+            with self.store.lock():  # one family run at a time on the one testbed'''
+new = '''
+            with memoryview(b""):  # one family run at a time on the one testbed'''
