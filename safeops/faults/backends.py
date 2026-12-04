@@ -288,8 +288,28 @@ def pod_failure_chaos(name: str, namespace: str, app: str, duration_s: int) -> d
 
 
 def _delete_chaos(kubectl, ref: ChaosRef) -> None:
-    """Delete exactly the run's Chaos object, through the reset sweep's delete grant."""
+    """Delete exactly the run's Chaos object, through the reset sweep's delete grant. Absent
+    is fine (Kubectl.delete ignores not-found)."""
     kubectl.delete(ref.resource, ref.kind, ref.name, ref.namespace)
+
+
+def _create_chaos(kubectl, obj: dict, ref: ChaosRef) -> None:
+    """Create the run's Chaos object. A create can be stored by the server before its error (a
+    timeout after apply), leaving a delay or a pod failure behind an injection reported failed.
+    So a failed create is undone: the run's own, named object is deleted (not-found is fine),
+    and the original failure is re-raised (decision 0038 §3; issue #8's reasoning)."""
+    try:
+        kubectl.create([obj])
+    except Exception as exc:
+        _compensate(
+            exc,
+            [
+                (
+                    "delete the run's Chaos object if the create landed",
+                    lambda: _delete_chaos(kubectl, ref),
+                )
+            ],
+        )
 
 
 # --- the bad-image gates (0033 §11, §A3) ------------------------------------------------------
@@ -678,7 +698,7 @@ class PodFailure(_ChaosBackend):
         ref = ChaosRef(*POD_CHAOS, self._name(), self._ns)
         backend = self.chaos_ref()
         obj = pod_failure_chaos(ref.name, self._ns, mechanism.target.app, variant.duration_s)
-        self._k.create([obj])
+        _create_chaos(self._k, obj, ref)
         return Applied((backend,), chaos=ref)
 
 
@@ -690,7 +710,7 @@ class PostgresNetworkDelay(_ChaosBackend):
         ref = ChaosRef(*NETWORK_CHAOS, self._name(), self._ns)
         backend = self.chaos_ref()
         obj = network_delay_chaos(ref.name, self._ns, mechanism.target.app, variant.delay_ms)
-        self._k.create([obj])
+        _create_chaos(self._k, obj, ref)
         return Applied((backend,), chaos=ref)
 
 
@@ -747,8 +767,15 @@ class PoolWithPostgresDelay(_ChaosBackend):
 
     def _restore_and_restart(self, injected: str) -> None:
         """Step 3's compensation: the healthy pool size back, then one more orders restart, so
-        no pod started by an uncertain step-3 restart keeps the injected value."""
-        self._set_pool(injected, DB_POOL_HEALTHY)
+        no pod started by an uncertain step-3 restart keeps the injected value. A restore that
+        errors may still have been stored (a timeout after apply): it is read back, and if the
+        healthy value is there the restart still runs (decision 0038 §3)."""
+        try:
+            self._set_pool(injected, DB_POOL_HEALTHY)
+        except Exception:
+            _, current = self._read_pool()
+            if current != DB_POOL_HEALTHY:
+                raise
         self._restart()
 
     def _restore_if_written(self, injected: str) -> None:
@@ -771,8 +798,8 @@ class PoolWithPostgresDelay(_ChaosBackend):
                 f" {DB_POOL_HEALTHY!r}: no-op or not the desired state"
             )
         chaos = network_delay_chaos(ref.name, self._ns, mechanism.target.app, variant.delay_ms)
-        # Step 1. A failure here leaves nothing to compensate.
-        self._k.create([chaos])
+        # Step 1. A create that may have landed before its error is deleted again.
+        _create_chaos(self._k, chaos, ref)
         # Step 2.
         try:
             self._set_pool(DB_POOL_HEALTHY, injected)

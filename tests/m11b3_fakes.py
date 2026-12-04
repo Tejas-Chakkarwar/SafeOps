@@ -130,6 +130,9 @@ class FakeCluster:
         self.sent.append(copy.deepcopy(obj))
         self._maybe_fail(key)
         self.chaos[(obj["kind"], obj["metadata"]["name"])] = obj
+        exc = self.fail_after.pop(key, None)
+        if exc is not None:
+            raise exc
 
     def delete(self, resource: str, kind: str, name: str, namespace: str, timeout_s=180) -> None:
         assert namespace == "testbed"

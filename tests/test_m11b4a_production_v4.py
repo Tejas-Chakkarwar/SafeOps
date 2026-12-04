@@ -33,7 +33,7 @@ from safeops.environment.snapshot import Snapshot
 from safeops.environment.workload import WindowMeasurement, load_workload_settings
 from safeops.experiment import records as records_module
 from safeops.experiment.records import RecordWriteError, load_record
-from safeops.experiment.runner import AttributionUnverified, RunUnit
+from safeops.experiment.runner import AttributionUnverified, InjectionProvenanceMismatch, RunUnit
 from safeops.experiment.schema import (
     SCHEMA_VERSION,
     RecordValidationError,
@@ -44,7 +44,7 @@ from safeops.experiment.schema import (
     validate_record_json,
 )
 from safeops.faults.attribution import InjectionEvidence, network_delay_evidence
-from safeops.faults.injector import FaultBackendRef, InjectedFault
+from safeops.faults.injector import FaultBackendRef
 from safeops.faults.mechanisms import (
     CHAOS_NAME_PREFIX,
     MECHANISMS,
@@ -405,10 +405,34 @@ CONTRADICTIONS = {
 @pytest.mark.parametrize(
     ("fault_id", "edit", "match"), CONTRADICTIONS.values(), ids=CONTRADICTIONS.keys()
 )
-def test_the_writer_refuses_a_contradicting_injection_before_writing(
+def test_a_contradicting_injection_is_refused_at_inject_before_the_agent(
     fault_id, edit, match, tmp_path
 ) -> None:
+    """Decision 0038 §1: the 0034 §3.4 check runs as soon as the injection returns, so a
+    contradicting result never reaches the agent or the provider. The run is a pre-agent
+    injection_failed discard, and no fault is recorded as injected."""
     r = _lying(tmp_path, fault_id, edit)
+    with pytest.raises(InjectionProvenanceMismatch, match="contradicts its spec and seed") as exc:
+        r.run(RunUnit(fault_id, 0, 0))
+    assert exc.match(match)
+    assert r.agent.contexts == [] and r.alerts.calls == []
+    (rec,) = _records(tmp_path)
+    assert rec["discard_reason"]["stage"] == "inject"
+    assert rec["discard_reason"]["cause"] == "injection_failed"
+    assert rec["fault"] is None and rec["provenance"]["fault_backends"] is None
+    assert rec["fault_verification"] is None and rec["model_calls"] == []
+
+
+@pytest.mark.parametrize(
+    ("fault_id", "edit", "match"), CONTRADICTIONS.values(), ids=CONTRADICTIONS.keys()
+)
+def test_the_writer_still_refuses_a_contradicting_injection_before_writing(
+    fault_id, edit, match, tmp_path
+) -> None:
+    """The writer's own check is the last line (0034 §3.4 rule 2): with the runner's check
+    bypassed, the record is still refused before anything is written."""
+    r = _lying(tmp_path, fault_id, edit)
+    r._require_consistent_injection = lambda fault, unit, run_id: None
     with pytest.raises(RecordValidationError, match="contradicts its spec and seed") as exc:
         r.run(RunUnit(fault_id, 0, 0))
     assert exc.match(match)
@@ -417,11 +441,15 @@ def test_the_writer_refuses_a_contradicting_injection_before_writing(
 
 def test_the_record_takes_the_variant_from_the_injection_never_from_the_spec(tmp_path) -> None:
     """The record is the injection result, serialized: an injected variant the spec doesn't
-    declare is refused, never replaced by the spec's (the writer repairs nothing)."""
+    declare is refused, never replaced by the spec's (nothing repairs it)."""
     edited = dataclasses.replace(PodFailureVariant(120), duration_s=60)
     r = _lying(tmp_path, "pod-failure", lambda f: dataclasses.replace(f, variant=edited))
-    with pytest.raises(RecordValidationError, match="'duration_s': 60"):
+    with pytest.raises(InjectionProvenanceMismatch, match="'duration_s': 60"):
         r.run(RunUnit("pod-failure", 0, 0))
+    r2 = _lying(tmp_path / "w", "pod-failure", lambda f: dataclasses.replace(f, variant=edited))
+    r2._require_consistent_injection = lambda fault, unit, run_id: None
+    with pytest.raises(RecordValidationError, match="'duration_s': 60"):
+        r2.run(RunUnit("pod-failure", 0, 0))
 
 
 def test_a_null_chaos_mesh_version_never_reaches_a_record(tmp_path) -> None:
@@ -674,6 +702,18 @@ def test_only_a_network_chaos_gives_network_delay_evidence() -> None:
     assert inj.injection_evidence(fault) == InjectionEvidence()
 
 
+def test_only_an_a4_fault_reads_injected_fault_evidence_from_the_cluster(tmp_path) -> None:
+    """Decision 0038 §2: db-pool-exhaustion also creates a NetworkChaos, but its A2 reads no
+    injected-fault evidence, so no Chaos object, pod or ReplicaSet is read at stage alert."""
+    r = production_runner(tmp_path, "db-pool-exhaustion")
+    r.run(RunUnit("db-pool-exhaustion", 0, 0))
+    reads = [op for op in r.cluster_fake.ops if op[0] in ("list", "get")]
+    assert not [op for op in reads if op[0] == "list" or op[1].endswith(".chaos-mesh.org")]
+    r = production_runner(tmp_path / "nl", "network-latency")
+    r.run(RunUnit("network-latency", 0, 0))
+    assert ("list", "pods") in r.cluster_fake.ops
+
+
 # --- 6. the information wall on the production path (0034 §4.5) ---------------------------------
 
 
@@ -825,7 +865,10 @@ def test_the_writer_reloads_what_it_persisted_and_refuses_a_difference(
     r = production_runner(tmp_path, "bad-deployment-config")
     with pytest.raises(RecordWriteError, match="reloads as a different record"):
         r.run(RunUnit("bad-deployment-config", 0, 0))
-    assert seen == _paths(tmp_path)  # the persisted file, read back
+    (read_back,) = seen  # the persisted file was read back...
+    assert read_back.parent == tmp_path / "runs"
+    assert _paths(tmp_path) == []  # ...and never left in the dataset (decision 0038 §4)
+    assert _rejected(tmp_path) == [tmp_path / "runs" / "rejected" / read_back.name]
 
 
 def test_the_persisted_record_round_trips_identically(tmp_path) -> None:
@@ -877,24 +920,23 @@ def test_a_runner_built_by_build_runner_has_no_historical_redirect() -> None:
     assert not (Path(__file__).resolve().parent / "fixtures" / "faults_v3").exists()
 
 
-def test_injected_fault_backends_are_what_the_backend_reported(tmp_path) -> None:
-    """The injector records the backends the backend that ran reported, never the spec's
-    declaration: a backend reporting another set is refused before the cluster changes."""
-    from safeops.faults import injector as injector_module
+def test_injected_fault_backends_are_what_the_backend_reported(tmp_path, monkeypatch) -> None:
+    """The injection result holds the backends the backend that ran reported, never the spec's
+    declaration: a backend reporting another set yields exactly that set, which the runner's
+    check then refuses before the agent (0034 §3.3, §3.4)."""
+    from safeops.faults import backends as backends_module
 
-    class Liar(injector_module.DeploymentReplicas):
-        backends = ("chaos-mesh",)
+    reported = (FaultBackendRef("chaos-mesh", "2.8.8"),)
+    real_apply = backends_module.DeploymentReplicas.apply
 
-    cluster = ProductionCluster()
-    inj = injector(cluster, workload=DetectionWorkload())
-    original = injector_module.DeploymentReplicas
-    injector_module.DeploymentReplicas = Liar
-    try:
-        from safeops.faults.spec import FaultSpecError
+    def apply(self, spec, variant):
+        return dataclasses.replace(real_apply(self, spec, variant), backends=reported)
 
-        with pytest.raises(FaultSpecError, match="was selected"):
-            inj.inject("replica-count-zero", 0, run_id=RUN_ID)
-    finally:
-        injector_module.DeploymentReplicas = original
-    assert cluster.writes() == []
-    assert isinstance(InjectedFault, type)
+    monkeypatch.setattr(backends_module.DeploymentReplicas, "apply", apply)
+    inj = injector(ProductionCluster(), workload=DetectionWorkload())
+    fault = inj.inject("replica-count-zero", 0, run_id=RUN_ID)
+    assert fault.backends == reported  # not the spec's ("kubernetes-api",)
+    fresh = injector(ProductionCluster(), workload=DetectionWorkload())  # the desired state again
+    r = production_runner(tmp_path, "replica-count-zero", injector_=fresh)
+    with pytest.raises(InjectionProvenanceMismatch, match=r"backends \['chaos-mesh'\] ran"):
+        r.run(RunUnit("replica-count-zero", 0, 0))

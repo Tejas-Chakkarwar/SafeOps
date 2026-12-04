@@ -6781,17 +6781,15 @@ new = '''
 [[mutant]]
 id = "M11B1-7"
 source = "0033 §4.1 M11B-1: failed_attempt_rate = (scheduled - succeeded) / scheduled"
-target = "safeops/faults/spec.py"
+target = "safeops/faults/injector.py"
 guard = "the M11 metric is every failed attempt, never the 5xx share"
 kills = [
     "tests/test_m11b1_contract.py::test_m11_verification_measures_failed_attempts_not_5xx",
 ]
 old = '''
-    if metric == M11_METRIC:
-        return failed_attempt_rate(attempts, succeeded)'''
+            value = metric_value(expr.metric, attempts, succeeded)'''
 new = '''
-    if metric == M11_METRIC:
-        return server_error_responses / attempts'''
+            value = errors / attempts'''
 
 [[mutant]]
 id = "M11B1-8"
@@ -8229,9 +8227,11 @@ kills = [
     "tests/test_m11b3_chaos_backends.py::test_a_pool_not_exactly_the_string_10_is_refused_before_any_write",
 ]
 old = '''
-        if current != DB_POOL_HEALTHY:'''
+        if current != DB_POOL_HEALTHY:
+            raise FaultInjectionError('''
 new = '''
-        if current is None:'''
+        if current is None:
+            raise FaultInjectionError('''
 
 [[mutant]]
 id = "M11B3-38"
@@ -8242,8 +8242,8 @@ kills = [
     "tests/test_m11b3_chaos_backends.py::test_the_compound_runs_chaos_then_configmap_then_restart",
 ]
 old = '''
-        # Step 1. A failure here leaves nothing to compensate.
-        self._k.create([chaos])
+        # Step 1. A create that may have landed before its error is deleted again.
+        _create_chaos(self._k, chaos, ref)
         # Step 2.
         try:
             self._set_pool(DB_POOL_HEALTHY, injected)
@@ -8315,10 +8315,13 @@ kills = [
     "tests/test_m11b3_chaos_backends.py::test_a_step_3_failure_restores_the_pool_restarts_orders_then_deletes_the_chaos",
 ]
 old = '''
-        self._set_pool(injected, DB_POOL_HEALTHY)
-        self._restart()'''
+        try:
+            self._set_pool(injected, DB_POOL_HEALTHY)
+        except Exception:'''
 new = '''
-        self._restart()'''
+        try:
+            pass
+        except Exception:'''
 
 [[mutant]]
 id = "M11B3-43"
@@ -8626,8 +8629,8 @@ source = "0034 §3.4 M11B-4a: the writer's cross-check runs"
 target = "safeops/experiment/records.py"
 guard = "a contradicting injection is refused before anything is written"
 kills = [
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[wrong variant_id]",
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[another seed]",
+    "tests/test_m11b4a_production_v4.py::test_the_writer_still_refuses_a_contradicting_injection_before_writing[wrong variant_id]",
+    "tests/test_m11b4a_production_v4.py::test_the_writer_still_refuses_a_contradicting_injection_before_writing[another seed]",
 ]
 old = '''
             if problems:
@@ -8642,7 +8645,7 @@ source = "0034 §3.4 M11B-4a: variant_id is spec.variants[index]'s"
 target = "safeops/experiment/records.py"
 guard = "a wrong variant_id is refused"
 kills = [
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[wrong variant_id]",
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[wrong variant_id]",
 ]
 old = '''
     if fault.variant_id != ids[index]:'''
@@ -8655,7 +8658,7 @@ source = "0034 §3.4 M11B-4a: the parameters are spec.variants[index]'s"
 target = "safeops/experiment/records.py"
 guard = "wrong variant parameters are refused"
 kills = [
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[wrong parameters]",
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[wrong parameters]",
     "tests/test_m11b4a_production_v4.py::test_the_record_takes_the_variant_from_the_injection_never_from_the_spec",
 ]
 old = '''
@@ -8672,7 +8675,7 @@ source = "0034 §3.4 / 0037 §5 M11B-4a: a bool never passes for an int"
 target = "safeops/experiment/records.py"
 guard = "a parameter of another type is refused"
 kills = [
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[a bool for an int]",
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[a bool for an int]",
 ]
 old = '''
     return type(a) is type(b) and a == b'''
@@ -8685,7 +8688,7 @@ source = "0034 §3.4 M11B-4a: variant_index is variant_for(seed)"
 target = "safeops/experiment/records.py"
 guard = "a valid index that the seed didn't select is refused"
 kills = [
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[index valid but not the seed's]",
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[index valid but not the seed's]",
 ]
 old = '''
     if index != selected:'''
@@ -8698,7 +8701,7 @@ source = "0034 §3.4 M11B-4a: variant_index is in range"
 target = "safeops/experiment/records.py"
 guard = "an out-of-range index is refused, never a crash"
 kills = [
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[index out of range]",
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[index out of range]",
 ]
 old = ''' or not 0 <= index < len(variants):'''
 new = ''' or not 0 <= index:'''
@@ -8709,7 +8712,7 @@ source = "0034 §3.4 M11B-4a: the mechanism is the spec's"
 target = "safeops/experiment/records.py"
 guard = "another mechanism's variant shape is refused by name"
 kills = [
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[another mechanism's shape]",
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[another mechanism's shape]",
 ]
 old = '''
         if mechanism != spec.injection.action:'''
@@ -8722,7 +8725,7 @@ source = "0034 §3.4 M11B-4a: the spec is the unit's fault"
 target = "safeops/experiment/records.py"
 guard = "an injection of another fault is refused"
 kills = [
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[another fault]",
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[another fault]",
 ]
 old = '''
     if spec.id != unit.fault_id:'''
@@ -8735,7 +8738,7 @@ source = "0034 §3.4 M11B-4a: the seed is the unit's"
 target = "safeops/experiment/records.py"
 guard = "an injection under another seed is refused"
 kills = [
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[another seed]",
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[another seed]",
 ]
 old = '''
     if fault.fault_seed != unit.fault_seed:'''
@@ -8748,7 +8751,7 @@ source = "0034 §3.3 M11B-4a: the backends that ran are the mechanism's"
 target = "safeops/experiment/records.py"
 guard = "a compound reported with one backend is refused by the writer"
 kills = [
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[a compound reported with one backend]",
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[a compound reported with one backend]",
 ]
 old = '''
     if ran != tuple(spec.injection.backends):'''
@@ -8761,8 +8764,8 @@ source = "0033 §14 / issue #6 M11B-4a: the injection was given this run's id"
 target = "safeops/experiment/records.py"
 guard = "an injection given another run id is refused"
 kills = [
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[an injection given another run's id]",
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[an injection given no run id]",
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[an injection given another run's id]",
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[an injection given no run id]",
 ]
 old = '''
     if fault.run_id != run_id:'''
@@ -8775,7 +8778,7 @@ source = "0033 §14 / issue #6 M11B-4a: a Chaos object is named from this run's 
 target = "safeops/experiment/records.py"
 guard = "a Chaos object named from another id is refused"
 kills = [
-    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[a Chaos object named from another id]",
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[a Chaos object named from another id]",
 ]
 old = '''
     if chaos is not None and chaos.name != chaos_object_name(run_id):'''
@@ -8874,9 +8877,9 @@ kills = [
     "tests/test_m11b4a_production_v4.py::test_every_production_spec_writes_reloads_and_revalidates_version_4[bad-deployment-config-0]",
 ]
 old = '''
-                unit.fault_id, unit.fault_seed, run_id=run_id'''
+            fault = self.injector.inject(unit.fault_id, unit.fault_seed, run_id=run_id)'''
 new = '''
-                unit.fault_id, unit.fault_seed, run_id=None'''
+            fault = self.injector.inject(unit.fault_id, unit.fault_seed, run_id=None)'''
 
 [[mutant]]
 id = "M11B4A-23"
@@ -8985,14 +8988,10 @@ kills = [
     "tests/test_m11b4a_production_v4.py::test_a_db_pool_restart_that_landed_then_timed_out_is_compensated_and_never_injected",
 ]
 old = '''
-        self._set_pool(injected, DB_POOL_HEALTHY)
-        self._restart()
-
-    def _restore_if_written'''
+                raise
+        self._restart()'''
 new = '''
-        self._set_pool(injected, DB_POOL_HEALTHY)
-
-    def _restore_if_written'''
+                raise'''
 
 [[mutant]]
 id = "M11B4A-31"
@@ -9032,3 +9031,95 @@ kills = [
 old = '''
     Stage("verify predeclared attribution", ExperimentRunner, "_require_attribution"),'''
 new = ''''''
+
+[[mutant]]
+id = "M11B4A-34"
+source = "0038 §1 M11B-4a: the injection is checked at stage inject"
+target = "safeops/experiment/runner.py"
+guard = "a contradicting injection never reaches the agent"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[wrong variant_id]",
+    "tests/test_m11b4a_production_v4.py::test_a_contradicting_injection_is_refused_at_inject_before_the_agent[another seed]",
+]
+old = '''
+        if problems:
+            raise InjectionProvenanceMismatch('''
+new = '''
+        if False:
+            raise InjectionProvenanceMismatch('''
+
+[[mutant]]
+id = "M11B4A-35"
+source = "0038 §2 M11B-4a: only an A4 fault reads injected-fault evidence"
+target = "safeops/faults/injector.py"
+guard = "no cluster read for evidence a declared condition never uses"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_only_an_a4_fault_reads_injected_fault_evidence_from_the_cluster",
+]
+old = '''
+        if fault.spec.attribution != "A4":
+            return InjectionEvidence()'''
+new = '''
+        if False:
+            return InjectionEvidence()'''
+
+[[mutant]]
+id = "M11B4A-36"
+source = "0038 §3 M11B-4a: a Chaos create that landed is deleted again"
+target = "safeops/faults/backends.py"
+guard = "a failed Chaos create never leaves its object behind"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_a_chaos_create_that_landed_then_failed_is_deleted[db-pool-exhaustion-NetworkChaos]",
+    "tests/test_m11b3_chaos_backends.py::test_a_chaos_create_that_landed_then_failed_is_deleted[pod-failure-PodChaos]",
+]
+old = '''
+    try:
+        kubectl.create([obj])
+    except Exception as exc:'''
+new = '''
+    try:
+        kubectl.create([obj])
+    except ZeroDivisionError as exc:'''
+
+[[mutant]]
+id = "M11B4A-37"
+source = "0038 §3 M11B-4a: a compensating restore is read back"
+target = "safeops/faults/backends.py"
+guard = "a restore that landed before its error still gets its restart"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_a_compensating_restore_that_landed_then_failed_still_restarts_orders",
+]
+old = '''
+            _, current = self._read_pool()
+            if current != DB_POOL_HEALTHY:
+                raise'''
+new = '''
+            raise'''
+
+[[mutant]]
+id = "M11B4A-38"
+source = "0038 §4 M11B-4a: a record that reloads differently leaves the dataset"
+target = "safeops/experiment/records.py"
+guard = "a mismatched persisted record is moved under rejected/"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_reloads_what_it_persisted_and_refuses_a_difference",
+]
+old = '''
+            kept = self._quarantine_installed(path)'''
+new = '''
+            kept = path'''
+
+[[mutant]]
+id = "M11B4A-39"
+source = "0038 §1 M11B-4a: the dry-run listing names the injection check"
+target = "safeops/experiment/sequence.py"
+guard = "RUN_SEQUENCE keeps the runner's injection check"
+kills = [
+    "tests/test_run_sequence.py::test_sequence_matches_runner_on_every_path[not-gate-eligible]",
+]
+old = '''
+        ExperimentRunner,
+        "_require_consistent_injection",'''
+new = '''
+        ExperimentRunner,
+        "_require_fault_present",'''

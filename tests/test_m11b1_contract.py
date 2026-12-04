@@ -57,7 +57,7 @@ K8S_API = FaultBackendRef("kubernetes-api", None)
 )
 def test_failed_attempt_rate(succeeded, expected) -> None:
     assert failed_attempt_rate(300, succeeded) == expected
-    assert metric_value(M11_METRIC, 300, succeeded, 0) == expected
+    assert metric_value(M11_METRIC, 300, succeeded) == expected
 
 
 @pytest.mark.parametrize(
@@ -89,7 +89,7 @@ def test_the_historical_metric_left_the_live_surface() -> None:
     stored version 1-3 records, read by the schema's frozen grammar (0034 §8)."""
     for metric in ("http_5xx_rate", "latency_p95_ms"):
         with pytest.raises(FaultSpecError, match="not one the harness can measure"):
-            metric_value(metric, 300, 0, 210)
+            metric_value(metric, 300, 0)
     with pytest.raises(FaultSpecError, match="not one the harness can measure"):
         parse_expression("http_5xx_rate > 0.2 over 30s")
 

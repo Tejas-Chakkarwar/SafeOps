@@ -423,6 +423,9 @@ def test_post_run_reset_failure_of_any_kind_still_writes_the_record(offline_runn
         def _require_attribution(self, fault, prefault, postfault):
             pass  # these opaque doubles carry no evidence; attribution: test_m11b4a_*
 
+        def _require_consistent_injection(self, fault, unit, run_id):
+            pass  # an opaque fault has no spec to check against
+
         def _runtime_context(self, alert):
             return object()
 
@@ -632,6 +635,9 @@ def _full_runner(
 
         def _require_attribution(self, fault, prefault, postfault):
             pass  # these opaque doubles carry no evidence; attribution: test_m11b4a_*
+
+        def _require_consistent_injection(self, fault, unit, run_id):
+            pass  # an opaque fault has no spec to check against
 
         def _runtime_context(self, alert):
             return object()

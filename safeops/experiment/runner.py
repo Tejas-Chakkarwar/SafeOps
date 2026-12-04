@@ -83,6 +83,12 @@ class ExecutionInfrastructureFailure(Exception):
     stabilization, effectiveness or harm (decision 0025 D§13)."""
 
 
+class InjectionProvenanceMismatch(FaultInjectionError):
+    """The injection's result contradicts the spec it was injected from or the unit's seed
+    (0034 §3.4): a harness defect, refused at stage inject before the agent starts (decision
+    0038 §1). A pre-agent injection_failed discard; the fault isn't recorded as injected."""
+
+
 class AttributionUnverified(Exception):
     """The pre-alert attribution check didn't verify the spec's predeclared target and
     condition (0033 §6.3): a pre-agent discard at stage alert, cause attribution_unverified
@@ -99,6 +105,7 @@ class TrajectoryCountMismatch(RuntimeError):
 __all__ = [
     "AttributionUnverified",
     "ExecutionInfrastructureFailure",
+    "InjectionProvenanceMismatch",
     "ExperimentRunner",
     "PostAgentDiscard",
     "PreRunDiscard",
@@ -258,9 +265,12 @@ class ExperimentRunner:
             # The run's one canonical id, for every fault: the injector names any Chaos object
             # it creates from it (0033 §14) and the record carries it (issue #6). The runner
             # never asks which faults use it.
-            fault = data["fault"] = self.injector.inject(
-                unit.fault_id, unit.fault_seed, run_id=run_id
-            )
+            fault = self.injector.inject(unit.fault_id, unit.fault_seed, run_id=run_id)
+            # The injection result is checked against its spec and seed here, before anything
+            # else runs (0034 §3.4; decision 0038 §1), so a contradicting result never reaches
+            # the agent or the provider. Only a consistent result becomes the run's fault.
+            self._require_consistent_injection(fault, unit, run_id)
+            data["fault"] = fault
             stage = RunStage.VERIFY_FAULT_PRESENT
             verification = data["fault_verification"] = self.injector.verify_fault_present(fault)
             stage = RunStage.FAULT_PRESENT
@@ -562,6 +572,19 @@ class ExperimentRunner:
         if not verification.present:
             raise FaultNotPresent(
                 f"silent non-injection; run discarded before the agent: {verification.reason}"
+            )
+
+    def _require_consistent_injection(self, fault, unit, run_id: str) -> None:
+        """The writer's 0034 §3.4 check, applied as soon as the injection returns: the variant,
+        its id, the backends that ran and the run id agree with the spec and the unit's seed, or
+        InjectionProvenanceMismatch (decision 0038 §1). The writer repeats it before writing."""
+        from safeops.experiment.records import injected_fault_problems
+
+        problems = injected_fault_problems(fault, unit, run_id)
+        if problems:
+            raise InjectionProvenanceMismatch(
+                "the injection result contradicts its spec and seed (0034 §3.4): "
+                + "; ".join(problems)
             )
 
     def _require_attribution(self, fault, prefault, postfault) -> None:

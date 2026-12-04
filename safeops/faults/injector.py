@@ -473,13 +473,16 @@ class FaultInjector:
         §6.3; safeops.faults.attribution.InjectionEvidence). Evaluator-side only: it never
         reaches the alert or the agent.
 
-        A NetworkChaos the run injected is read back from the cluster: the services owning the
-        pods it records as injected (decision 0035 §3, A4), resolved through ownerReferences as
-        the snapshot resolves them, never through labels. Any other fault has no network-delay
-        evidence. A record the harness can't read as Chaos Mesh writes it is no evidence (the
+        Only A4 reads injected-fault evidence (0033 §6.3), so only a fault that declares A4 is
+        read back, and nothing else spends a cluster read on it (decision 0038 §2). Its
+        NetworkChaos gives the services owning the pods it records as injected (decision 0035
+        §3), resolved through ownerReferences as the snapshot resolves them, never through
+        labels. A record the harness can't read as Chaos Mesh writes it is no evidence (the
         check then fails closed); a failed cluster read is an infrastructure failure."""
         from safeops.faults.attribution import InjectionEvidence, network_delay_evidence
 
+        if fault.spec.attribution != "A4":
+            return InjectionEvidence()
         chaos = fault.chaos
         if chaos is None or (chaos.kind, chaos.resource) != NETWORK_CHAOS:
             return InjectionEvidence()
@@ -521,7 +524,7 @@ class FaultInjector:
                 )
             errors = m.summary["server_error_responses"]
             succeeded = m.summary["succeeded"]
-            value = metric_value(expr.metric, attempts, succeeded, errors)
+            value = metric_value(expr.metric, attempts, succeeded)
             obs = SymptomObservation(
                 window_id=m.window_id,
                 attempts=attempts,

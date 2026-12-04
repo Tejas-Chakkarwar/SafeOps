@@ -53,7 +53,7 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >     - `bad-image-tag` runs the B-2 cache preflight (and the loaded-image refusal) before any Kubernetes contact, and sets `imagePullPolicy: Never` explicitly.
 >     - `db-pool-exhaustion` injects in exactly this order: NetworkChaos (150 ms), then ConfigMap `max_pool_size` "10" -> "1", then the orders rollout restart.
 >   - M11B-4 runs as three passes, all before the final M11 cluster rebuild:
->     - **M11B-4a production RunRecordV4 path and actual injection provenance: implemented, pending independent review** (issues #5, #6, #8). Covers:
+>     - **M11B-4a production RunRecordV4 path and actual injection provenance: implemented (`4d2b157`), with adversarial-review fixes and their implementation resolutions in decision 0038, pending independent review** (issues #5, #6, #8; the injection is checked at stage inject; A4 evidence from Chaos Mesh's records, read only for A4; a landed Chaos create or restore is undone; a record that reloads differently leaves the dataset; attribution on an unsettled post-fault snapshot is an open owner question). Covers:
 >       - the production writer and finalizer write V4 and reload and revalidate it; the V3 fixture redirect is retired; the M10 analysis tests use explicit historical V3 fixtures (`tests/historical_v3.py`);
 >       - the runner's run id reaches `FaultInjector.inject`; the record takes the variant, its id and the completed backends from the injection result, and the writer cross-checks them against the spec and seed (0034 §3.4);
 >       - the attribution check inside stage alert, before `build_alert` (`attribution_unverified` pre-agent discard; no attribution field in records);

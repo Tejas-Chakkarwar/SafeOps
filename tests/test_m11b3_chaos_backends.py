@@ -378,12 +378,61 @@ def test_a_pool_not_exactly_the_string_10_is_refused_before_any_write(current) -
 
 
 def test_a_step_1_failure_runs_nothing_else() -> None:
+    """A refused create: only the run's own Chaos object is deleted (absent is fine; decision
+    0038 §3), and no other step runs."""
     k = FakeCluster()
     k.fail[("create", "NetworkChaos", NAME)] = CommandError("kubectl create failed: denied")
     with pytest.raises(CommandError, match="denied"):
         injector(k).inject("db-pool-exhaustion", 0, run_id=RUN_ID)
-    assert k.writes() == [("create", "NetworkChaos", NAME)]
+    assert k.writes() == [("create", "NetworkChaos", NAME), ("delete", "NetworkChaos", NAME)]
     assert _pool(k) == "10"
+
+
+@pytest.mark.parametrize(
+    ("fault_id", "kind"),
+    [
+        ("db-pool-exhaustion", "NetworkChaos"),
+        ("network-latency", "NetworkChaos"),
+        ("pod-failure", "PodChaos"),
+    ],
+)
+def test_a_chaos_create_that_landed_then_failed_is_deleted(fault_id, kind) -> None:
+    """Decision 0038 §3: the server stored the Chaos object, then the client errored. The run's
+    object is deleted again and the original failure re-raised; nothing is reported injected."""
+    k = FakeCluster()
+    k.fail_after[("create", kind, NAME)] = CommandError("create timed out")
+    with pytest.raises(CommandError, match="create timed out") as exc:
+        injector(k).inject(fault_id, 0, run_id=RUN_ID)
+    assert not isinstance(exc.value, FaultCompensationFailed)
+    assert k.writes() == [("create", kind, NAME), ("delete", kind, NAME)] and k.chaos == {}
+    assert any("compensated" in note for note in exc.value.__notes__)
+    assert _pool(k) == "10"
+
+
+def test_a_compensating_restore_that_landed_then_failed_still_restarts_orders() -> None:
+    """Decision 0038 §3: the step-3 restart and then the compensating ConfigMap PUT both time out
+    after apply. The pool is read back ("10"), so orders is still restarted on it."""
+    k = FakeCluster()
+    k.fail_after[("replace", "Deployment", "orders")] = CommandError("restart timed out")
+    original_replace = k.replace
+    configmaps = []
+
+    def replace(objects):
+        objects = list(objects)
+        if objects[0]["kind"] == "ConfigMap":
+            configmaps.append(objects[0])
+            if len(configmaps) == 2:  # the compensating restore: stored, then an error
+                original_replace(objects)
+                raise CommandError("restore timed out")
+        original_replace(objects)
+
+    k.replace = replace
+    with pytest.raises(CommandError, match="restart timed out") as exc:
+        injector(k).inject("db-pool-exhaustion", 0, run_id=RUN_ID)
+    assert not isinstance(exc.value, FaultCompensationFailed)
+    restarts = [o for o in k.sent if o["kind"] == "Deployment"]
+    assert len(restarts) == 2 and _restart_value(restarts[1]) > _restart_value(restarts[0])
+    assert _pool(k) == "10" and k.chaos == {}
 
 
 def test_a_step_2_failure_deletes_the_runs_chaos_and_keeps_the_original_error() -> None:

@@ -84,6 +84,7 @@ def _traced_runner(recorder: _Recorder, *, eligible: bool, execute: bool) -> Exp
         "_require_steady_state": None,
         "_require_fault_present": None,
         "_require_attribution": None,
+        "_require_consistent_injection": None,
         "_runtime_context": object(),
         "_gate_eligible_action": object() if eligible else None,
         "_should_execute": execute,

@@ -58,6 +58,12 @@ RUN_SEQUENCE: tuple[Stage, ...] = (
     Stage("handle steady state", ExperimentRunner, "_require_steady_state"),
     Stage("capture pre-fault snapshot", EnvironmentManager, "capture_snapshot"),
     Stage("inject fault", FaultInjector, "inject"),
+    # 0034 §3.4, at injection (decision 0038 §1): the result against its spec and seed.
+    Stage(
+        "check the injection against its spec and seed",
+        ExperimentRunner,
+        "_require_consistent_injection",
+    ),
     Stage("verify fault present", FaultInjector, "verify_fault_present"),
     Stage("handle fault verification", ExperimentRunner, "_require_fault_present"),
     Stage("capture settled post-fault snapshot", EnvironmentManager, "capture_settled_snapshot"),

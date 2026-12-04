@@ -252,8 +252,9 @@ def failed_attempt_rate(scheduled: int, succeeded: int) -> float:
     return (scheduled - succeeded) / scheduled
 
 
-def metric_value(metric: str, attempts: int, succeeded: int, server_error_responses: int) -> float:
-    """One detection window's value of ``metric`` (the harness's own measurement path)."""
+def metric_value(metric: str, attempts: int, succeeded: int) -> float:
+    """One detection window's value of ``metric`` (the harness's own measurement path). The 5xx
+    count is secondary evidence only (0034 §4.1): no live metric reads it."""
     if metric == M11_METRIC:
         return failed_attempt_rate(attempts, succeeded)
     raise FaultSpecError(f"symptom metric {metric!r} is not one the harness can measure")

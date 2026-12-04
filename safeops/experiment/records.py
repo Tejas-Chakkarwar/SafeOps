@@ -644,10 +644,22 @@ class RunRecordWriter:
         # again (0034 §9; M11B-4a): the stored bytes, not the in-memory text, are the record.
         reloaded = load_record(path)
         if reloaded.schema_version != SCHEMA_VERSION or reloaded != validated:
+            # Never left in the dataset (decision 0038 §4): moved under rejected/, the same
+            # place an invalid record is kept for diagnosis, without overwriting anything there.
+            kept = self._quarantine_installed(path)
             raise RecordWriteError(
-                f"run record {path} reloads as a different record than the one validated"
+                f"run record {path} reloads as a different record than the one validated;"
+                f" moved to {kept}"
             )
         return path
+
+    def _quarantine_installed(self, path: Path) -> Path:
+        rejected = self.runs_dir / "rejected"
+        rejected.mkdir(parents=True, exist_ok=True)
+        target = rejected / path.name
+        os.link(path, target)  # fails if one is already kept there: never overwritten
+        os.unlink(path)
+        return target
 
     @staticmethod
     def _write_once(directory: Path, run_id: str, text: str) -> Path:
