@@ -98,6 +98,10 @@ class AttributionOutcome:
     status: Literal["verified", "attribution_unverified"]
     condition: str
     detail: str
+    # The verifier couldn't read its evidence at all (decision 0035 §3's fail-closed branch).
+    # Typed here so M11C can tell a harness defect from a claim that didn't hold (issue #2);
+    # the status, the condition and the detail text are unchanged by it.
+    malformed_evidence: bool = False
 
     @property
     def verified(self) -> bool:
@@ -310,6 +314,6 @@ def verify_attribution(
         # never a crash either: the claim is unverified (decision 0035 §3).
         detail = f"malformed attribution evidence: {type(exc).__name__}: {exc}"
         return AttributionOutcome(
-            ATTRIBUTION_UNVERIFIED, str(condition), detail[:MAX_DISCARD_ERROR]
+            ATTRIBUTION_UNVERIFIED, str(condition), detail[:MAX_DISCARD_ERROR], True
         )
     return AttributionOutcome(VERIFIED, condition, f"{path}; {held}"[:MAX_DISCARD_ERROR])

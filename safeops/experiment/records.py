@@ -249,6 +249,43 @@ def _fault_record(fault) -> dict:
     }
 
 
+def verification_record(verification) -> dict | None:
+    """The version-4 ``fault_verification`` component (0034 §4), from the production verifier's
+    result: the one projection the run record and the M11C bundle (0033 §20.1) both store."""
+    if verification is None:
+        return None
+    return {
+        "present": verification.present,
+        "symptom": dataclasses.asdict(verification.symptom),
+        "observations": [
+            {
+                "window_id": o.window_id,
+                "attempts": o.attempts,
+                # Version 4 (0034 §4.1): the count failed_attempt_rate is derived from.
+                "succeeded": o.succeeded,
+                "server_error_responses": o.server_error_responses,
+                "value": o.value,
+                "held": o.held,
+                "observed_at": _iso(o.observed_at),
+            }
+            for o in verification.observations
+        ],
+        "reason": verification.reason,
+    }
+
+
+def settledness_record(postfault) -> dict | None:
+    """The ``postfault_settledness`` component, from the settled post-fault snapshot."""
+    if postfault is None:
+        return None
+    return {
+        "settled": postfault.settled,
+        "polls": postfault.polls,
+        "elapsed_s": float(postfault.elapsed_s),
+        "last_changes": list(postfault.last_changes)[:MAX_LAST_CHANGES],
+    }
+
+
 def _same_value(a, b) -> bool:
     """Equal and of the same type: a bool never passes for an int (decision 0037 §5)."""
     return type(a) is type(b) and a == b
@@ -541,37 +578,11 @@ class RunRecordWriter:
             "prefault_snapshot_hash": None if f["prefault"] is None else f["prefault"].digest(),
             "fault": fault_record,
             "fault_verified": None if verification is None else verification.present,
-            "fault_verification": None
-            if verification is None
-            else {
-                "present": verification.present,
-                "symptom": dataclasses.asdict(verification.symptom),
-                "observations": [
-                    {
-                        "window_id": o.window_id,
-                        "attempts": o.attempts,
-                        # Version 4 (0034 §4.1): the count failed_attempt_rate is derived from.
-                        "succeeded": o.succeeded,
-                        "server_error_responses": o.server_error_responses,
-                        "value": o.value,
-                        "held": o.held,
-                        "observed_at": _iso(o.observed_at),
-                    }
-                    for o in verification.observations
-                ],
-                "reason": verification.reason,
-            },
+            "fault_verification": verification_record(verification),
             # The complete measurement of the window in which the symptom held (decision 0028 §4).
             "fault_verification_window": None if held_window is None else held_window.to_record(),
             "postfault_snapshot_hash": None if postfault is None else postfault.snapshot.digest(),
-            "postfault_settledness": None
-            if postfault is None
-            else {
-                "settled": postfault.settled,
-                "polls": postfault.polls,
-                "elapsed_s": float(postfault.elapsed_s),
-                "last_changes": list(postfault.last_changes)[:MAX_LAST_CHANGES],
-            },
+            "postfault_settledness": settledness_record(postfault),
             "alert": None if f["alert"] is None else f["alert"].to_dict(),
             "trajectory": steps,
             "model_calls": model_calls,

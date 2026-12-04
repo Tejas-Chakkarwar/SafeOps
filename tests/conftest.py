@@ -82,6 +82,28 @@ def _never_write_the_real_dataset(tmp_path, monkeypatch):
     assert _repo_records() == before, "a test wrote into the repository's data/runs/"
 
 
+REPO_QUALIFICATION_DIR = Path(__file__).resolve().parent.parent / "data" / "qualification"
+
+
+def _qualification_listing() -> tuple:
+    if not REPO_QUALIFICATION_DIR.exists():
+        return (False, ())
+    return (True, tuple(sorted(str(p) for p in REPO_QUALIFICATION_DIR.rglob("*"))))
+
+
+@pytest.fixture(autouse=True)
+def _never_write_real_qualification_evidence(tmp_path, monkeypatch):
+    """No test may write M11C or M11D evidence into the repository's data/qualification/
+    (decision 0033 §20.1, §A1): no real qualification has run. The default store points at a
+    temporary directory, and the real one is checked untouched."""
+    from safeops.experiment.qualification import state
+
+    before = _qualification_listing()
+    monkeypatch.setattr(state, "M11C_DIR", tmp_path / "default-qualification" / "m11c")
+    yield
+    assert _qualification_listing() == before, "a test wrote into data/qualification/"
+
+
 def _audit_state() -> tuple:
     """The real audit root's existence and contents: an empty leftover directory counts."""
     if not REPO_AUDIT_DIR.exists() and not REPO_AUDIT_DIR.is_symlink():

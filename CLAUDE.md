@@ -53,12 +53,21 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >     - `bad-image-tag` runs the B-2 cache preflight (and the loaded-image refusal) before any Kubernetes contact, and sets `imagePullPolicy: Never` explicitly.
 >     - `db-pool-exhaustion` injects in exactly this order: NetworkChaos (150 ms), then ConfigMap `max_pool_size` "10" -> "1", then the orders rollout restart.
 >   - M11B-4 runs as three passes, all before the final M11 cluster rebuild:
->     - **M11B-4a production RunRecordV4 path and actual injection provenance: implemented (`4d2b157`), with adversarial-review fixes and their implementation resolutions in decision 0038, pending independent review** (issues #5, #6, #8; the injection is checked at stage inject; A4 evidence from Chaos Mesh's records, read only for A4; a landed Chaos create or restore is undone; a record that reloads differently leaves the dataset; attribution on an unsettled post-fault snapshot is an open owner question). Covers:
+>     - **M11B-4a production RunRecordV4 path and actual injection provenance: closed at `71c56e9`** (`4d2b157`, review fixes `979610f`, decision 0038 and its owner amendment: settled=false alone is no gate). Covers:
 >       - the production writer and finalizer write V4 and reload and revalidate it; the V3 fixture redirect is retired; the M10 analysis tests use explicit historical V3 fixtures (`tests/historical_v3.py`);
 >       - the runner's run id reaches `FaultInjector.inject`; the record takes the variant, its id and the completed backends from the injection result, and the writer cross-checks them against the spec and seed (0034 §3.4);
 >       - the attribution check inside stage alert, before `build_alert` (`attribution_unverified` pre-agent discard; no attribution field in records);
 >       - db-pool step-3 compensation restarts orders again on the restored pool.
->     - M11B-4b M11C qualification harness (bundles, C1–C4, gates, global preflight, the bad-image family stop #7, the malformed-attribution family stop #2, change control, `data/qualification` protection, rebuild support for #4): not started.
+>     - **M11B-4b provider-free M11C qualification harness: implemented, pending independent review** (`safeops/experiment/qualification/`; issues #2, #7, #9; support for #4). Covers:
+>       - `data/qualification/` gitignored (M11C and the future M11D smoke alike); one write-once, reloaded and revalidated §20.1 bundle per (fault, seed) attempt, with the commit SHA and tree-clean flag; item 1 needs the recorded commit on a clean tree;
+>       - §20.2 items 1–19 and the per-fault checks, each status derived from the stored evidence; representative remediations through the production `RecommendedAction`, envelope and `safeops-executor`; the three no_action faults never call the executor;
+>       - C1 -> C2 -> C3 -> C4; within C4 network, upstream, the §12 gate (no timing threshold), §20.4 leg 1 (15 s warm-up, >= 297/300), then db-pool (legs 2–3: "10" via patch_configmap + composite restart, effective within 120 s, the delay still applied);
+>       - the global preflight = `safeops verify` + bootstrap.py's three canonical RBAC expectation sets (`rbac_checks`) + §A3, in that order;
+>       - outcome classes: a genuine FAULT_FAILURE, a HARNESS_DEFECT (#2 malformed attribution evidence, typed; #9 injection provenance mismatch, typed by the production 0034 §3.4 check, whose production cause stays `injection_failed`) and an ENVIRONMENT_STOP (#7 CACHE_PRESENT, INSPECTION_UNAVAILABLE, loaded-image conflict) are distinct, but every one preserves the evidence, never advances or replaces a seed and stops the family until an owner review is recorded (§21);
+>       - §20.3 / §A1 invalidation from the diff, by path and top-level component, unknown paths shared; BDC requalifies with C1; a new infrastructure baseline invalidates every family;
+>       - `safeops qualify-preflight`, `qualify --family`, `qualify-review`, `qualify-status`; no bypass options.
+>
+>       Carried forward: #4's real rebuild and live preflight stay after M11B-4c; #3's dedicated provider identity stays before M11D.
 >     - M11B-4c M11D provider-backed V4 smoke and A6 accounting (dedicated-provider support for #3, an owner action before M11D): not started.
 >
 >     The final cluster rebuild (#4) happens only after M11B-4c is reviewed, committed, pushed and CI-green on the exact SHA, and before M11C C1.

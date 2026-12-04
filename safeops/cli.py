@@ -294,3 +294,80 @@ def reset(
 
 if __name__ == "__main__":
     app()
+
+
+# --- M11C qualification (decision 0033 §20, §21, §A4): provider-free, no bypass options ---------
+
+EXIT_QUALIFICATION = 10  # a family stopped, or a qualification couldn't start
+
+
+def _qualification():
+    from safeops.experiment.qualification.harness import build_qualification_harness
+
+    return build_qualification_harness()
+
+
+@app.command("qualify-preflight")
+def qualify_preflight() -> None:
+    """Run the §A4 global preflight once: safeops verify, the expected RBAC can-i rows, then the
+    §A3 bad-image preflight. Recorded under data/qualification/m11c/preflight/."""
+    try:
+        record = _qualification().global_preflight()
+    except _cluster_errors() as exc:
+        _fail("qualify-preflight", str(exc), EXIT_CLUSTER)
+    typer.echo(f"preflight {record.preflight_id}: {record.outcome} ({record.detail})")
+    if record.outcome != "pass":
+        raise typer.Exit(EXIT_QUALIFICATION)
+
+
+@app.command()
+def qualify(
+    family: Annotated[str, typer.Option("--family", help="C1, C2, C3 or C4, in that order")],
+) -> None:
+    """Qualify one family on the final surface: the global preflight, then every member's five
+    frozen seeds in order (C4: the §12 gate and §20.4 leg 1 before db-pool). Any stop ends the
+    family for owner review; no seed is replaced or skipped."""
+    from safeops.experiment.qualification.harness import QualificationRefused
+
+    harness = _qualification()
+    try:
+        preflight = harness.global_preflight()
+        if preflight.outcome != "pass":
+            _fail(
+                "qualify", f"the global preflight stopped: {preflight.detail}", EXIT_QUALIFICATION
+            )
+        result = harness.run_family(family, preflight)
+    except QualificationRefused as exc:
+        _fail("qualify", str(exc), EXIT_QUALIFICATION)
+    except _cluster_errors() as exc:
+        _fail("qualify", str(exc), EXIT_CLUSTER)
+    typer.echo(f"{family}: {result.outcome} ({len(result.paths)} pieces of evidence)")
+    if result.stopped_at is not None:
+        _fail(
+            "qualify", f"{family} stopped at {result.stopped_at}; owner review", EXIT_QUALIFICATION
+        )
+
+
+@app.command("qualify-review")
+def qualify_review(
+    family: Annotated[str, typer.Option("--family")],
+    stop: Annotated[str, typer.Option("--stop", help="the stopped evidence, as qualify printed")],
+    note: Annotated[str, typer.Option("--note", help="the owner's review")],
+    requalify: Annotated[
+        list[str] | None, typer.Option("--requalify", help="families an amendment scopes in")
+    ] = None,
+) -> None:
+    """Record the owner's review of a stop (0033 §21). Only this lets the family run again."""
+    record = _qualification().review(family, stop, note, list(requalify or []))
+    typer.echo(f"review {record.review_id} recorded for {family} ({stop})")
+
+
+@app.command("qualify-status")
+def qualify_status() -> None:
+    """Each family's state, rebuilt from the evidence on disk."""
+    from safeops.experiment.qualification.protocol import FAMILY_ORDER
+
+    harness = _qualification()
+    for family in FAMILY_ORDER:
+        state, detail = harness.state(family)
+        typer.echo(f"{family}: {state} ({detail})")

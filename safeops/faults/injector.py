@@ -305,6 +305,7 @@ class FaultInjector:
         self._wall_clock = wall_clock
         self.no_new_window_after_s = no_new_window_after_s
         self._namespace: str | None = None
+        self.last_bad_image_preflight = None  # the bad-image gate's last result, as judged
 
     def _k(self):
         if self._kubectl is None:
@@ -363,6 +364,9 @@ class FaultInjector:
             if self._image_preflight
             else default_bad_image_preflight(self._cfg())
         )
+        # Evaluator evidence for the M11C bundle (0033 §A3, "recorded in the M11C qualification
+        # bundle"): the result the gate just judged, kept as read. Changes no decision here.
+        self.last_bad_image_preflight = result
         if getattr(result, "status", None) != "PASS":
             raise BadImagePreflightFailed(
                 f"bad-image cache preflight {getattr(result, 'status', None)}:"

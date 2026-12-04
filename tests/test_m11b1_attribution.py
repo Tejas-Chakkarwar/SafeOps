@@ -150,10 +150,12 @@ def test_a_wrongly_declared_condition_is_not_verified(fault_id, other) -> None:
 
 
 def test_the_outcome_is_never_a_target() -> None:
+    # M11B-4b adds only the typed malformed-evidence flag (issue #2), never a target.
     assert {f.name for f in dataclasses.fields(AttributionOutcome)} == {
         "status",
         "condition",
         "detail",
+        "malformed_evidence",
     }
 
 

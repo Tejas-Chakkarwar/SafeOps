@@ -6,6 +6,10 @@ data/runs/
 # Executor audit trail (decision 0025 D§11.8): one append-only file per run. Never commit.
 data/executor_audit/
 
+# Qualification evidence (decision 0033 §20.1, §A1): the M11C bundles and the M11D V4 smoke.
+# Outside git history, never data/runs/. The whole tree, not one milestone's directory.
+data/qualification/
+
 # macOS
 .DS_Store
 

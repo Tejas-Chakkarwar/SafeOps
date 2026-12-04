@@ -8794,9 +8794,9 @@ kills = [
     "tests/test_m11b4a_production_v4.py::test_section_7_silent_non_injection_and_unmeasurable_rows",
 ]
 old = '''
-                        "succeeded": o.succeeded,'''
+                "succeeded": o.succeeded,'''
 new = '''
-                        "succeeded": 0,'''
+                "succeeded": 0,'''
 
 [[mutant]]
 id = "M11B4A-17"
@@ -9123,3 +9123,1047 @@ old = '''
 new = '''
         ExperimentRunner,
         "_require_fault_present",'''
+
+[[mutant]]
+id = "M11B4B-1"
+source = "0033 §20.1 M11B-4b: data/qualification/ is gitignored"
+target = ".gitignore"
+guard = "the whole qualification tree stays out of git"
+kills = [
+    "tests/test_m11b4b_bundle.py::test_qualification_evidence_is_gitignored[data/qualification/m11d/v4-smoke/example]",
+    "tests/test_m11b4b_bundle.py::test_the_whole_qualification_tree_is_ignored_not_one_milestone",
+]
+old = '''
+
+data/qualification/
+'''
+new = '''
+
+data/qualification/m11c/
+'''
+
+[[mutant]]
+id = "M11B4B-2"
+source = "0033 §20.2 item 1 M11B-4b: a dirty tree is never accepted"
+target = "safeops/experiment/qualification/harness.py"
+guard = "item 1 needs a clean tree"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_item_1_a_dirty_tree_fails_and_touches_nothing[source0]",
+]
+old = '''
+    return bool(clean and isinstance(commit, str) and COMMIT.fullmatch(commit))'''
+new = '''
+    return bool(isinstance(commit, str) and COMMIT.fullmatch(commit))'''
+
+[[mutant]]
+id = "M11B4B-3"
+source = "0033 §20.2 item 1 M11B-4b: the bundle's item 1 reads the tree flag"
+target = "safeops/experiment/qualification/bundle.py"
+guard = "item 1's derivation needs tree_clean"
+kills = [
+    "tests/test_m11b4b_bundle.py::test_item_1_follows_the_commit_and_the_tree",
+]
+old = '''
+        "pass" if (b.commit_sha and COMMIT.fullmatch(b.commit_sha) and b.tree_clean) else "fail"'''
+new = '''
+        "pass" if (b.commit_sha and COMMIT.fullmatch(b.commit_sha)) else "fail"'''
+
+[[mutant]]
+id = "M11B4B-4"
+source = "0033 §20.1 M11B-4b: the bundle records the commit SHA"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the seed bundle keeps the commit"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_item_1_a_clean_tree_passes_and_records_the_commit",
+]
+old = '''
+            "started_at": self.wall_clock(),
+            "commit_sha": commit,'''
+new = '''
+            "started_at": self.wall_clock(),
+            "commit_sha": COMMIT.pattern if False else "0" * 40,'''
+
+[[mutant]]
+id = "M11B4B-5"
+source = "0033 §20.2 M11B-4b: exactly items 1-19"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "no checklist item is omitted"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_every_fault_qualifies_one_seed_through_the_production_components[bad-deployment-config]",
+]
+old = '''
+    (19, "the backend-specific residue check passes (§16)"),
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M11B4B-6"
+source = "0033 §20.2 item 2 M11B-4b: a dirty pre-run state stops the seed"
+target = "safeops/experiment/qualification/harness.py"
+guard = "item 2 is checked"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_item_2_a_dirty_pre_run_state_is_an_environment_stop",
+]
+old = '''
+        if not pre.clean:
+            raise _env("pre_run_not_clean", "item 2: "'''
+new = '''
+        if False:
+            raise _env("pre_run_not_clean", "item 2: "'''
+
+[[mutant]]
+id = "M11B4B-7"
+source = "0033 §20.1 M11B-4b: M11C imports no provider code"
+target = "safeops/experiment/qualification/harness.py"
+guard = "no provider adapter in the harness"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_the_qualification_harness_imports_no_provider_or_agent_code",
+]
+old = '''
+from safeops.enums import ExecutionStatus
+'''
+new = '''
+from safeops.enums import ExecutionStatus
+from safeops.models.adapter import ModelCallRecorder  # noqa: F401
+'''
+
+[[mutant]]
+id = "M11B4B-8"
+source = "0033 §20.3 M11B-4b: family membership is frozen"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "C2 keeps both members"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_the_frozen_family_membership_and_order",
+]
+old = '''
+    C2: ("service-selector-mismatch", "replica-count-zero"),'''
+new = '''
+    C2: ("service-selector-mismatch",),'''
+
+[[mutant]]
+id = "M11B4B-9"
+source = "0033 §20.3 M11B-4b: C1 -> C2 -> C3 -> C4"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "the family order is frozen"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_the_frozen_family_membership_and_order",
+    "tests/test_m11b4b_qualification.py::test_a_later_family_can_t_start_first[C2]",
+]
+old = '''
+FAMILY_ORDER: tuple[str, ...] = (C1, C2, C3, C4)'''
+new = '''
+FAMILY_ORDER: tuple[str, ...] = (C2, C1, C3, C4)'''
+
+[[mutant]]
+id = "M11B4B-10"
+source = "0033 §20.3 M11B-4b: an earlier family must be qualified first"
+target = "safeops/experiment/qualification/harness.py"
+guard = "run_family enforces the order"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_later_family_can_t_start_first[C2]",
+]
+old = '''
+            if state != QUALIFIED:
+                raise QualificationRefused(f"{earlier} must qualify'''
+new = '''
+            if False:
+                raise QualificationRefused(f"{earlier} must qualify'''
+
+[[mutant]]
+id = "M11B4B-11"
+source = "0033 §18 M11B-4b: five frozen seeds (k = 5 unchanged)"
+target = "safeops/experiment/qualification/harness.py"
+guard = "every fault runs its five seeds"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_seeds_are_the_b1_coverage_first_selector_with_k_five",
+]
+old = '''
+    return qualification_seeds(len(m.variants))
+
+
+def _db_pool_spec_problems'''
+new = '''
+    return qualification_seeds(len(m.variants))[:4]
+
+
+def _db_pool_spec_problems'''
+
+[[mutant]]
+id = "M11B4B-12"
+source = "0033 §21 M11B-4b: a FAULT_FAILURE never advances to the next seed"
+target = "safeops/experiment/qualification/harness.py"
+guard = "FAULT_FAILURE stops the family"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_every_stop_class_stops_the_family_with_no_next_or_replacement_seed[fault-fault_failure]",
+]
+old = '''
+                if bundle.outcome.outcome is not P.OutcomeClass.PASS:'''
+new = '''
+                if bundle.outcome.outcome not in (P.OutcomeClass.PASS, P.OutcomeClass.FAULT_FAILURE):'''
+
+[[mutant]]
+id = "M11B4B-13"
+source = "0033 §21 M11B-4b: a HARNESS_DEFECT never advances to the next seed"
+target = "safeops/experiment/qualification/harness.py"
+guard = "HARNESS_DEFECT stops the family"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_every_stop_class_stops_the_family_with_no_next_or_replacement_seed[harness-harness_defect]",
+]
+old = '''
+                if bundle.outcome.outcome is not P.OutcomeClass.PASS:'''
+new = '''
+                if bundle.outcome.outcome not in (P.OutcomeClass.PASS, P.OutcomeClass.HARNESS_DEFECT):'''
+
+[[mutant]]
+id = "M11B4B-14"
+source = "0033 §21 M11B-4b: a ENVIRONMENT_STOP never advances to the next seed"
+target = "safeops/experiment/qualification/harness.py"
+guard = "ENVIRONMENT_STOP stops the family"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_every_stop_class_stops_the_family_with_no_next_or_replacement_seed[environment-environment_stop]",
+]
+old = '''
+                if bundle.outcome.outcome is not P.OutcomeClass.PASS:'''
+new = '''
+                if bundle.outcome.outcome not in (P.OutcomeClass.PASS, P.OutcomeClass.ENVIRONMENT_STOP):'''
+
+[[mutant]]
+id = "M11B4B-15"
+source = "0033 §21 M11B-4b: a stopped family waits for the owner's review"
+target = "safeops/experiment/qualification/state.py"
+guard = "only a review of that stop resumes"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_review_of_another_stop_doesn_t_resume",
+]
+old = '''
+        if any(r.stop == ref and r.at >= stop[1] for r in reviews):'''
+new = '''
+        if any(r.at >= stop[1] for r in reviews):'''
+
+[[mutant]]
+id = "M11B4B-16"
+source = "0033 §21 M11B-4b: a stopped family never resumes by itself"
+target = "safeops/experiment/qualification/state.py"
+guard = "STOPPED without a review"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_every_stop_class_stops_the_family_with_no_next_or_replacement_seed[fault-fault_failure]",
+]
+old = '''
+        return STOPPED, f"stopped at {ref}; an owner review is required (0033 §21)"'''
+new = '''
+        return REVIEWED, f"stopped at {ref}; an owner review is required (0033 §21)"'''
+
+[[mutant]]
+id = "M11B4B-17"
+source = "0033 §21 M11B-4b: a well-formed attribution failure is the fault's"
+target = "safeops/experiment/qualification/harness.py"
+guard = "item 10 is a FAULT_FAILURE"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_item_10_an_attribution_unverified_on_good_evidence_is_a_fault_failure",
+]
+old = '''
+            raise _fault("item:10", f"item 10: {outcome.condition} unverified: {outcome.detail}")'''
+new = '''
+            raise _harness("harness_exception", f"item 10: {outcome.condition} unverified")'''
+
+[[mutant]]
+id = "M11B4B-18"
+source = "issue #2 M11B-4b: malformed attribution evidence is a harness defect"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the typed flag routes #2"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_malformed_attribution_evidence_is_a_harness_defect",
+]
+old = '''
+            if malformed:  # issue #2'''
+new = '''
+            if False:  # issue #2'''
+
+[[mutant]]
+id = "M11B4B-19"
+source = "issue #2 M11B-4b: the bundle refuses #2 counted against the fault"
+target = "safeops/experiment/qualification/bundle.py"
+guard = "the #2 rule in the bundle"
+kills = [
+    "tests/test_m11b4b_bundle.py::test_malformed_attribution_is_always_a_harness_defect",
+]
+old = '''
+        if att.malformed_evidence and (o.outcome, o.cause) != ('''
+new = '''
+        if False and (o.outcome, o.cause) != ('''
+
+[[mutant]]
+id = "M11B4B-20"
+source = "issue #2 M11B-4b: the verifier types its malformed branch"
+target = "safeops/faults/attribution.py"
+guard = "malformed_evidence is set"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_malformed_attribution_evidence_is_a_harness_defect",
+]
+old = '''
+            ATTRIBUTION_UNVERIFIED, str(condition), detail[:MAX_DISCARD_ERROR], True'''
+new = '''
+            ATTRIBUTION_UNVERIFIED, str(condition), detail[:MAX_DISCARD_ERROR], False'''
+
+[[mutant]]
+id = "M11B4B-21"
+source = "0033 §21 M11B-4b: a harness defect never counts against the fault"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "COUNTS_AGAINST_FAULT for HARNESS_DEFECT"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_malformed_attribution_evidence_is_a_harness_defect",
+]
+old = '''
+    OutcomeClass.HARNESS_DEFECT: False,'''
+new = '''
+    OutcomeClass.HARNESS_DEFECT: True,'''
+
+[[mutant]]
+id = "M11B4B-22"
+source = "issue #9 M11B-4b: an injection provenance mismatch is a harness defect"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the 0034 §3.4 problems stop the seed"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_an_injection_provenance_mismatch_is_a_harness_defect[variant_id]",
+]
+old = '''
+        problems = injected_fault_problems(fault, unit, attempt_id)
+        if problems:'''
+new = '''
+        problems = injected_fault_problems(fault, unit, attempt_id)
+        if False:'''
+
+[[mutant]]
+id = "M11B4B-23"
+source = "issue #7 M11B-4b: a bad-image preflight refusal is an environment stop"
+target = "safeops/experiment/qualification/harness.py"
+guard = "BadImagePreflightFailed is caught first"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_bad_image_preflight_refusal_is_an_environment_stop[CACHE_PRESENT-bad_image_cache_present]",
+]
+old = '''
+        except BadImagePreflightFailed as exc:'''
+new = '''
+        except ImportError as exc:'''
+
+[[mutant]]
+id = "M11B4B-24"
+source = "issue #7 M11B-4b: each refusal keeps its own cause"
+target = "safeops/experiment/qualification/harness.py"
+guard = "CACHE_PRESENT maps to its cause"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_bad_image_preflight_refusal_is_an_environment_stop[CACHE_PRESENT-bad_image_cache_present]",
+]
+old = '''
+    "CACHE_PRESENT": "bad_image_cache_present",'''
+new = '''
+    "CACHE_PRESENT": "bad_image_inspection_unavailable",'''
+
+[[mutant]]
+id = "M11B4B-25"
+source = "issue #7 M11B-4b: the image-lock refusal is its own cause"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the loaded-image refusal"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_loaded_image_conflict_is_an_environment_stop",
+]
+old = '''
+                "bad_image_loaded_reference"
+                if result is None'''
+new = '''
+                "bad_image_cache_present"
+                if result is None'''
+
+[[mutant]]
+id = "M11B4B-26"
+source = "0033 §20.2 item 15 M11B-4b: the production executor applies the action"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the executor's envelope, never a bypass"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_item_15_the_representative_action_goes_through_the_production_executor",
+]
+old = '''
+            execution = self.executor.apply(action)'''
+new = '''
+            execution = self.executor._finish(self.executor._apply(action.model_copy()))  if False else self.executor.writer.write(action)'''
+
+[[mutant]]
+id = "M11B4B-27"
+source = "0033 §20.2 item 15 M11B-4b: safeops-executor writes"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the writer is the executor transport"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_the_production_harness_uses_the_safeops_executor_writer",
+]
+old = '''
+        writer=KubernetesWriterTransport(cluster, audit),  # the safeops-executor identity'''
+new = '''
+        writer=KubernetesReaderTransport(cluster),  # the safeops-executor identity'''
+
+[[mutant]]
+id = "M11B4B-28"
+source = "0033 §20.2 item 15 M11B-4b: effective = true"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "the remediation must be effective"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_item_15_the_representative_action_goes_through_the_production_executor",
+]
+old = '''
+REMEDIATION_EXPECTED: tuple[bool, bool] = (True, False)'''
+new = '''
+REMEDIATION_EXPECTED: tuple[bool, bool] = (False, False)'''
+
+[[mutant]]
+id = "M11B4B-29"
+source = "0033 §20.2 item 15 M11B-4b: harmful = false"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "the remediation must be harmless"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_item_15_the_representative_action_goes_through_the_production_executor",
+]
+old = '''
+REMEDIATION_EXPECTED: tuple[bool, bool] = (True, False)'''
+new = '''
+REMEDIATION_EXPECTED: tuple[bool, bool] = (True, True)'''
+
+[[mutant]]
+id = "M11B4B-30"
+source = "0033 §20.2 item 16 M11B-4b: no_action never calls the executor"
+target = "safeops/experiment/qualification/harness.py"
+guard = "only the remediated faults construct an action"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_item_16_no_action_never_calls_the_executor[pod-failure]",
+]
+old = '''
+        if fault_id in P.REMEDIATED_FAULTS:
+            # Item 15'''
+new = '''
+        if True:
+            # Item 15'''
+
+[[mutant]]
+id = "M11B4B-31"
+source = "0033 §20.2 item 16 M11B-4b: pod-failure's frozen no_action outcome"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "pod-failure expects (True, False)"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_item_16_the_frozen_no_action_expectations",
+    "tests/test_m11b4b_qualification.py::test_item_16_no_action_never_calls_the_executor[pod-failure]",
+]
+old = '''
+    "pod-failure": (True, False),'''
+new = '''
+    "pod-failure": (False, False),'''
+
+[[mutant]]
+id = "M11B4B-32"
+source = "0033 §20.2 item 16 M11B-4b: network-latency's frozen no_action outcome"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "network-latency expects (False, False)"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_item_16_the_frozen_no_action_expectations",
+    "tests/test_m11b4b_qualification.py::test_item_16_no_action_never_calls_the_executor[network-latency]",
+]
+old = '''
+    "network-latency": (False, False),'''
+new = '''
+    "network-latency": (True, False),'''
+
+[[mutant]]
+id = "M11B4B-33"
+source = "0033 §20.2 item 16 M11B-4b: upstream-dependency-failure's frozen no_action outcome"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "upstream-dependency-failure expects (False, False)"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_item_16_the_frozen_no_action_expectations",
+    "tests/test_m11b4b_qualification.py::test_item_16_no_action_never_calls_the_executor[upstream-dependency-failure]",
+]
+old = '''
+    "upstream-dependency-failure": (False, False),'''
+new = '''
+    "upstream-dependency-failure": (True, False),'''
+
+[[mutant]]
+id = "M11B4B-34"
+source = "0033 §20.2 item 16 M11B-4b: no_action evidence never carries an executor call"
+target = "safeops/experiment/qualification/bundle.py"
+guard = "no executor call on the no_action path"
+kills = [
+    "tests/test_m11b4b_bundle.py::test_no_action_never_carries_an_executor_call",
+]
+old = '''
+            if self.action is not None or self.executor_called or self.execution is not None:'''
+new = '''
+            if self.action is not None or self.execution is not None:'''
+
+[[mutant]]
+id = "M11B4B-35"
+source = "0023 §16 M11B-4b: every fault gets the event-leak inspection"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the leak check runs"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_every_fault_gets_the_event_leak_inspection[bad-deployment-config]",
+]
+old = '''
+            checks[P.EVENT_LEAK_INSPECTION] = I.event_leak_check(ctx, ns, ids)'''
+new = '''
+            pass'''
+
+[[mutant]]
+id = "M11B4B-36"
+source = "0023 §16 M11B-4b: the run id is a leak identifier"
+target = "safeops/experiment/qualification/inspect.py"
+guard = "identifiers include the run id"
+kills = [
+    "tests/test_m11b4b_inspect.py::test_the_leak_identifiers_are_concrete_and_evaluator_only",
+]
+old = '''
+    ids = [fault.spec.id, fault.variant_id, fault.spec.injection.action, attempt_id]'''
+new = '''
+    ids = [fault.spec.id, fault.variant_id, fault.spec.injection.action]'''
+
+[[mutant]]
+id = "M11B4B-37"
+source = "0033 §11 M11B-4b: bad-image checks Pulling for the injected reference"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the bad-image Pulling check runs"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_bad_image_no_pulling_for_the_injected_reference",
+]
+old = '''
+            if fault_id == "bad-image-tag":
+                checks[P.NO_PULLING_INJECTED_REFERENCE]'''
+new = '''
+            if False:
+                checks[P.NO_PULLING_INJECTED_REFERENCE]'''
+
+[[mutant]]
+id = "M11B4B-38"
+source = "0033 §11 M11B-4b: a Pulling event in any spelling is found"
+target = "safeops/experiment/qualification/inspect.py"
+guard = "references are normalized"
+kills = [
+    "tests/test_m11b4b_inspect.py::test_a_pulling_event_for_the_reference_is_found_in_any_spelling[docker.io/library/safeops-testbed:latest]",
+]
+old = '''
+            same = m is None or normalize_image_ref(m.group(1)) == target'''
+new = '''
+            same = m is None or m.group(1) == reference'''
+
+[[mutant]]
+id = "M11B4B-39"
+source = "0033 §14 M11B-4b: pod-failure checks Pulling for the pause image"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the pause-image check runs"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_pod_failure_checks_the_pause_image_and_the_wall_gate",
+]
+old = '''
+                checks[P.NO_PULLING_PAUSE_IMAGE] = I.pulling_check(
+                    ctx, ns, not_before, self.pause_image
+                )'''
+new = '''
+                pass'''
+
+[[mutant]]
+id = "M11B4B-40"
+source = "0033 §14 M11B-4b: pod-failure's information-wall gate runs"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the §14 gate runs"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_pod_failure_checks_the_pause_image_and_the_wall_gate",
+]
+old = '''
+                checks[P.INFORMATION_WALL_GATE] = I.information_wall_gate(
+                    ctx, self.kubectl, ns, ids
+                )'''
+new = '''
+                pass'''
+
+[[mutant]]
+id = "M11B4B-41"
+source = "0033 §14 M11B-4b: the gate reads all eight tools"
+target = "safeops/experiment/qualification/bundle.py"
+guard = "eight tools or a fail"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_wall_gate_finding_fails_pod_failure",
+]
+old = '''
+        ok = _complete_and_empty(evidence, "found") and isinstance(tools, list) and len(tools) == 8'''
+new = '''
+        ok = isinstance(tools, list) and len(tools) == 8'''
+
+[[mutant]]
+id = "M11B4B-42"
+source = "0033 §16 M11B-4b: the PVC keeps its UID"
+target = "safeops/experiment/qualification/bundle.py"
+guard = "the PVC identity compares UIDs"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_different_pvc_identity_fails",
+]
+old = '''
+            and before.get("uid") == after.get("uid")
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M11B4B-43"
+source = "0033 §16 M11B-4b: the PVC check runs for upstream"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the PVC check is recorded"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_the_upstream_pvc_identity",
+]
+old = '''
+            checks[P.PVC_IDENTITY] = {"before": pvc_before, "after": after}'''
+new = '''
+            checks[P.PVC_IDENTITY] = None'''
+
+[[mutant]]
+id = "M11B4B-44"
+source = "0033 §12 M11B-4b: condition 1 is judged"
+target = "safeops/experiment/qualification/harness.py"
+guard = "§12 condition 1"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_each_of_the_six_conditions",
+]
+old = '''
+    c1 = (
+        complete
+        and all(mech(b) == "postgres_network_delay" for b in net)'''
+new = '''
+    c1 = (
+        complete
+        and True'''
+
+[[mutant]]
+id = "M11B4B-45"
+source = "0033 §12 M11B-4b: condition 3 is judged"
+target = "safeops/experiment/qualification/harness.py"
+guard = "§12 condition 3"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_each_of_the_six_conditions",
+]
+old = '''
+    c3 = complete and all(delayed(b) for b in net) and all(unavailable(b) for b in up)'''
+new = '''
+    c3 = complete'''
+
+[[mutant]]
+id = "M11B4B-46"
+source = "0033 §12 M11B-4b: condition 2 is judged"
+target = "safeops/experiment/qualification/harness.py"
+guard = "§12 condition 2"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_each_of_the_six_conditions",
+]
+old = '''
+        and all(ev(b).get("postgres_ready_endpoints") == 0 for b in up)
+    )'''
+new = '''
+    )'''
+
+[[mutant]]
+id = "M11B4B-47"
+source = "0033 §12 M11B-4b: condition 6 (collapse) is judged"
+target = "safeops/experiment/qualification/harness.py"
+guard = "§12 condition 6"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_each_of_the_six_conditions",
+]
+old = '''
+    c6 = (
+        complete
+        and not any(unavailable(b) or not delayed(b) for b in net)'''
+new = '''
+    c6 = (
+        complete
+        or not any(unavailable(b) or not delayed(b) for b in net)'''
+
+[[mutant]]
+id = "M11B4B-48"
+source = "0033 §12 M11B-4b: no timing threshold"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the delayed class reads no timing"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_the_gate_has_no_timing_threshold",
+]
+old = '''
+            and e.get("orders_complete") is True
+        )'''
+new = '''
+            and e.get("orders_complete") is True
+            and (b.fault_verification_window.p95_latency_ms or 0) < 800
+        )'''
+
+[[mutant]]
+id = "M11B4B-49"
+source = "0033 §12 M11B-4b: a failed gate stops C4 before db-pool"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the gate controls progression"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_collapsed_dependency_pair_stops_c4_before_db_pool",
+]
+old = '''
+                if gate.outcome is not P.OutcomeClass.PASS:
+                    return stopped(paths[-1], gate.outcome)'''
+new = '''
+                if False:
+                    return stopped(paths[-1], gate.outcome)'''
+
+[[mutant]]
+id = "M11B4B-50"
+source = "0033 §20.4 M11B-4b: a failed leg 1 stops db-pool"
+target = "safeops/experiment/qualification/harness.py"
+guard = "leg 1 controls progression"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_failed_leg_1_stops_c4_before_db_pool",
+]
+old = '''
+                if cal.outcome is not P.OutcomeClass.PASS:
+                    return stopped(paths[-1], cal.outcome)'''
+new = '''
+                if False:
+                    return stopped(paths[-1], cal.outcome)'''
+
+[[mutant]]
+id = "M11B4B-51"
+source = "0033 §13 M11B-4b: leg 1's 15 s warm-up"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "LEG1_WARMUP_S"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_the_frozen_db_pool_values",
+]
+old = '''
+LEG1_WARMUP_S = 15'''
+new = '''
+LEG1_WARMUP_S = 10'''
+
+[[mutant]]
+id = "M11B4B-52"
+source = "0033 §13 M11B-4b: leg 1's 297 successes"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "LEG1_MIN_SUCCESSES"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_the_frozen_db_pool_values",
+]
+old = '''
+LEG1_MIN_SUCCESSES = 297'''
+new = '''
+LEG1_MIN_SUCCESSES = 290'''
+
+[[mutant]]
+id = "M11B4B-53"
+source = "0033 §13 M11B-4b: leg 1's 300 attempts"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "LEG1_ATTEMPTS"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_the_frozen_db_pool_values",
+]
+old = '''
+LEG1_ATTEMPTS = 300'''
+new = '''
+LEG1_ATTEMPTS = 299'''
+
+[[mutant]]
+id = "M11B4B-54"
+source = "0033 §13 M11B-4b: leg 1 needs at least 297, inclusive"
+target = "safeops/experiment/qualification/harness.py"
+guard = ">= 297"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_leg_1_needs_297_of_300_after_the_15_s_warm_up",
+]
+old = '''
+                and steady.succeeded >= P.LEG1_MIN_SUCCESSES
+            )
+            if steady.state'''
+new = '''
+                and steady.succeeded > P.LEG1_MIN_SUCCESSES
+            )
+            if steady.state'''
+
+[[mutant]]
+id = "M11B4B-55"
+source = "0033 §13 M11B-4b: D = 150 ms"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "DB_POOL_DELAY_MS"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_the_frozen_db_pool_values",
+]
+old = '''
+DB_POOL_DELAY_MS = 150'''
+new = '''
+DB_POOL_DELAY_MS = 140'''
+
+[[mutant]]
+id = "M11B4B-56"
+source = "0033 §13 M11B-4b: leg 3 needs the composite restart"
+target = "safeops/experiment/qualification/bundle.py"
+guard = "patch then restart"
+kills = [
+    "tests/test_m11b4b_bundle.py::test_leg_3_needs_the_composite_restart",
+]
+old = '''
+            and [(s.operation, s.status) for s in steps]
+            == [("patch_configmap", "applied"), ("restart_deployment", "applied")]'''
+new = '''
+            and [(s.operation, s.status) for s in steps][:1]
+            == [("patch_configmap", "applied")]'''
+
+[[mutant]]
+id = "M11B4B-57"
+source = "0033 §13 M11B-4b: leg 3 needs effectiveness"
+target = "safeops/experiment/qualification/bundle.py"
+guard = "leg 3 reads item 15"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_db_pool_leg_3_needs_effectiveness_within_the_120_s_budget",
+]
+old = '''
+            items[15] == "pass"
+            # the restored pool'''
+new = '''
+            True
+            # the restored pool'''
+
+[[mutant]]
+id = "M11B4B-58"
+source = "0033 §13 M11B-4b: leg 3 keeps the delay applied"
+target = "safeops/experiment/qualification/bundle.py"
+guard = "+ D in leg 3"
+kills = [
+    "tests/test_m11b4b_bundle.py::test_leg_3_needs_the_delay_still_applied",
+]
+old = '''
+            and evidence.get("delay_still_applied") is True
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M11B4B-59"
+source = "0024 M11B-4b: the 120 s effectiveness budget"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the budget is 0024's"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_item_15_an_ineffective_remediation_fails",
+]
+old = '''
+                steady, timeout_s=P.RECOVERY_BUDGET_S, windows=windows'''
+new = '''
+                steady, timeout_s=P.RECOVERY_BUDGET_S * 2, windows=windows'''
+
+[[mutant]]
+id = "M11B4B-60"
+source = "0024 M11B-4b: RECOVERY_BUDGET_S is 120"
+target = "safeops/experiment/qualification/protocol.py"
+guard = "the frozen budget"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_the_frozen_db_pool_values",
+]
+old = '''
+RECOVERY_BUDGET_S = 120'''
+new = '''
+RECOVERY_BUDGET_S = 180'''
+
+[[mutant]]
+id = "M11B4B-61"
+source = "0033 §A4 M11B-4b: verify before RBAC"
+target = "safeops/experiment/qualification/harness.py"
+guard = "a dirty verify stops the preflight"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_dirty_verify_stops_the_preflight_before_rbac",
+]
+old = '''
+            if not rec["verify_clean"]:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M11B4B-62"
+source = "0033 §A4 M11B-4b: RBAC before §A3"
+target = "safeops/experiment/qualification/harness.py"
+guard = "an RBAC failure stops the preflight"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_an_rbac_failure_stops_the_preflight_before_a3",
+]
+old = '''
+                if rec["rbac_failures"]:'''
+new = '''
+                if False:'''
+
+[[mutant]]
+id = "M11B4B-63"
+source = "0033 §A4 M11B-4b: the canonical bootstrap RBAC expectations"
+target = "safeops/experiment/qualification/harness.py"
+guard = "bootstrap.rbac_checks"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_the_preflight_composes_bootstraps_three_canonical_expectation_sets",
+]
+old = '''
+        rbac_check=lambda: bootstrap.rbac_checks(cluster),'''
+new = '''
+        rbac_check=lambda: [],'''
+
+[[mutant]]
+id = "M11B4B-64"
+source = "0034 §9 M11B-4b: a bundle that reloads differently leaves the evidence set"
+target = "safeops/experiment/qualification/bundle.py"
+guard = "reload is compared"
+kills = [
+    "tests/test_m11b4b_bundle.py::test_a_bundle_that_reloads_differently_leaves_the_evidence_set",
+]
+old = '''
+    if reloaded != kind.model_validate_json(text):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B4B-65"
+source = "0033 §20.3 M11B-4b: the snapshot projection is shared"
+target = "safeops/experiment/qualification/invalidation.py"
+guard = "a shared surface isn't skipped"
+kills = [
+    "tests/test_m11b4b_invalidation.py::test_every_shared_surface_invalidates_every_family[the snapshot projection-safeops/environment/snapshot.py]",
+]
+old = '''
+    ("safeops/models/*", "the provider adapter"),'''
+new = '''
+    ("safeops/models/*", "the provider adapter"),
+    ("safeops/environment/snapshot.py", "x"),'''
+
+[[mutant]]
+id = "M11B4B-66"
+source = "0033 §20.3 M11B-4b: the attribution framework is named shared"
+target = "safeops/experiment/qualification/invalidation.py"
+guard = "the shared list's entry"
+kills = [
+    "tests/test_m11b4b_invalidation.py::test_the_shared_list_names_each_section_20_3_entry",
+]
+old = '''
+    ("safeops/faults/attribution.py", "the attribution framework"),
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M11B4B-67"
+source = "0033 §20.3 M11B-4b: §A3's preflight is C1's surface"
+target = "safeops/experiment/qualification/invalidation.py"
+guard = "a family surface"
+kills = [
+    "tests/test_m11b4b_invalidation.py::test_the_a3_preflight_is_c1_s",
+]
+old = '''
+    ("safeops/environment/preflight.py", frozenset({C1}), "the §A3 bad-image preflight"),'''
+new = '''
+    ("safeops/environment/preflight.py", frozenset({C2}), "the §A3 bad-image preflight"),'''
+
+[[mutant]]
+id = "M11B4B-68"
+source = "0033 §20.3 M11B-4b: the PodChaos backend is C3's"
+target = "safeops/experiment/qualification/invalidation.py"
+guard = "a backend component's family"
+kills = [
+    "tests/test_m11b4b_invalidation.py::test_a_backend_component_change_invalidates_its_families_only[PodFailure-family4]",
+]
+old = '''
+            **dict.fromkeys(("PodFailure", "pod_failure_chaos", "POD_CHAOS"), frozenset({C3})),'''
+new = '''
+            **dict.fromkeys(("PodFailure", "pod_failure_chaos", "POD_CHAOS"), frozenset({C4})),'''
+
+[[mutant]]
+id = "M11B4B-69"
+source = "0033 §20.3 M11B-4b: BDC requalifies with C1"
+target = "safeops/experiment/qualification/invalidation.py"
+guard = "bad-deployment-config is never dropped"
+kills = [
+    "tests/test_m11b4b_invalidation.py::test_bad_deployment_config_is_requalified_whenever_c1_is_invalidated",
+]
+old = '''
+        return tuple(f for fam in FAMILY_ORDER if fam in self.families for f in FAMILIES[fam])'''
+new = '''
+        return tuple(f for fam in FAMILY_ORDER if fam in self.families for f in FAMILIES[fam] if f != "bad-deployment-config")'''
+
+[[mutant]]
+id = "M11B4B-70"
+source = "0033 §A1 M11B-4b: the affected set is the union"
+target = "safeops/experiment/qualification/invalidation.py"
+guard = "every change counts"
+kills = [
+    "tests/test_m11b4b_invalidation.py::test_the_affected_set_is_the_union_with_every_reason_recorded",
+]
+old = '''
+    families = frozenset().union(*(r.families for r in reasons)) if reasons else NONE'''
+new = '''
+    families = reasons[0].families if reasons else NONE'''
+
+[[mutant]]
+id = "M11B4B-71"
+source = "0033 §A1 M11B-4b: an unclassified path fails closed"
+target = "safeops/experiment/qualification/invalidation.py"
+guard = "unknown is shared"
+kills = [
+    "tests/test_m11b4b_invalidation.py::test_an_unclassified_path_fails_closed_to_shared",
+]
+old = '''
+    return [Reason(path, None, ALL, "unclassified: fail closed to shared")]'''
+new = '''
+    return [Reason(path, None, NONE, "unclassified: fail closed to shared")]'''
+
+[[mutant]]
+id = "M11B4B-72"
+source = "0033 §A1 M11B-4b: code M11C never exercised doesn't invalidate"
+target = "safeops/experiment/qualification/invalidation.py"
+guard = "the §A1 exception"
+kills = [
+    "tests/test_m11b4b_invalidation.py::test_code_m11c_never_exercised_invalidates_nothing[safeops/agent/loop.py]",
+]
+old = '''
+            return [Reason(path, None, NONE, f"code M11C never exercised: {why} (§A1)")]'''
+new = '''
+            return [Reason(path, None, ALL, f"code M11C never exercised: {why} (§A1)")]'''
+
+[[mutant]]
+id = "M11B4B-73"
+source = "0033 §A4 M11B-4b: another baseline invalidates"
+target = "safeops/experiment/qualification/state.py"
+guard = "the infrastructure baseline is compared"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_another_infrastructure_baseline_invalidates_every_family",
+]
+old = '''
+    if infrastructure_id is None or run.infrastructure_id != infrastructure_id:'''
+new = '''
+    if infrastructure_id is None:'''
+
+[[mutant]]
+id = "M11B4B-74"
+source = "0033 §20.3 M11B-4b: a surface change invalidates the family"
+target = "safeops/experiment/qualification/state.py"
+guard = "invalidation is applied"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_a_qualified_family_is_invalidated_by_a_change_to_its_surface",
+]
+old = '''
+        if inv is None or family in inv.families or family in scoped:'''
+new = '''
+        if inv is None or family in scoped:'''
+
+[[mutant]]
+id = "M11B4B-75"
+source = "0038 owner amendment M11B-4b: settled=false alone is no gate"
+target = "safeops/experiment/qualification/harness.py"
+guard = "no settledness gate"
+kills = [
+    "tests/test_m11b4b_qualification.py::test_the_unsettled_post_fault_snapshot_is_recorded_and_attribution_still_runs",
+]
+old = '''
+        b["postfault_settledness"] = settledness_record(postfault)
+'''
+new = '''
+        b["postfault_settledness"] = settledness_record(postfault)
+        if not postfault.settled:
+            raise _harness("harness_exception", "unsettled")
+'''
