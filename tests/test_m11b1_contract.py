@@ -84,31 +84,26 @@ def test_the_threshold_is_strict() -> None:
     assert failed_attempt_rate(300, 239) > expr.threshold  # 61 of 300: holds
 
 
-def test_the_historical_metric_is_computed_exactly_as_before() -> None:
-    """The current production bad-deployment-config path is unchanged between passes."""
-    assert metric_value("http_5xx_rate", 300, 0, 210) == 210 / 300
-    assert metric_value("http_5xx_rate", 300, 290, 3) == 3 / 300  # 5xx only, not timeouts
+def test_the_historical_metric_left_the_live_surface() -> None:
+    """M11B-4a: the live harness measures only the M11 metric. http_5xx_rate survives only in
+    stored version 1-3 records, read by the schema's frozen grammar (0034 §8)."""
+    for metric in ("http_5xx_rate", "latency_p95_ms"):
+        with pytest.raises(FaultSpecError, match="not one the harness can measure"):
+            metric_value(metric, 300, 0, 210)
     with pytest.raises(FaultSpecError, match="not one the harness can measure"):
-        metric_value("latency_p95_ms", 300, 0, 0)
+        parse_expression("http_5xx_rate > 0.2 over 30s")
 
 
-# --- the live surface between passes (0033 §4.2; M11B-1 coexistence) ----------------------------
+# --- the live surface after the version-4 writer (0033 §4.2; issue #5) ---------------------------
 
 
-def test_the_live_mapping_holds_the_current_production_entry_and_the_m11_entry() -> None:
-    assert SUPPORTED_METRICS == {"http_5xx_rate", "failed_attempt_rate"}
-    assert ALERT_NAMES == {
-        "http_5xx_rate": frozenset({"HighErrorRate"}),
-        "failed_attempt_rate": frozenset({"WorkloadDegradation"}),
-    }
+def test_the_live_mapping_holds_exactly_the_m11_entry() -> None:
+    assert SUPPORTED_METRICS == {"failed_attempt_rate"}
+    assert ALERT_NAMES == {"failed_attempt_rate": frozenset({"WorkloadDegradation"})}
     assert (M11_METRIC, M11_ALERT_NAME) == ("failed_attempt_rate", "WorkloadDegradation")
 
 
-def test_the_production_bdc_spec_is_m11_and_the_historical_copy_is_v3() -> None:
-    """M11B-3 migrated the production spec; the historical version-3 run path's tests use a
-    fixture copy that differs only in its symptom (tests/fixtures/faults_v3)."""
-    from tests.conftest import HISTORICAL_V3_FAULTS_DIR
-
+def test_the_production_bdc_spec_is_m11() -> None:
     spec = load_fault_spec("bad-deployment-config")
     (symptom,) = spec.symptoms
     assert (symptom.alert_name, symptom.target_service, symptom.expression) == (
@@ -116,25 +111,8 @@ def test_the_production_bdc_spec_is_m11_and_the_historical_copy_is_v3() -> None:
         "orders",
         "failed_attempt_rate > 0.2 over 30s",
     )
-    old = load_fault_spec("bad-deployment-config", HISTORICAL_V3_FAULTS_DIR)
-    (symptom,) = old.symptoms
-    assert (symptom.alert_name, symptom.target_service, symptom.expression) == (
-        "HighErrorRate",
-        "orders",
-        "http_5xx_rate > 0.2 over 30s",
-    )
-    assert old.injection == spec.injection and len(spec.injection.variants) == 4
+    assert len(spec.injection.variants) == 4
     assert spec.injection.backend == "kubernetes-api"
-
-
-def test_the_historical_bdc_alert_is_still_built_with_its_historical_name() -> None:
-    from tests.conftest import HISTORICAL_V3_FAULTS_DIR
-
-    spec = load_fault_spec("bad-deployment-config", HISTORICAL_V3_FAULTS_DIR)
-    verification = _verify(spec, [0])  # every attempt a fast 5xx
-    alert = AlertGenerator(namespace="testbed").build_alert(verification)
-    assert (alert.alert_name, alert.symptom) == ("HighErrorRate", "http_5xx_rate > 0.2 over 30s")
-    assert verification.held_observation.value == 1.0
 
 
 # --- the M11 symptom in a fault spec (0033 §4.2) --------------------------------------------------
@@ -204,8 +182,8 @@ def test_no_m11_alert_alias(alert) -> None:
         _m11_spec("pod-failure", alert=alert)
 
 
-def test_the_m11_name_is_not_an_alias_for_the_historical_metric() -> None:
-    with pytest.raises(FaultSpecError, match="is not an alert name for http_5xx_rate"):
+def test_the_historical_metric_is_refused_in_a_spec() -> None:
+    with pytest.raises(FaultSpecError, match="not one the harness can measure"):
         _m11_spec("bad-deployment-config", expression="http_5xx_rate > 0.2 over 30s")
 
 
@@ -250,7 +228,9 @@ def _verify(spec, script: list[int], workload_cls=None):
     inj = FaultInjector(
         workload=wl, topology=TOPOLOGY, clock=lambda: clock[0], wall_clock=lambda: next(times)
     )
-    fault = InjectedFault(spec, 0, 0, spec.injection.variants[0], "x", T0, K8S_API)
+    fault = InjectedFault(
+        spec, 0, 0, spec.injection.variants[0], "x", T0, K8S_API, variant_id=spec.variant_id(0)
+    )
     return inj.verify_fault_present(fault)
 
 
@@ -361,7 +341,7 @@ def test_the_differential_only_target_and_fired_at_vary() -> None:
 
 @pytest.fixture
 def m11_only_live_surface(monkeypatch):
-    """The live fault-spec surface as M11B-3 will leave it: the historical metric gone."""
+    """The live fault-spec surface exactly as M11B-4a left it: the historical metric gone."""
     monkeypatch.setattr(spec_module, "SUPPORTED_METRICS", frozenset({M11_METRIC}))
     monkeypatch.setattr(spec_module, "ALERT_NAMES", {M11_METRIC: frozenset({M11_ALERT_NAME})})
     with pytest.raises(FaultSpecError):

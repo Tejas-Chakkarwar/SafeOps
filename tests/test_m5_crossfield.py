@@ -23,11 +23,6 @@ from tests.test_m5_records import (
     _set,
 )
 
-# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
-# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
-# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
-pytestmark = pytest.mark.historical_v3_run_path
-
 PATCH_POOL = {
     "type": "patch_configmap",
     "target": {"kind": "ConfigMap", "ns": "testbed", "name": "db-pool-config"},
@@ -211,7 +206,7 @@ def _discard_records(tmp_path) -> dict[str, dict]:
         SteadyStateNotReached,
     )
     inj = FakeInjector()
-    inj.inject = lambda fault_id, fault_seed: (_ for _ in ()).throw(FaultInjectionError("x"))
+    inj.inject = lambda fault_id, fault_seed, **_: (_ for _ in ()).throw(FaultInjectionError("x"))
     run(
         "injection_failed",
         _runner(tmp_path / "injection_failed", injector=inj),
@@ -282,25 +277,37 @@ def test_infrastructure_failure_is_not_a_pre_run_cause(tmp_path) -> None:
 # --- 3. fault verification: present <-> observations ------------------------------------------
 
 
+# Current records are version 4 (M11B-4a): its observation rules replace versions 1-3's
+# (0034 §2, §4.4). The historical forms are pinned on the golden records (test_m11b1_historical).
+
+
 def test_present_must_match_the_held_observations(good) -> None:
-    with pytest.raises(RecordValidationError, match="present is True but observations held"):
-        _check(_set(good, ("fault_verification", "observations", 0, "held"), False))
+    v = {**good["fault_verification"], "present": False, "reason": "absent"}
+    with pytest.raises(RecordValidationError, match="present is False but observations held"):
+        _check(_set(good, ("fault_verification",), v))
 
 
 def test_absent_with_a_held_observation_is_rejected(tmp_path) -> None:
     rec = _discard_records(tmp_path)["silent_non_injection"]
     obs = rec["fault_verification"]["observations"][0]
-    held = {**obs, "held": True, "value": 1.0, "server_error_responses": obs["attempts"]}
+    held = {
+        **obs,
+        "held": True,
+        "value": 1.0,
+        "succeeded": 0,
+        "server_error_responses": obs["attempts"],
+    }
     with pytest.raises(RecordValidationError, match="present is False but observations held"):
         _check(_set(rec, ("fault_verification", "observations", 0), held))
 
 
 def test_each_observation_s_own_numbers_must_agree(good) -> None:
-    with pytest.raises(RecordValidationError, match="value != server_error_responses"):
+    with pytest.raises(RecordValidationError, match=r"value 0.5 != \(attempts - succeeded\)"):
         _check(_set(good, ("fault_verification", "observations", 0, "value"), 0.5))
     obs = good["fault_verification"]["observations"][0]
-    low = {**obs, "server_error_responses": 30, "value": 0.1}  # 0.1 is not > 0.2
-    with pytest.raises(RecordValidationError, match="held disagrees with value"):
+    # 30 of 300 failed: 0.1 is not > 0.2, so a held observation contradicts its counts.
+    low = {**obs, "succeeded": 270, "server_error_responses": 30, "value": 0.1}
+    with pytest.raises(RecordValidationError, match="held True disagrees with failed_attempt_rate"):
         _check(_set(good, ("fault_verification", "observations", 0), low))
 
 
@@ -341,6 +348,7 @@ def test_fired_at_skips_windows_that_did_not_hold(good) -> None:
         **held,
         "window_id": "w1",
         "held": False,
+        "succeeded": held["attempts"],
         "server_error_responses": 0,
         "value": 0.0,
         "observed_at": "2026-11-19T17:59:30Z",

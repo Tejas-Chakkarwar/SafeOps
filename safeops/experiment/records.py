@@ -1,7 +1,9 @@
-"""Run record writer (design §11.8; decisions 0017 §1, §7 and 0018).
+"""Run record writer (design §11.8; decisions 0017 §1, §7, 0018 and 0034).
 
 One JSON file per attempted run, at data/runs/<run_id>.json, validated against its
-schema version before it is written and written exactly once:
+schema version before it is written and written exactly once. Every new record is version 4
+(schema.SCHEMA_VERSION; decision 0034 §9); versions 1-3 stay readable through load_record,
+and nothing writes or re-versions one:
 
 - A record is built from the runner's runtime objects, serialized, and validated
   (safeops.experiment.schema). Only a valid record enters data/runs/.
@@ -209,7 +211,7 @@ class ProvenanceSource:
             "evidence_requirements_hash": None,
             "conflict_rules_hash": None,
             "fault_definition_hash": None,
-            "fault_backend": None,
+            "fault_backends": None,  # version 4 (0034 §3.3): filled from the injected fault
             "desired_state_hash": _sha256_file(self._root / "config" / "desired_state.yaml"),
             "topology_hash": (
                 self._topology_hash
@@ -230,6 +232,85 @@ class ProvenanceSource:
             "cache_policy": None,
             **copy.deepcopy(self._adapter or {}),
         }
+
+
+def _fault_record(fault) -> dict:
+    """The version-4 ``fault`` (0034 §3.1), entirely from the injection's result: the variant
+    the injector selected and applied, its declared id, and the backends that completed, in
+    the sorted representation the injection result already holds (0034 §3.3)."""
+    from safeops.faults.mechanisms import mechanism_of, variant_params
+
+    return {
+        "variant_index": fault.variant_index,
+        "variant_id": fault.variant_id,
+        "variant": {"mechanism": mechanism_of(fault.variant), **variant_params(fault.variant)},
+        "injected_at": _iso(fault.injected_at),
+        "backends": [dataclasses.asdict(b) for b in fault.backends],
+    }
+
+
+def _same_value(a, b) -> bool:
+    """Equal and of the same type: a bool never passes for an int (decision 0037 §5)."""
+    return type(a) is type(b) and a == b
+
+
+def injected_fault_problems(fault, unit, run_id: str) -> list[str]:
+    """Why an injected fault can't be recorded for ``unit`` (0034 §3.4 rule 2), or [].
+
+    The injection result is the source; the spec it was injected from and the unit's seed are
+    the independent check, never a repair:
+    - the spec is the unit's fault, and the fault the unit's seed;
+    - ``variant_index`` is in range, and ``variant_for(unit.fault_seed)``;
+    - ``variant_id`` and the variant (its mechanism and every parameter, type included) are
+      ``spec.variants[variant_index]``;
+    - the backends that ran are the mechanism's (0034 §3.3);
+    - the injection was given this run's canonical id, and any Chaos object is named from it
+      (0033 §14; issue #6).
+    The schema never reads faults/ (0034 §3.4): this is the writer's check, before writing."""
+    from safeops.faults.mechanisms import chaos_object_name, mechanism_of, variant_params
+
+    spec, p = fault.spec, []
+    if spec.id != unit.fault_id:
+        p.append(f"the injected spec is {spec.id!r}, not the unit's fault {unit.fault_id!r}")
+    if fault.fault_seed != unit.fault_seed:
+        p.append(f"the injection used seed {fault.fault_seed}, not the unit's {unit.fault_seed}")
+    variants, ids = spec.injection.variants, spec.injection.variant_ids
+    index = fault.variant_index
+    if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(variants):
+        p.append(f"variant_index {index!r} is outside the spec's {len(variants)} variant(s)")
+        return p
+    if fault.variant_id != ids[index]:
+        p.append(f"variant_id {fault.variant_id!r} is not spec variant {index}'s {ids[index]!r}")
+    declared = variants[index]
+    try:
+        mechanism = mechanism_of(fault.variant)
+    except ValueError as exc:
+        p.append(str(exc))
+    else:
+        if mechanism != spec.injection.action:
+            p.append(f"mechanism {mechanism} is not the spec's {spec.injection.action}")
+        got, want = variant_params(fault.variant), variant_params(declared)
+        if (
+            type(fault.variant) is not type(declared)
+            or set(got) != set(want)
+            or not all(_same_value(got[k], want[k]) for k in want)
+        ):
+            p.append(f"variant {got} is not spec variant {index}'s {want}")
+    selected = spec.variant_for(unit.fault_seed)[0]
+    if index != selected:
+        p.append(f"variant_index {index} is not variant_for(seed {unit.fault_seed}) = {selected}")
+    ran = tuple(b.name for b in fault.backends)
+    if ran != tuple(spec.injection.backends):
+        p.append(
+            f"backends {list(ran)} ran, but {spec.injection.action} runs on"
+            f" {list(spec.injection.backends)}"
+        )
+    if fault.run_id != run_id:
+        p.append(f"the injection was given run id {fault.run_id!r}, not this run's {run_id!r}")
+    chaos = fault.chaos
+    if chaos is not None and chaos.name != chaos_object_name(run_id):
+        p.append(f"Chaos object {chaos.name!r} is not named from this run's id")
+    return p
 
 
 RECORD_FIELDS = frozenset(
@@ -324,6 +405,8 @@ class RunRecordWriter:
 
     def build(self, **fields) -> dict:
         """The record as a plain dict, not yet validated."""
+        from safeops.experiment.schema import SCHEMA_VERSION
+
         unknown = set(fields) - RECORD_FIELDS
         if unknown:
             raise TypeError(f"finalize() got unknown fields {sorted(unknown)}")
@@ -356,17 +439,24 @@ class RunRecordWriter:
         finalized_at = self._clock()
         provenance = dict(f["provenance"])
         fault = f["fault"]
+        fault_record = None
         if fault is not None:
+            # Before anything is written, the injected selection is checked against the spec
+            # that was injected and the unit's seed (0034 §3.4 rule 2): refused on any mismatch,
+            # never repaired from them.
+            problems = injected_fault_problems(fault, unit, f["run_id"])
+            if problems:
+                from safeops.experiment.schema import RecordValidationError
+
+                raise RecordValidationError(
+                    "the injected fault contradicts its spec and seed (0034 §3.4); nothing was"
+                    " written: " + "; ".join(problems)
+                )
+            fault_record = _fault_record(fault)
             # The spec that was actually injected is authoritative.
             provenance["fault_definition_hash"] = fault.spec.definition_sha256
-            if fault.backend is None:
-                # A compound fault ran two backends; version 3 holds exactly one (0034 §3.3).
-                # The symptom guard refuses every such spec first; this is the last line.
-                raise TypeError(
-                    "run record version 3 holds one fault backend, not"
-                    f" {[b.name for b in fault.backends]}; it needs version 4 (M11B-4)"
-                )
-            provenance["fault_backend"] = dataclasses.asdict(fault.backend)
+            # 0034 §3.3: provenance.fault_backends is exactly fault.backends, one list.
+            provenance["fault_backends"] = copy.deepcopy(fault_record["backends"])
 
         verification = f["fault_verification"]
         postfault = f["postfault"]
@@ -431,9 +521,9 @@ class RunRecordWriter:
         return {
             # Allocated by the runner at run start and never regenerated here (item 1).
             "run_id": f["run_id"],
-            # Every new record is the current version (3; decisions 0026, 0028). Version-1 and
-            # version-2 records stay readable; nothing writes one any more.
-            "schema_version": 3,
+            # Every new record is the current version (4; decision 0034 §9). Version 1-3
+            # records stay readable; nothing writes one any more.
+            "schema_version": SCHEMA_VERSION,
             "phase": self.phase,
             "unit": {
                 "fault_id": unit.fault_id,
@@ -449,14 +539,7 @@ class RunRecordWriter:
                 None if f["steady_state"] is None else dataclasses.asdict(f["steady_state"])
             ),
             "prefault_snapshot_hash": None if f["prefault"] is None else f["prefault"].digest(),
-            "fault": None
-            if fault is None
-            else {
-                "variant_index": fault.variant_index,
-                "variant": dataclasses.asdict(fault.variant),
-                "injected_at": _iso(fault.injected_at),
-                "backend": dataclasses.asdict(fault.backend),
-            },
+            "fault": fault_record,
             "fault_verified": None if verification is None else verification.present,
             "fault_verification": None
             if verification is None
@@ -467,6 +550,8 @@ class RunRecordWriter:
                     {
                         "window_id": o.window_id,
                         "attempts": o.attempts,
+                        # Version 4 (0034 §4.1): the count failed_attempt_rate is derived from.
+                        "succeeded": o.succeeded,
                         "server_error_responses": o.server_error_responses,
                         "value": o.value,
                         "held": o.held,
@@ -533,7 +618,11 @@ class RunRecordWriter:
 
         Finalized records are immutable. Returns the record's path.
         """
-        from safeops.experiment.schema import RecordValidationError, validate_record_json
+        from safeops.experiment.schema import (
+            SCHEMA_VERSION,
+            RecordValidationError,
+            validate_record_json,
+        )
 
         record = self.build(**fields)
         try:
@@ -550,7 +639,15 @@ class RunRecordWriter:
             raise RecordValidationError(
                 f"run record failed validation (writer bug); kept at {kept}: {exc}"
             ) from exc
-        return self._write_once(self.runs_dir, record["run_id"], text)
+        path = self._write_once(self.runs_dir, record["run_id"], text)
+        # What was persisted is read back through declared-version dispatch and validated
+        # again (0034 §9; M11B-4a): the stored bytes, not the in-memory text, are the record.
+        reloaded = load_record(path)
+        if reloaded.schema_version != SCHEMA_VERSION or reloaded != validated:
+            raise RecordWriteError(
+                f"run record {path} reloads as a different record than the one validated"
+            )
+        return path
 
     @staticmethod
     def _write_once(directory: Path, run_id: str, text: str) -> Path:

@@ -12,9 +12,10 @@ under safeops.faults, behind the information wall (decision 0004).
 
 Fail-closed: evidence that is missing, malformed or inconsistent is never read as a pass.
 
-Pure: no cluster access and no I/O. Its runner placement (after the settled post-fault
-snapshot, before build_alert, inside stage alert) and the spec-time structural check that a
-declared condition fits the injection are later M11B passes (M11B-3 and M11B-4).
+Pure: no cluster access and no I/O. The runner calls it inside stage alert, after the settled
+post-fault snapshot and before build_alert (0034 §6; M11B-4a); a failure is the pre-agent
+discard attribution_unverified. The spec-time structural check that a declared condition fits
+the injection is safeops.faults.spec's (M11B-3).
 """
 
 from __future__ import annotations
@@ -42,6 +43,51 @@ class InjectionEvidence:
     """
 
     network_delay_applied_to: frozenset[str] = field(default_factory=frozenset)
+
+
+def network_delay_evidence(
+    chaos: object, pods: list, replicasets: list, topology, namespace: str
+) -> InjectionEvidence:
+    """A4's evidence, from the run's NetworkChaos as Chaos Mesh recorded it: the services owning
+    the pods its ``status.experiment.containerRecords`` show ``Injected`` (each record's id is
+    ``<namespace>/<pod>``). Pods resolve to services through ownerReferences, as the snapshot
+    resolves them (``snapshot.pod_owners``), never through labels. Every injected record counts,
+    whatever its selector key, so a pod delayed beyond the dependency's can't be hidden.
+
+    A record in another namespace or a pod the harness can't resolve keeps a label of its own,
+    so it never passes for the dependency. A status the harness can't read as Chaos Mesh writes
+    it (not yet reconciled, or malformed) is no evidence: None, which the verifier reads as
+    unverified (fail-closed; decision 0035 §3)."""
+    from safeops.environment.snapshot import pod_owners
+
+    def owner_of(kind: str, name: str) -> str:
+        spec = topology.resource(kind, name)
+        return spec.owner if spec is not None else f"unmapped:{kind}/{name}"
+
+    try:
+        records = chaos["status"]["experiment"]["containerRecords"]  # type: ignore[index]
+        if not isinstance(records, list):
+            raise TypeError("containerRecords is not a list")
+        injected = []
+        for record in records:
+            if not isinstance(record, Mapping):
+                raise TypeError("a container record is not an object")
+            phase, rid = record["phase"], record["id"]
+            if not isinstance(phase, str) or not isinstance(rid, str):
+                raise TypeError("a container record's phase or id is not a string")
+            if phase == "Injected":
+                injected.append(rid)
+        owners = pod_owners(pods, replicasets, owner_of)
+    except (TypeError, ValueError, LookupError, AttributeError):
+        return InjectionEvidence(network_delay_applied_to=None)  # type: ignore[arg-type]
+    applied = set()
+    for rid in injected:
+        ns, sep, pod = rid.partition("/")
+        if not sep or ns != namespace or not pod or "/" in pod:
+            applied.add(f"foreign:{rid}")
+        else:
+            applied.add(owners.get(pod, f"unknown:Pod/{pod}"))
+    return InjectionEvidence(frozenset(applied))
 
 
 @dataclass(frozen=True)

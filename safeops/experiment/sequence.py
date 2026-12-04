@@ -61,6 +61,8 @@ RUN_SEQUENCE: tuple[Stage, ...] = (
     Stage("verify fault present", FaultInjector, "verify_fault_present"),
     Stage("handle fault verification", ExperimentRunner, "_require_fault_present"),
     Stage("capture settled post-fault snapshot", EnvironmentManager, "capture_settled_snapshot"),
+    # Inside stage alert, before build_alert (0033 §6.3; 0034 §6): evaluator-side only.
+    Stage("verify predeclared attribution", ExperimentRunner, "_require_attribution"),
     Stage("build alert (symptoms only)", AlertGenerator, "build_alert"),
     Stage("build runtime context", ExperimentRunner, "_runtime_context"),
     Stage("agent investigates", Agent, "investigate"),

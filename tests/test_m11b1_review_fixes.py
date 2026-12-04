@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 from datetime import UTC, datetime
 
 import pytest
@@ -24,7 +23,7 @@ from safeops.experiment.schema import validate_record_json, written_symptom_prob
 from safeops.faults.attribution import ATTRIBUTION_UNVERIFIED, verify_attribution
 from safeops.faults.injector import SymptomObservation
 from safeops.faults.spec import FaultSpecError
-from tests.conftest import HISTORICAL_V3_FAULTS_DIR, FakeInjector
+from tests.conftest import FakeInjector
 from tests.m11b1_fixtures import v4_completed
 from tests.test_m5_records import UNIT, AgentProvenance, _records, _runner
 from tests.test_m11b1_attribution import (
@@ -45,28 +44,31 @@ HISTORICAL_EXPR = "http_5xx_rate > 0.2 over 30s"
 # --- 1. the written record version must represent the symptom -------------------------------------
 
 
-def test_the_version_3_writer_represents_only_the_historical_grammar() -> None:
-    assert schema.SCHEMA_VERSION == 3
+def test_the_version_3_rule_represented_only_the_historical_grammar(monkeypatch) -> None:
+    """The rule as it stood under the version-3 writer (M11B-1 to M11B-3), kept as history."""
+    monkeypatch.setattr(schema, "SCHEMA_VERSION", 3)
     assert written_symptom_problem(HISTORICAL_EXPR) is None
     for expr in (M11_EXPR, "latency_p95_ms > 0.2 over 30s", "", None, 0.2):
         problem = written_symptom_problem(expr)
         assert problem is not None and "run record version 3" in problem
 
 
-def test_the_rule_follows_the_writer_to_version_4(monkeypatch) -> None:
-    monkeypatch.setattr(schema, "SCHEMA_VERSION", 4)
+def test_the_rule_follows_the_writer_to_version_4() -> None:
+    assert schema.SCHEMA_VERSION == 4  # M11B-4a: the production writer writes version 4
     assert written_symptom_problem(M11_EXPR) is None
     for expr in (HISTORICAL_EXPR, "failed_attempt_rate > 0.20 over 30s", None):
         assert "requires 'failed_attempt_rate > 0.2 over 30s'" in written_symptom_problem(expr)
 
 
 def _faults_dir(tmp_path, expression: str):
+    """The production bad-deployment-config spec, with its symptom expression replaced."""
+    from safeops.faults.spec import default_faults_dir
+
     d = tmp_path / "faults"
     d.mkdir()
-    # The historical V3 copy (M11B-3 moved the production spec to the M11 symptom).
-    text = (HISTORICAL_V3_FAULTS_DIR / "bad-deployment-config.yaml").read_text()
-    assert HISTORICAL_EXPR in text
-    (d / "bad-deployment-config.yaml").write_text(text.replace(HISTORICAL_EXPR, expression))
+    text = (default_faults_dir() / "bad-deployment-config.yaml").read_text()
+    assert M11_EXPR in text
+    (d / "bad-deployment-config.yaml").write_text(text.replace(M11_EXPR, expression))
     return d
 
 
@@ -79,21 +81,24 @@ class CountingProvenance(AgentProvenance):
         return super().collect()
 
 
-def test_an_m11_spec_is_refused_before_provenance_and_the_cluster(tmp_path) -> None:
+def test_a_historical_spec_is_refused_before_provenance_and_the_cluster(tmp_path) -> None:
+    """Under the version-4 writer the guard refuses the historical metric (0035 §1)."""
     prov = CountingProvenance()
     writer = RunRecordWriter(
-        runs_dir=tmp_path / "runs", provenance=prov, faults_dir=_faults_dir(tmp_path, M11_EXPR)
+        runs_dir=tmp_path / "runs",
+        provenance=prov,
+        faults_dir=_faults_dir(tmp_path, HISTORICAL_EXPR),
     )
-    with pytest.raises(FaultSpecError, match="can't be recorded in run record version 3"):
+    with pytest.raises(FaultSpecError, match="can't be recorded in run record version 4"):
         writer.capture_provenance(UNIT)
     assert prov.collected == 0  # nothing read, the cluster version probe included
 
 
-def test_a_run_on_an_m11_spec_attempts_nothing_and_writes_no_record(tmp_path) -> None:
+def test_a_run_on_a_historical_spec_attempts_nothing_and_writes_no_record(tmp_path) -> None:
     writer = RunRecordWriter(
         runs_dir=tmp_path / "runs",
         provenance=AgentProvenance(),
-        faults_dir=_faults_dir(tmp_path, M11_EXPR),
+        faults_dir=_faults_dir(tmp_path, HISTORICAL_EXPR),
     )
     injector = FakeInjector()
     r = _runner(tmp_path, records=writer, injector=injector)
@@ -103,17 +108,15 @@ def test_a_run_on_an_m11_spec_attempts_nothing_and_writes_no_record(tmp_path) ->
     assert r.environment.calls == [] and injector.calls == []
 
 
-@pytest.mark.historical_v3_run_path
-def test_the_historical_spec_still_runs(tmp_path) -> None:
-    faults = tmp_path / "faults"
-    faults.mkdir()
-    shutil.copy(HISTORICAL_V3_FAULTS_DIR / "bad-deployment-config.yaml", faults)
+def test_the_production_m11_spec_runs_and_writes_version_4(tmp_path) -> None:
+    from safeops.faults.spec import default_faults_dir
+
     writer = RunRecordWriter(
-        runs_dir=tmp_path / "runs", provenance=AgentProvenance(), faults_dir=faults
+        runs_dir=tmp_path / "runs", provenance=AgentProvenance(), faults_dir=default_faults_dir()
     )
     _runner(tmp_path, records=writer).run(UNIT)
     (rec,) = _records(tmp_path)
-    assert rec["schema_version"] == 3 and not rec["discarded"]
+    assert rec["schema_version"] == 4 and not rec["discarded"]
 
 
 def test_a_malformed_spec_is_left_to_the_loader(tmp_path) -> None:

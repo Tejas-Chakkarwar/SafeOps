@@ -83,6 +83,13 @@ class ExecutionInfrastructureFailure(Exception):
     stabilization, effectiveness or harm (decision 0025 D§13)."""
 
 
+class AttributionUnverified(Exception):
+    """The pre-alert attribution check didn't verify the spec's predeclared target and
+    condition (0033 §6.3): a pre-agent discard at stage alert, cause attribution_unverified
+    (0034 §6). No alert is built and the agent never starts. Its message names the condition
+    and the observed counts, and the record keeps it bounded by MAX_DISCARD_ERROR."""
+
+
 class TrajectoryCountMismatch(RuntimeError):
     """The agent's output declares a different number of trajectory steps than the loop
     recorded: a harness inconsistency, an infrastructure_failure at stage parse (decision
@@ -90,6 +97,7 @@ class TrajectoryCountMismatch(RuntimeError):
 
 
 __all__ = [
+    "AttributionUnverified",
     "ExecutionInfrastructureFailure",
     "ExperimentRunner",
     "PostAgentDiscard",
@@ -247,7 +255,12 @@ class ExperimentRunner:
             stage = RunStage.PREFAULT_SNAPSHOT
             data["prefault"] = env.capture_snapshot()
             stage = RunStage.INJECT
-            fault = data["fault"] = self.injector.inject(unit.fault_id, unit.fault_seed)
+            # The run's one canonical id, for every fault: the injector names any Chaos object
+            # it creates from it (0033 §14) and the record carries it (issue #6). The runner
+            # never asks which faults use it.
+            fault = data["fault"] = self.injector.inject(
+                unit.fault_id, unit.fault_seed, run_id=run_id
+            )
             stage = RunStage.VERIFY_FAULT_PRESENT
             verification = data["fault_verification"] = self.injector.verify_fault_present(fault)
             stage = RunStage.FAULT_PRESENT
@@ -260,6 +273,11 @@ class ExperimentRunner:
             # Information wall (§6): only the alert, built from the verified symptom,
             # crosses into the runtime. The fault and its spec stay on this side.
             stage = RunStage.ALERT
+            # Inside stage alert, after the settled post-fault snapshot and before build_alert
+            # (0033 §6.3; 0034 §6): the predeclared attribution is verified, or the run is the
+            # pre-agent discard attribution_unverified and no alert is built. Nothing is
+            # recorded for a pass: the alert's existence certifies it.
+            self._require_attribution(fault, data["prefault"], postfault.snapshot)
             alert = data["alert"] = self.alerts.build_alert(verification)
             stage = RunStage.RUNTIME_CONTEXT
             context = data["_runtime_context"] = self._runtime_context(alert)
@@ -546,15 +564,44 @@ class ExperimentRunner:
                 f"silent non-injection; run discarded before the agent: {verification.reason}"
             )
 
-    def _runtime_context(self, alert):
-        """Build IncidentRuntimeContext(alert, topology, now). It holds no fault spec (§6)."""
-        from safeops.context import IncidentRuntimeContext
+    def _require_attribution(self, fault, prefault, postfault) -> None:
+        """The pre-alert attribution check (0033 §6.3): the fault spec's predeclared alert
+        target and its one condition, verified against the pre-fault and settled post-fault
+        canonical snapshots, the run's bound topology and the evaluator's injected-fault
+        evidence. Raises AttributionUnverified, the pre-agent discard of 0034 §6, naming the
+        condition and what was observed. Evaluator-side only: nothing here reaches the alert,
+        whose generator still receives the FaultVerification alone."""
+        from safeops.faults.attribution import verify_attribution
 
+        spec = fault.spec
+        target = spec.symptoms[0].target_service
+        outcome = verify_attribution(
+            target,
+            spec.attribution,
+            prefault,
+            postfault,
+            self._bound_topology(),
+            self.injector.injection_evidence(fault),
+        )
+        if not outcome.verified:
+            raise AttributionUnverified(
+                f"attribution {outcome.condition} for target {target} unverified: {outcome.detail}"
+            )
+
+    def _bound_topology(self) -> ServiceTopology:
         if self._topology is None:
             from safeops.topology import load_topology
 
             self._topology = load_topology()
-        return IncidentRuntimeContext(alert=alert, topology=self._topology, now=self._wall_clock())
+        return self._topology
+
+    def _runtime_context(self, alert):
+        """Build IncidentRuntimeContext(alert, topology, now). It holds no fault spec (§6)."""
+        from safeops.context import IncidentRuntimeContext
+
+        return IncidentRuntimeContext(
+            alert=alert, topology=self._bound_topology(), now=self._wall_clock()
+        )
 
     def _agent_for_run(self, data: dict):
         """The agent this run investigates with: the injected instance, unchanged; or one the
@@ -656,6 +703,8 @@ def _cause(exc: BaseException, data: dict, aborted: bool) -> str:
         return "detection_unmeasurable"
     if isinstance(exc, FaultNotPresent):
         return "silent_non_injection"
+    if isinstance(exc, AttributionUnverified):
+        return "attribution_unverified"
     return "infrastructure_failure"
 
 

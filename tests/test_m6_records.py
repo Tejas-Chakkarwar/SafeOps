@@ -37,11 +37,6 @@ from safeops.experiment.schema import (
 from tests.conftest import FIXED_TIME, clock_reading
 from tests.test_m5_records import UNIT, _as_discard, _check, _records, _runner, _set, _strip_agent
 
-# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
-# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
-# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
-pytestmark = pytest.mark.historical_v3_run_path
-
 V1_DIR = Path(__file__).resolve().parent / "fixtures" / "records_v1"
 V1_FILES = sorted(V1_DIR.glob("*.json"))
 CLOCK_FIELDS = ("clock_before_load", "clock_after_measurements", "clock_change")
@@ -98,10 +93,10 @@ V2_DIR = Path(__file__).resolve().parent / "fixtures" / "records_v2"
 
 
 def test_v2_records_still_dispatch_to_v2() -> None:
-    """Version 3 (Milestone 9A) is the current version; version 2 is historical and strict.
+    """Version 4 (M11B-4a) is the current version; version 2 is historical and strict.
     The frozen version-2 records were written by the version-2 writer before the change."""
     good = json.loads((V2_DIR / "completed.json").read_text())
-    assert good["schema_version"] == 2 and SCHEMA_VERSION == 3
+    assert good["schema_version"] == 2 and SCHEMA_VERSION == 4
     assert type(validate_record_json(json.dumps(good))) is RunRecordV2
     assert set(SCHEMA_VERSIONS) == {1, 2, 3, 4} and SCHEMA_VERSIONS[2] is RunRecordV2
     assert issubclass(RunRecordV2, RunRecordV1)  # every version-1 rule is inherited

@@ -64,11 +64,6 @@ from tests.test_m5_records import (
     steps_at_limit,
 )
 
-# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
-# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
-# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
-pytestmark = pytest.mark.historical_v3_run_path
-
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 V1_FILES = sorted((FIXTURES / "records_v1").glob("*.json"))
 V2_FILES = sorted((FIXTURES / "records_v2").glob("*.json"))
@@ -101,12 +96,14 @@ def _rejects(rec: dict, match: str) -> None:
 # --- schema versions -----------------------------------------------------------------------------
 
 
-def test_new_records_are_version_3_and_dispatch_picks_the_version(good) -> None:
-    assert good["schema_version"] == SCHEMA_VERSION == 3
-    # Version 4 (decision 0034) is loadable; the production writer still writes 3 until M11B-4.
+def test_new_records_are_version_4_and_dispatch_picks_the_version(good) -> None:
+    """Version 3's additions (the ledger, the windows) are inherited by version 4, the version
+    the production writer writes from M11B-4a on (decision 0034 §9)."""
+    assert good["schema_version"] == SCHEMA_VERSION == 4
     assert SCHEMA_VERSIONS == {1: RunRecordV1, 2: RunRecordV2, 3: RunRecordV3, 4: RunRecordV4}
-    assert issubclass(RunRecordV3, RunRecordV2)  # every version-1 and version-2 rule runs
-    assert type(validate_record_json(json.dumps(good))) is RunRecordV3
+    assert issubclass(RunRecordV4, RunRecordV3)  # every version-1 to version-3 rule runs
+    assert issubclass(RunRecordV3, RunRecordV2)
+    assert type(validate_record_json(json.dumps(good))) is RunRecordV4
     assert set(V3_FIELDS) <= set(good) and "cache_policy" in good["provenance"]
 
 
@@ -485,9 +482,9 @@ def test_the_writer_refuses_a_missing_ledger(tmp_path) -> None:
 # --- the stub boundary and provenance nullability ---------------------------------------------
 
 
-def test_the_agent_stub_writes_no_record_and_pre_agent_records_are_version_3(tmp_path) -> None:
+def test_the_agent_stub_writes_no_record_and_pre_agent_records_are_version_4(tmp_path) -> None:
     """The stub path is R1-excluded (no trajectory, no attempt), so it has no record to prove
-    version 3 with; a pre-agent discard does, with null agent provenance and an empty ledger."""
+    the version with; a pre-agent discard does, with null agent provenance and an empty ledger."""
     r = _runner(tmp_path / "stub", agent=Agent(raises=NotImplementedStage("Agent.investigate", 9)))
     with pytest.raises(NotImplementedStage):
         r.run(UNIT)
@@ -496,7 +493,7 @@ def test_the_agent_stub_writes_no_record_and_pre_agent_records_are_version_3(tmp
     with pytest.raises(Exception, match="silent non-injection"):
         r.run(UNIT)
     (rec,) = _records(tmp_path / "pre")
-    assert rec["schema_version"] == 3 and rec["trajectory"] is None
+    assert rec["schema_version"] == 4 and rec["trajectory"] is None
     assert rec["fault_verification_window"] is None and rec["recovery_windows"] is None
     assert rec["model_calls"] == [] and rec["totals"]["tokens_in"] == 0
 
@@ -533,20 +530,40 @@ def test_the_window_names_exactly_one_held_observation(good) -> None:
     _rejects(_set(good, ("fault_verification_window", "window_id"), None), "window_id is null")
     _rejects(_set(good, ("fault_verification_window", "window_id"), "w9"), "matches 0")
     held = good["fault_verification"]["observations"][0]
-    missed = {**held, "held": False, "server_error_responses": 0, "value": 0.0}
+    missed = {**held, "held": False, "succeeded": 300, "server_error_responses": 0, "value": 0.0}
     duplicate = _set(good, ("fault_verification", "observations"), [missed, held])
-    _rejects(duplicate, "matches 2 observations, not exactly one")
+    # Version 4's persistence rule refuses the duplicate window id first (0034 §4.4 rule 5).
+    _rejects(duplicate, r"window ids \['w2', 'w2'\] are not distinct")
     renamed = {**missed, "window_id": "w1"}
     rec = _set(good, ("fault_verification", "observations"), [renamed, held])
     _check(rec)  # an earlier window that didn't hold, then the held one: valid
     _rejects(_set(rec, ("fault_verification_window", "window_id"), "w1"), "did not hold")
 
 
+def test_the_historical_v3_window_names_exactly_one_observation() -> None:
+    """On a stored version-3 record (golden, M10-shaped), the window rule itself refuses a
+    duplicated window id: version 3 has no distinct-id rule, while version 4's persistence rule
+    refuses the duplicate first (above)."""
+    good = json.loads((FIXTURES / "records_v3" / "completed.json").read_text())
+    held = good["fault_verification"]["observations"][0]
+    missed = {**held, "held": False, "server_error_responses": 0, "value": 0.0}
+    duplicate = _set(good, ("fault_verification", "observations"), [missed, held])
+    _rejects(duplicate, "matches 2 observations, not exactly one")
+
+
 def test_the_window_is_the_last_and_only_held_observation(good) -> None:
     held = good["fault_verification"]["observations"][0]
-    later = {**held, "window_id": "w9", "held": False, "server_error_responses": 0, "value": 0.0}
+    later = {
+        **held,
+        "window_id": "w9",
+        "held": False,
+        "succeeded": 300,
+        "server_error_responses": 0,
+        "value": 0.0,
+    }
     _rejects(
-        _set(good, ("fault_verification", "observations"), [held, later]), "last and only held"
+        _set(good, ("fault_verification", "observations"), [held, later]),
+        "the held observation is not the last one measured",  # 0034 §4.4 rule 5
     )
 
 
@@ -555,9 +572,13 @@ def test_the_window_size_is_the_held_observations_attempts(good) -> None:
     w = good["fault_verification_window"]
     smaller = {**w, "size": 200, "scheduled": 200, "succeeded": 0, "success_rate": 0.0}
     _rejects(_set(good, ("fault_verification_window",), smaller), "not the held observation's")
-    # The observation's 5xx count can't exceed the window's failed attempts.
+    # Version 4 replaces version 3's "no more 5xx than failed" with equality: the window's
+    # succeeded is the held observation's (0034 §4.4 rule 9).
     fewer_failed = {**w, "succeeded": 250, "success_rate": 250 / 300}
-    _rejects(_set(good, ("fault_verification_window",), fewer_failed), "more 5xx than")
+    _rejects(
+        _set(good, ("fault_verification_window",), fewer_failed),
+        "succeeded 250 is not the held observation's 0",
+    )
 
 
 def test_the_window_size_comes_from_detection_attempts_at_the_producer() -> None:
@@ -565,7 +586,9 @@ def test_the_window_size_comes_from_detection_attempts_at_the_producer() -> None
     clock = [0.0]
     workload = FakeDetectionWorkload([0, 300], clock)
     inj = _injector(None, workload, clock=lambda: clock[0])
-    fault = InjectedFault(SPEC, 0, 3, SPEC.injection.variants[3], "x", T0, K8S_API)
+    fault = InjectedFault(
+        SPEC, 0, 3, SPEC.injection.variants[3], "x", T0, K8S_API, variant_id=SPEC.variant_id(3)
+    )
     v = inj.verify_fault_present(fault)
     assert v.present and v.held_window is not None
     assert v.held_window.size == inj.detection_attempts(SPEC) == v.observations[-1].attempts

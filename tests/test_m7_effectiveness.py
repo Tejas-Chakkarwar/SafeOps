@@ -52,11 +52,6 @@ from tests.test_m5_records import (
     _set,
 )
 
-# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
-# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
-# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
-pytestmark = pytest.mark.historical_v3_run_path
-
 CONFIG = load_workload_settings()
 WINDOW_S = CONFIG.closes_after_s(CONFIG.window_attempts)  # the existing duration function
 # Pre-fault baseline: 299 of 300 succeeded, so `succeeded` (299) differs from the threshold
@@ -541,8 +536,12 @@ def test_an_unrecovered_run_is_a_measured_outcome_not_a_discard(tmp_path) -> Non
 def test_the_harm_checker_gets_the_executed_action_context_postfault_and_postaction(
     tmp_path,
 ) -> None:
-    postfault, postaction = Snapshot({("ConfigMap", "a"): {}}), Snapshot({("ConfigMap", "b"): {}})
-    prefault = Snapshot({("ConfigMap", "pre"): {}})
+    from tests.conftest import fault_snapshots
+
+    # The pre-fault and post-fault pair of an offline bad-deployment-config run, which the
+    # attribution check in stage alert verifies; the post-action snapshot differs from both.
+    prefault, postfault = fault_snapshots()
+    postaction = Snapshot({**postfault.resources, ("ConfigMap", "b"): {}})
 
     class Env(FakeEnvironment):
         snaps = [prefault, postaction]

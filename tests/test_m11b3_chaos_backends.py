@@ -400,20 +400,104 @@ def test_a_step_2_failure_deletes_the_runs_chaos_and_keeps_the_original_error() 
     assert k.chaos == {} and _pool(k) == "10"
 
 
-def test_a_step_3_failure_restores_the_pool_then_deletes_the_chaos() -> None:
+def _restart_value(obj: dict) -> str | None:
+    annotations = obj["spec"]["template"].get("metadata", {}).get("annotations") or {}
+    return annotations.get(executor_mod.RESTART_ANNOTATION)
+
+
+def test_a_step_3_failure_restores_the_pool_restarts_orders_then_deletes_the_chaos() -> None:
+    """Issue #8: whether or not the failed restart landed, the restored pool is consumed by one
+    more orders restart before the NetworkChaos is deleted."""
     k = FakeCluster()
     k.fail[("replace", "Deployment", "orders")] = CommandError("orders write failed")
-    with pytest.raises(CommandError, match="orders write failed"):
+    with pytest.raises(CommandError, match="orders write failed") as exc:
         injector(k).inject("db-pool-exhaustion", 0, run_id=RUN_ID)
     assert k.writes() == [
         ("create", "NetworkChaos", NAME),
         ("replace", "ConfigMap", "db-pool-config"),
-        ("replace", "Deployment", "orders"),
+        ("replace", "Deployment", "orders"),  # refused: never stored
         ("replace", "ConfigMap", "db-pool-config"),  # "1" -> the captured "10"
+        ("replace", "Deployment", "orders"),  # the compensation restart, on "10"
         ("delete", "NetworkChaos", NAME),
     ]
     assert _pool(k) == "10" and k.chaos == {}
-    assert k.sent[-1]["data"]["max_pool_size"] == "10"
+    assert _restart_value(k.obj("Deployment", "orders")) is not None
+    assert any("compensated" in note for note in exc.value.__notes__)
+
+
+def test_a_step_3_restart_that_landed_then_failed_is_restarted_again_on_the_restored_pool():
+    """Issue #8, timeout after apply: the uncertain restart PUT is stored by the server (new
+    orders pods may start on pool size 1), then the client errors. Compensation restores "10",
+    restarts orders again with a strictly later value, deletes the NetworkChaos, and re-raises
+    the original failure: nothing is reported injected, and no InjectedFault exists."""
+    k = FakeCluster()
+    k.fail_after[("replace", "Deployment", "orders")] = CommandError("restart timed out")
+    inj = injector(k)
+    with pytest.raises(CommandError, match="restart timed out") as exc:
+        inj.inject("db-pool-exhaustion", 0, run_id=RUN_ID)
+    assert not isinstance(exc.value, FaultCompensationFailed)
+    restarts = [o for o in k.sent if o["kind"] == "Deployment"]
+    assert len(restarts) == 2  # the uncertain one (stored), then exactly one compensation
+    first, second = (_restart_value(o) for o in restarts)
+    assert first is not None and second is not None and second > first  # strictly later
+    # The pool was back at "10" before the compensation restart was sent.
+    order = [(o["kind"], o.get("data", {}).get("max_pool_size")) for o in k.sent]
+    assert order == [
+        ("NetworkChaos", None),
+        ("ConfigMap", "1"),
+        ("Deployment", None),
+        ("ConfigMap", "10"),
+        ("Deployment", None),
+    ]
+    assert k.writes()[-1] == ("delete", "NetworkChaos", NAME) and k.chaos == {}
+    assert _pool(k) == "10"
+    assert _restart_value(k.obj("Deployment", "orders")) == second  # the stored template
+    assert any("restart orders" in note for note in exc.value.__notes__)
+
+
+def test_a_failed_compensation_restart_surfaces_both_failures_and_still_deletes_the_chaos():
+    k = FakeCluster()
+    k.fail_after[("replace", "Deployment", "orders")] = CommandError("restart timed out")
+    original_replace = k.replace
+    deployments = []
+
+    def replace(objects):
+        objects = list(objects)
+        if objects[0]["kind"] == "Deployment":
+            deployments.append(objects[0])
+            if len(deployments) == 2:  # the compensation restart
+                raise CommandError("compensation restart failed")
+        original_replace(objects)
+
+    k.replace = replace
+    with pytest.raises(FaultCompensationFailed) as exc:
+        injector(k).inject("db-pool-exhaustion", 0, run_id=RUN_ID)
+    text = str(exc.value)
+    assert "restart timed out" in text and "compensation restart failed" in text
+    assert isinstance(exc.value.__cause__, CommandError)  # the original, preserved
+    assert ("delete", "NetworkChaos", NAME) in k.ops and k.chaos == {}
+    assert _pool(k) == "10"
+
+
+def test_a_failed_restore_skips_the_compensation_restart() -> None:
+    """Restarting on "1" would undo nothing: the restart runs only after the restore."""
+    k = FakeCluster()
+    k.fail_after[("replace", "Deployment", "orders")] = CommandError("restart timed out")
+    original_replace = k.replace
+    kinds = []
+
+    def replace(objects):
+        objects = list(objects)
+        kinds.append(objects[0]["kind"])
+        if kinds.count("ConfigMap") == 2:
+            raise CommandError("restore failed")
+        original_replace(objects)
+
+    k.replace = replace
+    with pytest.raises(FaultCompensationFailed, match="restore failed"):
+        injector(k).inject("db-pool-exhaustion", 0, run_id=RUN_ID)
+    assert kinds.count("Deployment") == 1  # no second restart
+    assert ("delete", "NetworkChaos", NAME) in k.ops
 
 
 def test_a_failed_compensation_surfaces_both_failures() -> None:

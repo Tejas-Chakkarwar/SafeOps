@@ -11,13 +11,14 @@ from safeops.environment.manager import CleanStateResult, SettledSnapshot
 from safeops.environment.snapshot import Snapshot
 from safeops.environment.workload import SteadyState, WindowMeasurement, load_workload_settings
 from safeops.experiment.records import RunRecordWriter
+from safeops.faults.attribution import InjectionEvidence
 from safeops.faults.injector import (
     FaultBackendRef,
     FaultVerification,
     InjectedFault,
     SymptomObservation,
 )
-from safeops.faults.spec import Symptom, load_fault_spec
+from safeops.faults.spec import load_fault_spec
 from safeops.verify.effectiveness import EffectivenessVerifier
 
 FIXED_TIME = datetime(2026, 11, 19, 18, 0, 0, tzinfo=UTC)
@@ -209,48 +210,9 @@ def budgeted_transport(real, budget: LiveProviderBudget):
 LIVE_BUDGET: LiveProviderBudget | None = None  # set in pytest_configure when the opt-in is on
 
 
-# The historical version-3 run path (M11B-3). The production writer writes version 3 until
-# M11B-4, and version 3 can represent only the historical http_5xx_rate symptom (decision 0035
-# §1), so production faults/ (all M11 failed_attempt_rate since M11B-3) can't run through it.
-# Tests of that run path carry the marker below and inject this fixture copy of
-# bad-deployment-config: the production spec with its historical V3 symptom. Every other test
-# sees the real production faults/ directory.
-HISTORICAL_V3_FAULTS_DIR = Path(__file__).resolve().parent / "fixtures" / "faults_v3"
-HISTORICAL_V3_MARKER = "historical_v3_run_path"
-
-
-def _marked_historical(marks) -> bool:
-    marks = marks if isinstance(marks, list | tuple) else [marks]
-    return any(getattr(m, "name", None) == HISTORICAL_V3_MARKER for m in marks)
-
-
-@pytest.fixture(autouse=True, scope="module")
-def _historical_v3_faults_dir_module(request):
-    """A marked module: its module-scoped fixtures (records built once) see the fixture too."""
-    if _marked_historical(getattr(request.module, "pytestmark", [])):
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("safeops.faults.spec.FAULTS_DIR", HISTORICAL_V3_FAULTS_DIR)
-            yield
-    else:
-        yield
-
-
-@pytest.fixture(autouse=True)
-def _historical_v3_faults_dir(request, monkeypatch):
-    """Point the faults directory at the historical V3 fixture for a marked test only."""
-    if request.node.get_closest_marker(HISTORICAL_V3_MARKER) is not None:
-        monkeypatch.setattr("safeops.faults.spec.FAULTS_DIR", HISTORICAL_V3_FAULTS_DIR)
-
-
 def pytest_configure(config) -> None:
     global LIVE_BUDGET
     import os
-
-    config.addinivalue_line(
-        "markers",
-        f"{HISTORICAL_V3_MARKER}: runs the version-3 writer path on the historical-surface"
-        " bad-deployment-config fixture (tests/fixtures/faults_v3), until M11B-4",
-    )
 
     if os.environ.get("SAFEOPS_PROVIDER_TESTS") == "1":
         LIVE_BUDGET = LiveProviderBudget(already_spent(os.environ.get(SPENT_ENV)))
@@ -402,12 +364,33 @@ def clock_reading(offset_s: int = 0, at: datetime = FIXED_TIME):
     )
 
 
+def fault_snapshots() -> tuple[Snapshot, Snapshot]:
+    """The canonical snapshots of an offline bad-deployment-config run: before the fault, the
+    real desired state (config/desired_state.yaml); once it is injected, the same with orders'
+    template env changed. The pair the production attribution check verifies for the fault's
+    predeclared A2 (0033 §6.3, §6.4): only Deployment/orders changed, every service ready."""
+    import copy
+
+    from safeops.environment.desired import load_desired_state
+
+    pre = load_desired_state()
+    resources = copy.deepcopy(dict(pre.resources))
+    orders = resources[("Deployment", "orders")]["containers"][0]
+    entry = next(e for e in orders["env"] if e["name"] == "INVENTORY_URL")
+    entry["value"] = "http://inventory-svc:8080/v2"
+    return pre, Snapshot(resources, pre.projection_version)
+
+
 class FakeEnvironment:
-    """Stands in for EnvironmentManager: clean, stable, empty snapshots, steady clocks."""
+    """Stands in for EnvironmentManager: clean, stable, steady clocks, and the snapshots of an
+    offline bad-deployment-config run (fault_snapshots): the desired state until the settled
+    post-fault snapshot, the injected state from then on (post-fault and post-action alike, so
+    nothing the agent didn't do shows as a change)."""
 
     def __init__(self, clean: bool = True) -> None:
         self.calls: list[str] = []
         self.clean = clean
+        self.prefault, self.postfault = fault_snapshots()
 
     def read_clock(self):
         self.calls.append("read_clock")
@@ -420,13 +403,21 @@ class FakeEnvironment:
         self.calls.append("verify_clean_state")
         return CleanStateResult(self.clean, () if self.clean else ("Deployment/orders: drift",))
 
+    def _injected(self) -> bool:
+        """A settled post-fault snapshot was taken since the last reset (each run's pre-run
+        reset restores the desired state)."""
+        calls = self.calls
+        last_reset = max((i for i, c in enumerate(calls) if c == "reset_environment"), default=-1)
+        return "capture_settled_snapshot" in calls[last_reset + 1 :]
+
     def capture_snapshot(self) -> Snapshot:
+        injected = self._injected()
         self.calls.append("capture_snapshot")
-        return Snapshot({})
+        return self.postfault if injected else self.prefault
 
     def capture_settled_snapshot(self) -> SettledSnapshot:
         self.calls.append("capture_settled_snapshot")
-        return SettledSnapshot(Snapshot({}), True, 3, 10.0)
+        return SettledSnapshot(self.postfault, True, 3, 10.0)
 
     def wait_stabilization_window(self) -> bool:
         self.calls.append("wait_stabilization_window")
@@ -466,17 +457,28 @@ class FakeWorkload:
         return WindowMeasurement("wr", "complete", n, n, summary)
 
 
+CHAOS_MESH_VERSION = "2.8.8"  # config/cluster.yaml's chart version (0034 §3.3)
+
+
 class FakeInjector:
-    """Injects nothing; reports the declared symptom as measured to hold."""
+    """Injects nothing; returns what a completed injection of the unit's real production spec
+    returns (the seed's variant, its id, the mechanism's backends) and reports the spec's
+    declared symptom as measured to hold. ``run_ids`` holds the run id each inject received."""
 
     def __init__(self, present: bool = True) -> None:
         self.present = present
         self.calls: list[str] = []
+        self.run_ids: list[str | None] = []
 
-    def inject(self, fault_id: str, fault_seed: int):
+    def inject(self, fault_id: str, fault_seed: int, *, run_id: str | None = None):
         self.calls.append("inject")
+        self.run_ids.append(run_id)
         spec = load_fault_spec(fault_id)
         index, variant = spec.variant_for(fault_seed)
+        backends = tuple(
+            FaultBackendRef(name, CHAOS_MESH_VERSION if name == "chaos-mesh" else None)
+            for name in spec.injection.backends
+        )
         return InjectedFault(
             spec,
             fault_seed,
@@ -484,12 +486,20 @@ class FakeInjector:
             variant,
             "http://inventory-svc:8080",
             FIXED_TIME,
-            FaultBackendRef(spec.injection.backend, None),
+            backends[0] if len(backends) == 1 else None,
+            backends=backends,
+            variant_id=spec.variant_id(index),
+            run_id=run_id,
         )
+
+    def injection_evidence(self, fault) -> InjectionEvidence:
+        """No Chaos object was injected: no network-delay evidence."""
+        self.calls.append("injection_evidence")
+        return InjectionEvidence()
 
     def verify_fault_present(self, fault, timeout_s=None) -> FaultVerification:
         self.calls.append("verify_fault_present")
-        symptom = Symptom("HighErrorRate", "orders", "http_5xx_rate > 0.2 over 30s")
+        symptom = fault.spec.symptoms[0]  # the production spec's: failed_attempt_rate
         value = 1.0 if self.present else 0.0
         errors = int(300 * value)
         obs = SymptomObservation("w2", 300, errors, value, self.present, FIXED_TIME, 300 - errors)
@@ -527,7 +537,7 @@ class FixedProvenance:
             "evidence_requirements_hash": None,
             "conflict_rules_hash": None,
             "fault_definition_hash": None,
-            "fault_backend": None,
+            "fault_backends": None,
             "desired_state_hash": sha,
             "topology_hash": sha,
             "snapshot_projection_version": 2,

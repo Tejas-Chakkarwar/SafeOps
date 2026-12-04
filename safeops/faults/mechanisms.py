@@ -151,6 +151,16 @@ def variant_params(variant) -> dict:
     return {f.name: getattr(variant, f.name) for f in fields(variant)}
 
 
+def mechanism_of(variant) -> str:
+    """The action whose frozen variant shape ``variant`` has, by its exact type: the record's
+    ``mechanism`` discriminator (0034 §3.2), taken from what was injected. Each of the ten
+    actions has its own shape, so the type names exactly one."""
+    matches = [a for a, m in MECHANISMS.items() if type(variant) is m.variant_type]
+    if len(matches) != 1:
+        raise ValueError(f"{variant!r} is not the variant shape of exactly one mechanism")
+    return matches[0]
+
+
 # --- targets ------------------------------------------------------------------------------
 
 

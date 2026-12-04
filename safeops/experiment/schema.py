@@ -73,10 +73,10 @@ from safeops.enums import ActionType, ExecutionStatus, ProposalStatus, RunStage
 from safeops.experiment.records import MAX_LAST_CHANGES
 from safeops.experiment.unit import FAULT_ID_PATTERN, MAX_FAULT_SEED, MAX_TRIAL_INDEX
 
-# The version the production writer writes. It stays 3 until the M11B-4 writer and finalizer
-# integration switches the run lifecycle to version 4 (decision 0034 §9). Version 4 is
-# loadable and validatable from M11B-1 on (SCHEMA_VERSIONS), but nothing writes it yet.
-SCHEMA_VERSION = 3
+# The version the production writer writes (decision 0034 §9): version 4 from M11B-4a on.
+# Versions 1-3 stay loadable and validatable under their own rules (SCHEMA_VERSIONS); nothing
+# writes them any more, and nothing re-versions a stored record.
+SCHEMA_VERSION = 4
 
 # --- frozen symptom grammars (decision 0034 §8) -------------------------------------------------
 #
@@ -125,7 +125,7 @@ def written_symptom_problem(expression: object) -> str | None:
     Versions 1-3 read only the frozen historical grammar, so a run under any other metric
     would get no held check and carry M11 semantics in a version-3 record, which 0034 §1
     forbids. Version 4 reads only the one canonical expression. Keyed on SCHEMA_VERSION, so the
-    rule follows the writer when M11B-4 switches it, with no separate switch to remember."""
+    rule followed the writer to version 4 (M11B-4a) with no separate switch."""
     if SCHEMA_VERSION >= 4:
         if expression == V4_VERIFICATION_EXPRESSION:
             return None

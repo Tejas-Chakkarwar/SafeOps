@@ -261,9 +261,9 @@ _DELETE = object()
             {
                 "symptoms": [
                     {
-                        "alert_name": "HighErrorRate",
+                        "alert_name": "WorkloadDegradation",
                         "target_service": "orders",
-                        "expression": "http_5xx_rate > 0.2 for 2m",
+                        "expression": "failed_attempt_rate > 0.2 for 2m",
                     }
                 ]
             },
@@ -273,7 +273,7 @@ _DELETE = object()
             {
                 "symptoms": [
                     {
-                        "alert_name": "HighErrorRate",
+                        "alert_name": "WorkloadDegradation",
                         "target_service": "orders",
                         "expression": "cpu_usage > 0.2 over 30s",
                     }
@@ -285,9 +285,9 @@ _DELETE = object()
             {
                 "symptoms": [
                     {
-                        "alert_name": "HighErrorRate",
+                        "alert_name": "WorkloadDegradation",
                         "target_service": "nowhere",
-                        "expression": "http_5xx_rate > 0.2 over 30s",
+                        "expression": "failed_attempt_rate > 0.2 over 30s",
                     }
                 ]
             },
@@ -306,11 +306,11 @@ def test_spec_schema_is_strict(overrides, match) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "http_5xx_rate > 1.5 over 30s",
-        "http_5xx_rate > 0.2 over 0s",
-        "http_5xx_rate > 0.2 over 301s",
-        "http_5xx_rate >= 0.2 over 30s",
-        " http_5xx_rate > 0.2 over 30s",
+        "failed_attempt_rate > 1.5 over 30s",
+        "failed_attempt_rate > 0.2 over 0s",
+        "failed_attempt_rate > 0.2 over 301s",
+        "failed_attempt_rate >= 0.2 over 30s",
+        " failed_attempt_rate > 0.2 over 30s",
     ],
 )
 def test_bad_expressions(text: str) -> None:
@@ -481,7 +481,14 @@ class FakeDetectionWorkload:
 
 def _fault() -> InjectedFault:
     return InjectedFault(
-        SPEC, 0, 3, SPEC.injection.variants[3], "http://inventory-svc:8080", T0, K8S_API
+        SPEC,
+        0,
+        3,
+        SPEC.injection.variants[3],
+        "http://inventory-svc:8080",
+        T0,
+        K8S_API,
+        variant_id=SPEC.variant_id(3),
     )
 
 
@@ -523,7 +530,6 @@ def test_a_lost_detection_window_is_an_infrastructure_failure_not_absence() -> N
         _verify([None])
 
 
-@pytest.mark.historical_v3_run_path
 def test_runner_discards_silent_non_injection_before_the_agent(offline_runner_factory) -> None:
     from tests.conftest import FakeInjector
 
@@ -610,13 +616,12 @@ def test_measure_window_needs_running_load() -> None:
 
 
 def _sentinel_spec():
-    """bad-deployment-config's historical V3 copy with every ground-truth value replaced by a
+    """The production bad-deployment-config spec with every ground-truth value replaced by a
     sentinel. The loader refuses anything but the frozen catalog (M11B-3), so the sentinel is
     built around it: the alert generator must not depend on any of these values."""
     from safeops.faults.spec import Variant
-    from tests.conftest import HISTORICAL_V3_FAULTS_DIR
 
-    base = load_fault_spec("bad-deployment-config", HISTORICAL_V3_FAULTS_DIR)
+    base = load_fault_spec("bad-deployment-config")
     return dataclasses.replace(
         base,
         id="zq-sentinel-fault",
@@ -656,7 +661,9 @@ def _alert_strings(alert: Alert) -> list[str]:
 
 def _held(spec) -> FaultVerification:
     clock = [0.0]
-    fault = InjectedFault(spec, 0, 0, spec.injection.variants[0], "5", T0, K8S_API)
+    fault = InjectedFault(
+        spec, 0, 0, spec.injection.variants[0], "5", T0, K8S_API, variant_id=spec.variant_id(0)
+    )
     # Every attempt of the window answered 5xx: as many as the window has attempts, never more
     # (a 10 s symptom window is 100 attempts at 10 rps).
     attempts = int(spec.symptoms[0].parsed.window_s * SETTINGS.rate_rps)
@@ -679,10 +686,10 @@ def test_alert_contains_nothing_derived_from_fault_id_affected_service_or_remedi
                 assert token not in text, f"{token!r} leaked into the alert: {text!r}"
     assert "payment" in _ground_truth_tokens(disjoint)
     assert alert.to_dict() == {
-        "alert_name": "HighErrorRate",
+        "alert_name": "WorkloadDegradation",
         "namespace": "testbed",
         "target_service": "orders",
-        "symptom": "http_5xx_rate > 0.2 over 30s",
+        "symptom": "failed_attempt_rate > 0.2 over 30s",
         "fired_at": "2026-11-19T18:00:00Z",
     }
 
@@ -705,13 +712,15 @@ def test_changing_ground_truth_never_changes_the_alert_but_changing_symptoms_doe
     assert gen.build_alert(_held(mutated)) == base
     other_symptom = dataclasses.replace(
         SPEC,
-        symptoms=(Symptom("ElevatedServerErrors", "inventory", "http_5xx_rate > 0.5 over 10s"),),
+        symptoms=(
+            Symptom("ElevatedServerErrors", "inventory", "failed_attempt_rate > 0.5 over 10s"),
+        ),
     )
     changed = gen.build_alert(_held(other_symptom))
     assert (changed.alert_name, changed.target_service, changed.symptom) == (
         "ElevatedServerErrors",
         "inventory",
-        "http_5xx_rate > 0.5 over 10s",
+        "failed_attempt_rate > 0.5 over 10s",
     )
 
 
@@ -850,9 +859,9 @@ def test_settledness_is_separate_from_health_stabilization() -> None:
 
 def _symptom(**kw) -> dict:
     s = {
-        "alert_name": "HighErrorRate",
+        "alert_name": "WorkloadDegradation",
         "target_service": "orders",
-        "expression": "http_5xx_rate > 0.2 over 30s",
+        "expression": "failed_attempt_rate > 0.2 over 30s",
     }
     s.update(kw)
     return s
@@ -926,7 +935,6 @@ class _LoadRecorder:
             raise self.stop_raises
 
 
-@pytest.mark.historical_v3_run_path
 def test_review_a_pre_agent_discard_stops_the_load_it_started(offline_runner_factory) -> None:
     """Finding 3: otherwise the next run's start_workload finds the generator busy."""
     from tests.conftest import FakeInjector
@@ -938,7 +946,6 @@ def test_review_a_pre_agent_discard_stops_the_load_it_started(offline_runner_fac
     assert r.workload.events == ["start", "stop"]
 
 
-@pytest.mark.historical_v3_run_path
 def test_review_a_failed_baseline_also_stops_the_load(offline_runner_factory) -> None:
     from safeops.environment.workload import SteadyStateNotReached
 
@@ -949,7 +956,6 @@ def test_review_a_failed_baseline_also_stops_the_load(offline_runner_factory) ->
     assert r.workload.events == ["start", "stop"]
 
 
-@pytest.mark.historical_v3_run_path
 def test_review_load_this_run_did_not_start_is_never_stopped(offline_runner_factory) -> None:
     """A busy generator belongs to someone else: stopping it could clobber their run."""
     from safeops.environment.workload import WorkloadGeneratorBusy
@@ -961,7 +967,6 @@ def test_review_load_this_run_did_not_start_is_never_stopped(offline_runner_fact
     assert r.workload.events == ["start"]
 
 
-@pytest.mark.historical_v3_run_path
 def test_review_a_failed_stop_never_hides_the_discard(offline_runner_factory) -> None:
     from safeops.cluster import CommandError
     from tests.conftest import FakeInjector
@@ -1014,7 +1019,6 @@ def test_review_topology_is_read_only() -> None:
 # --- Milestone 4 adversarial review, second pass ------------------------------------------
 
 
-@pytest.mark.historical_v3_run_path
 def test_review2_a_stub_after_the_agent_starts_still_stops_the_load(offline_runner_factory) -> None:
     """Finding 1: every Milestone 4 run ended at the agent stub; the load must not outlive a
     stub there. The agent is real since Milestone 9B-2, so the stub is injected."""
@@ -1033,14 +1037,13 @@ def test_review2_a_stub_after_the_agent_starts_still_stops_the_load(offline_runn
     assert r.workload.events == ["start", "stop"]
 
 
-@pytest.mark.historical_v3_run_path
 def test_review2_ctrl_c_mid_run_stops_the_load(offline_runner_factory) -> None:
     """Finding 5: KeyboardInterrupt is a BaseException, not an Exception."""
     r = offline_runner_factory()
     r.workload = _LoadRecorder()
 
     class Interrupted:
-        def inject(self, fault_id, fault_seed):
+        def inject(self, fault_id, fault_seed, *, run_id=None):
             raise KeyboardInterrupt
 
     r.injector = Interrupted()
@@ -1072,7 +1075,9 @@ def test_review2_a_window_the_collector_cannot_see_close_is_refused_before_injec
     """Finding 3: the collector gives up after window_poll_timeout_s (60 s)."""
     spec = dataclasses.replace(
         SPEC,
-        symptoms=(Symptom("HighErrorRate", "orders", f"http_5xx_rate > 0.2 over {window_s}s"),),
+        symptoms=(
+            Symptom("WorkloadDegradation", "orders", f"failed_attempt_rate > 0.2 over {window_s}s"),
+        ),
     )
     k = FakeKubectl(_orders_deployment())
     inj = _injector(k, FakeDetectionWorkload([], [0.0]))

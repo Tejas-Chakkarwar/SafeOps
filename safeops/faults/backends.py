@@ -705,7 +705,9 @@ class PoolWithPostgresDelay(_ChaosBackend):
        new pool size is consumed. Default strategy: no Recreate.
 
     A failure after step 1 is compensated in reverse, with experiment-owned cleanup only, and
-    the original failure is re-raised: the fault is never reported injected. A compensation that
+    the original failure is re-raised: the fault is never reported injected. A write that may
+    have landed before its error is undone too: step 2's is read back (0037 §3), and after step
+    3's the restored pool is consumed by one more orders restart (issue #8). A compensation that
     fails too raises FaultCompensationFailed, naming both."""
 
     backends = (CHAOS_MESH, KUBERNETES_API)
@@ -743,6 +745,12 @@ class PoolWithPostgresDelay(_ChaosBackend):
     def _restart(self) -> None:
         restart_deployment(self._k, self._ns, "orders", self._clock())
 
+    def _restore_and_restart(self, injected: str) -> None:
+        """Step 3's compensation: the healthy pool size back, then one more orders restart, so
+        no pod started by an uncertain step-3 restart keeps the injected value."""
+        self._set_pool(injected, DB_POOL_HEALTHY)
+        self._restart()
+
     def _restore_if_written(self, injected: str) -> None:
         """A failed ConfigMap write may still have reached the server (a timeout after it was
         stored). Read it back: if it holds the injected value, restore the healthy one."""
@@ -779,7 +787,12 @@ class PoolWithPostgresDelay(_ChaosBackend):
                     ("delete the run's NetworkChaos", lambda: _delete_chaos(self._k, ref)),
                 ],
             )
-        # Step 3.
+        # Step 3. The restart PUT may have reached the server before the error (a timeout after
+        # it was stored), so new orders pods may already be starting on pool size 1. Restoring
+        # "10" alone wouldn't reach them: orders is restarted once more on the restored value,
+        # through the same restart (a value strictly later than the uncertain one), and only
+        # then is the NetworkChaos deleted (issue #8; 0037 §3's reasoning for step 2). The
+        # restart runs only once the restore has succeeded: restarting on "1" undoes nothing.
         try:
             self._restart()
         except Exception as exc:
@@ -787,8 +800,8 @@ class PoolWithPostgresDelay(_ChaosBackend):
                 exc,
                 [
                     (
-                        f"restore max_pool_size {DB_POOL_HEALTHY!r}",
-                        lambda: self._set_pool(injected, DB_POOL_HEALTHY),
+                        f"restore max_pool_size {DB_POOL_HEALTHY!r}, then restart orders on it",
+                        lambda: self._restore_and_restart(injected),
                     ),
                     ("delete the run's NetworkChaos", lambda: _delete_chaos(self._k, ref)),
                 ],

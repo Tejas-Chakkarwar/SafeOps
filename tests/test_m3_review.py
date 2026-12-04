@@ -231,7 +231,6 @@ def test_verify_still_propagates_guard_errors() -> None:
 # --- M2: a pre-run reset that fails outright quarantines and discards -----------------------------
 
 
-@pytest.mark.historical_v3_run_path  # the V3 writer path (until M11B-4)
 def test_pre_run_reset_failure_quarantines_and_discards(offline_runner_factory) -> None:
     from safeops.experiment.runner import PreRunDiscard, RunUnit
 
@@ -420,6 +419,9 @@ def test_post_run_reset_failure_of_any_kind_still_writes_the_record(offline_runn
     class Through(ExperimentRunner):  # take the full path past the still-stubbed stages
         def _require_fault_present(self, present):
             pass
+
+        def _require_attribution(self, fault, prefault, postfault):
+            pass  # these opaque doubles carry no evidence; attribution: test_m11b4a_*
 
         def _runtime_context(self, alert):
             return object()
@@ -627,6 +629,9 @@ def _full_runner(
     class Through(ExperimentRunner):
         def _require_fault_present(self, present):
             pass
+
+        def _require_attribution(self, fault, prefault, postfault):
+            pass  # these opaque doubles carry no evidence; attribution: test_m11b4a_*
 
         def _runtime_context(self, alert):
             return object()

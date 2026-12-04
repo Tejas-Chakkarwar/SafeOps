@@ -29,11 +29,6 @@ from safeops.experiment.runner import ExperimentRunner, PreRunDiscard
 from tests.test_lifecycle import FakeKubectl, _cfg, _desired_objects, _env
 from tests.test_m5_records import UNIT, _records, _runner
 
-# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
-# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
-# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
-pytestmark = pytest.mark.historical_v3_run_path
-
 # --- the manager: where the boundary is -------------------------------------------------------
 
 

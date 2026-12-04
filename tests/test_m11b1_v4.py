@@ -1,8 +1,8 @@
 """Milestone 11B-1: run record version 4 (decision 0034), offline, on fabricated records.
 
 Every case is fabricated (tests/m11b1_fixtures.py): no provider, no cluster, no fault spec.
-The production writer still writes version 3 (SCHEMA_VERSION); switching the run lifecycle
-to version 4 is M11B-4.
+The production writer writes version 4 since M11B-4a (SCHEMA_VERSION); records the real
+writer wrote on the production path are in tests/test_m11b4a_production_v4.py.
 
 Version-3 rules that version 4 REPLACES (0034 §2), each with its version-4 counterpart:
 
@@ -114,10 +114,10 @@ def _with_counts(rec: dict, succeeded: int, i: int = 0, held: bool | None = None
 # --- versions and dispatch ----------------------------------------------------------------------
 
 
-def test_version_4_is_loadable_but_not_yet_written() -> None:
+def test_version_4_is_loadable_and_the_version_written() -> None:
     assert SCHEMA_VERSIONS[4] is RunRecordV4 and set(SCHEMA_VERSIONS) == {1, 2, 3, 4}
     assert issubclass(RunRecordV4, RunRecordV3)  # every inherited rule still runs
-    assert SCHEMA_VERSION == 3  # the production writer switches in M11B-4, not here
+    assert SCHEMA_VERSION == 4  # the production writer switched in M11B-4a (0034 §9)
     assert type(_check(v4_completed())) is RunRecordV4
 
 

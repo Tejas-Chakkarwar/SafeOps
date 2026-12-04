@@ -25,7 +25,6 @@ class StubAgent:
         """A placeholder: no run stage is a stub any more (Milestone 9B-2)."""
 
 
-@pytest.mark.historical_v3_run_path  # the V3 writer path (until M11B-4)
 def test_run_stops_readably_at_a_stub(monkeypatch, offline_runner_factory) -> None:
     """decision 0004 (updated at Milestone 3): `safeops run` executes every implemented
     stage, here faked so no cluster is touched, and stops at a stub with one readable line

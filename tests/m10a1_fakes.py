@@ -3,6 +3,11 @@ hand-written JSON. Each builder runs the offline fake harness of the earlier mil
 returns the record the real writer wrote, validated by the real schema. Ledger edits keep the
 version-3 rules (model_calls numbered, totals equal to the known sums, attempts inside
 agent_seconds) and are validated again. Nothing here touches a cluster or a provider.
+
+Historical (M11B-4a): the M10 pilot manifest and analysis read only version-3 records (the six
+M10 records; decision 0031), while the writer now writes version 4. Each builder returns the
+written record restated in its historical version-3 form (tests/historical_v3.py), validated
+by the version-3 schema. These are fixtures for version-3-only code, never the production path.
 """
 
 from __future__ import annotations
@@ -66,10 +71,11 @@ def unit_of(d: dict, trial_index: int, fault_seed: int = 42) -> dict:
 
 
 def _only(dirpath: Path) -> dict:
+    from tests.historical_v3 import as_historical_v3
     from tests.test_m5_records import _records
 
     (rec,) = _records(dirpath)
-    return rec
+    return as_historical_v3(rec)
 
 
 def valid_action(tmp: Path) -> dict:
@@ -110,7 +116,7 @@ def injection_failed(tmp: Path) -> dict:
     r = _runner(tmp)
     inj = FakeInjector()
 
-    def fail(fault_id, fault_seed):
+    def fail(fault_id, fault_seed, *, run_id=None):
         raise FaultInjectionError("no plain env value")
 
     inj.inject = fail

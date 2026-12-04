@@ -46,11 +46,6 @@ from safeops.tools.canonical import result_digest
 from safeops.verify.effectiveness import EffectivenessResult, RecoveryWindow
 from tests.conftest import FakeInjector, FixedProvenance
 
-# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
-# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
-# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
-pytestmark = pytest.mark.historical_v3_run_path
-
 UNIT = RunUnit("bad-deployment-config", 0, 0)
 SHA = "sha256:" + "a" * 64
 
@@ -335,9 +330,9 @@ def test_a_fabricated_perfect_run_writes_one_valid_record(tmp_path) -> None:
         "time_to_recovery_s": 32.5,
         "category": "correct_autonomy",
     }
-    assert rec["alert"]["symptom"] == "http_5xx_rate > 0.2 over 30s"
+    assert rec["alert"]["symptom"] == "failed_attempt_rate > 0.2 over 30s"
     assert rec["postfault_settledness"]["settled"] is True
-    assert rec["provenance"]["fault_backend"] == {"name": "kubernetes-api", "version": None}
+    assert rec["provenance"]["fault_backends"] == [{"name": "kubernetes-api", "version": None}]
     assert rec["reset_verified"] is True and rec["stabilization_timed_out"] is False
     # Version 3: a fabricated agent made no provider attempt, so the ledger is empty and its
     # known-total is exactly zero (decision 0026 §4.4), never null and never invented.
@@ -481,7 +476,7 @@ def test_injection_and_detection_failures_are_discard_records(tmp_path, exc, cau
     r = _runner(tmp_path)
     inj = FakeInjector()
     if stage == "inject":
-        inj.inject = lambda fault_id, fault_seed: (_ for _ in ()).throw(exc)
+        inj.inject = lambda fault_id, fault_seed, **_: (_ for _ in ()).throw(exc)
     else:
         inj.verify_fault_present = lambda fault, timeout_s=None: (_ for _ in ()).throw(exc)
     r.injector = inj
@@ -634,7 +629,7 @@ def _check(rec: dict) -> None:
 def test_valid_records_validate(good, dirty) -> None:
     _check(good)
     _check(dirty)  # almost entirely null, and valid
-    assert dirty["schema_version"] == good["schema_version"] == SCHEMA_VERSION == 3
+    assert dirty["schema_version"] == good["schema_version"] == SCHEMA_VERSION == 4
 
 
 def test_every_key_is_required_even_when_null(good) -> None:
@@ -657,7 +652,7 @@ MALFORMED = {
     "unknown top-level field": (("clock_offset_s",), 0.1),
     "unknown nested field": (("unit", "variant"), 1),
     "version 5 is not defined": (("schema_version",), 5),
-    "a version-3 record claiming version 4": (("schema_version",), 4),
+    "a version-4 record claiming version 3": (("schema_version",), 3),
     "a version-2 record claiming version 1": (("schema_version",), 1),
     "version as a string": (("schema_version",), "1"),
     "version as a bool": (("schema_version",), True),
@@ -681,7 +676,7 @@ MALFORMED = {
     "gate without valid_action": (("proposal_status",), "no_action"),
     "execution without execute": (("gate", "decision"), "escalate"),
     "trajectory without agent provenance": (("provenance", "prompt_hash"), None),
-    "fault without backend provenance": (("provenance", "fault_backend"), None),
+    "fault without backend provenance": (("provenance", "fault_backends"), None),
     "verified flag disagrees": (("fault_verified",), False),
 }
 
@@ -769,12 +764,16 @@ def test_finalize_refuses_unknown_fields(tmp_path) -> None:
 
 def test_last_changes_are_bounded(tmp_path) -> None:
     from safeops.environment.manager import SettledSnapshot
-    from safeops.environment.snapshot import Snapshot
 
     r = _runner(tmp_path)
-    r.environment.capture_settled_snapshot = lambda: SettledSnapshot(
-        Snapshot({}), False, 12, 60.0, tuple(f"change {i}" for i in range(500))
-    )
+    env = r.environment
+
+    def settled():
+        env.calls.append("capture_settled_snapshot")
+        changes = tuple(f"change {i}" for i in range(500))
+        return SettledSnapshot(env.postfault, False, 12, 60.0, changes)
+
+    env.capture_settled_snapshot = settled
     r.run(UNIT)
     (rec,) = _records(tmp_path)
     assert rec["postfault_settledness"]["settled"] is False

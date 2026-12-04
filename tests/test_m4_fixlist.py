@@ -246,7 +246,6 @@ def test_backend_ref_follows_a_different_backend_name(monkeypatch) -> None:
         _injector(FakeKubectl(_orders_deployment())).inject("bad-deployment-config", 0)
 
 
-@pytest.mark.historical_v3_run_path  # the V3 writer path (until M11B-4)
 def test_lost_start_response_still_stops_the_load(offline_runner_factory) -> None:
     """Item 4: the generator may have started even though the control call failed."""
     from safeops.cluster import CommandError
@@ -258,7 +257,6 @@ def test_lost_start_response_still_stops_the_load(offline_runner_factory) -> Non
     assert r.workload.events == ["start", "stop"]
 
 
-@pytest.mark.historical_v3_run_path  # the V3 writer path (until M11B-4)
 def test_busy_generator_is_still_never_stopped(offline_runner_factory) -> None:
     """Item 4 keeps decision 0009 W5: a 409 means someone else's load. Never clobber it."""
     from safeops.environment.workload import WorkloadGeneratorBusy
@@ -284,7 +282,7 @@ def test_detection_windows_use_the_same_invariant() -> None:
     spec = dataclasses.replace(
         SPEC,
         symptoms=(
-            dataclasses.replace(SPEC.symptoms[0], expression="http_5xx_rate > 0.2 over 58s"),
+            dataclasses.replace(SPEC.symptoms[0], expression="failed_attempt_rate > 0.2 over 58s"),
         ),
     )
     with pytest.raises(FaultSpecError, match="poll timeout"):

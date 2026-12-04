@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from safeops.faults.backends import (
+    NETWORK_CHAOS,
     Applied,
     ChaosRef,
     ContainmentError,
@@ -99,10 +100,17 @@ class FaultNotPresent(Exception):
 class InjectedFault:
     """Evaluator ground truth about what was injected. Never crosses the wall (§6).
 
-    ``backends`` are the backends that actually ran (0003 F1; 0034 §3.3), sorted by name:
-    one for every mechanism but the db-pool compound, which has two. ``backend`` is the single
-    one (the version-3 record's field), or None for the compound. ``captured`` is the
-    pre-injection state clear() restores; ``chaos`` the run's Chaos object, if any."""
+    It is the injection's result, and the run record's source for what was injected (0034
+    §3; issue #6): ``variant_index``, ``variant_id`` and ``variant`` are the selection the
+    injector made and applied, and ``backends`` the backends that actually completed (0003 F1;
+    0034 §3.3), sorted by name: one for every mechanism but the db-pool compound, which has
+    two. Only a completed injection builds one: a failed or compensated injection raises
+    instead. The writer cross-checks the selection against the spec and seed (0034 §3.4) and
+    never fills it in from them.
+
+    ``backend`` is the single one, or None for the compound. ``captured`` is the pre-injection
+    state clear() restores; ``chaos`` the run's Chaos object, if any, named from ``run_id``,
+    the run's canonical id the runner passed (0033 §14)."""
 
     spec: FaultSpec
     fault_seed: int
@@ -114,6 +122,8 @@ class InjectedFault:
     backends: tuple[FaultBackendRef, ...] = ()
     captured: dict | None = None
     chaos: ChaosRef | None = None
+    variant_id: str | None = None  # required: the declared id of the variant injected
+    run_id: str | None = None  # the run id the injection was given (Chaos naming)
 
     def __post_init__(self) -> None:
         if not self.backends:
@@ -126,10 +136,8 @@ class InjectedFault:
         single = self.backends[0] if len(self.backends) == 1 else None
         if self.backend != single:
             raise ValueError("backend is the one backend that ran, or None for a compound")
-
-    @property
-    def variant_id(self) -> str:
-        return self.spec.variant_id(self.variant_index)
+        if not isinstance(self.variant_id, str) or not self.variant_id:
+            raise ValueError("an injected fault names the id of the variant it injected")
 
 
 @dataclass(frozen=True)
@@ -441,7 +449,10 @@ class FaultInjector:
             if isinstance(backend, SetContainerEnv)
             else (backend.apply(spec, variant))
         )
-        backends = tuple(applied.backends)
+        # The backends that completed, as the backend that ran reports them (0003 F1), in the
+        # record's representation: sorted by name (0034 §3.3), never in execution order and
+        # never the spec's declaration.
+        backends = tuple(sorted(applied.backends, key=lambda b: b.name))
         return InjectedFault(
             spec=spec,
             fault_seed=fault_seed,
@@ -453,7 +464,37 @@ class FaultInjector:
             backends=backends,
             captured=applied.captured,
             chaos=applied.chaos,
+            variant_id=spec.variant_id(index),
+            run_id=run_id,
         )
+
+    def injection_evidence(self, fault: InjectedFault):
+        """The evaluator's injected-fault evidence for the pre-alert attribution check (0033
+        §6.3; safeops.faults.attribution.InjectionEvidence). Evaluator-side only: it never
+        reaches the alert or the agent.
+
+        A NetworkChaos the run injected is read back from the cluster: the services owning the
+        pods it records as injected (decision 0035 §3, A4), resolved through ownerReferences as
+        the snapshot resolves them, never through labels. Any other fault has no network-delay
+        evidence. A record the harness can't read as Chaos Mesh writes it is no evidence (the
+        check then fails closed); a failed cluster read is an infrastructure failure."""
+        from safeops.faults.attribution import InjectionEvidence, network_delay_evidence
+
+        chaos = fault.chaos
+        if chaos is None or (chaos.kind, chaos.resource) != NETWORK_CHAOS:
+            return InjectionEvidence()
+        k, ns = self._k(), self._ns()
+        obj = k.get_json(chaos.resource, chaos.name, "-n", chaos.namespace)
+        pods = k.get_json("pods", "-n", ns)["items"]
+        replicasets = k.get_json("replicasets", "-n", ns)["items"]
+        return network_delay_evidence(obj, pods, replicasets, self._topology_or_load(), ns)
+
+    def _topology_or_load(self):
+        if self._topology is None:
+            from safeops.topology import load_topology
+
+            self._topology = load_topology()
+        return self._topology
 
     def verify_fault_present(
         self, fault: InjectedFault, timeout_s: float | None = None

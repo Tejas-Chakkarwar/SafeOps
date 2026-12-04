@@ -83,6 +83,7 @@ def _traced_runner(recorder: _Recorder, *, eligible: bool, execute: bool) -> Exp
         "_require_pre_run_clean": None,
         "_require_steady_state": None,
         "_require_fault_present": None,
+        "_require_attribution": None,
         "_runtime_context": object(),
         "_gate_eligible_action": object() if eligible else None,
         "_should_execute": execute,
@@ -125,7 +126,6 @@ def test_every_stage_resolves_to_a_real_method() -> None:
         assert stage.milestone is None or 2 <= stage.milestone <= 17, stage.qualname
 
 
-@pytest.mark.historical_v3_run_path  # the V3 writer path (until M11B-4)
 def test_a_stage_that_is_still_a_stub_stops_the_run_loudly(offline_runner_factory) -> None:
     """The mechanism, now that no run stage is a stub: a stub after the pre-run check raises
     NotImplementedStage with its stage and milestone, and writes no record (R1)."""

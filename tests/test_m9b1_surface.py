@@ -40,11 +40,6 @@ from safeops.topology import load_topology
 from tests.test_m6_tools import TOPOLOGY as TOOLS_TOPOLOGY
 from tests.test_m6_tools import FakeReader, ctx_for
 
-# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
-# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
-# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
-pytestmark = pytest.mark.historical_v3_run_path
-
 ROOT = Path(__file__).resolve().parent.parent
 TOPOLOGY = load_topology()
 NAMES = (

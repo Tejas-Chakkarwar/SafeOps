@@ -51,22 +51,15 @@ M11_VERIFICATION_EXPRESSION = "failed_attempt_rate > 0.2 over 30s"
 # This is the LIVE spec surface only. It never decides how a stored record is read: run
 # record versions 1-3 and 4 parse with their own frozen grammars (decision 0034 §8).
 #
-# Between the M11B passes it holds two entries. M11B-3 migrated every production spec in
-# faults/ to failed_attempt_rate / WorkloadDegradation (the catalog tests pin that), but the
-# production writer still writes version 3 until M11B-4, and version 3 can represent only the
-# historical metric (decision 0035 §1). So http_5xx_rate stays parseable for exactly one use:
-# the historical version-3 run path's tests, which run on a test-fixture copy of the spec with
-# its historical symptom (tests/fixtures/faults_v3). No production spec may use it. M11B-4
-# removes it when the writer switches to version 4, leaving exactly the M11 entry (0033 §4.2).
-SUPPORTED_METRICS = frozenset({"http_5xx_rate", M11_METRIC})
+# Exactly the M11 metric (0033 §4.2). The historical http_5xx_rate left the live surface with
+# the version-4 writer (M11B-4a): it survives only in stored version 1-3 records, which the
+# schema reads with its frozen historical grammar, never with this module.
+SUPPORTED_METRICS = frozenset({M11_METRIC})
 # The alert names each metric may fire as. Alert names describe symptoms, never faults or
 # fixes (ITBench practice; reference-review.md), so they come from this fixed list and a
 # spec author can't write ground truth into one (Milestone 4 review, finding 1). The M11
 # metric has exactly one name, and no alias (0033 §4.2).
-ALERT_NAMES = {
-    "http_5xx_rate": frozenset({"HighErrorRate"}),
-    M11_METRIC: frozenset({M11_ALERT_NAME}),
-}
+ALERT_NAMES = {M11_METRIC: frozenset({M11_ALERT_NAME})}
 # "<metric> > <threshold> over <N>s": a ratio over one fixed window, not a sustained
 # "for" condition (decision 0015 says why the design's "for 2m" isn't used).
 _EXPRESSION = re.compile(
@@ -263,9 +256,6 @@ def metric_value(metric: str, attempts: int, succeeded: int, server_error_respon
     """One detection window's value of ``metric`` (the harness's own measurement path)."""
     if metric == M11_METRIC:
         return failed_attempt_rate(attempts, succeeded)
-    if metric == "http_5xx_rate":
-        # Unchanged from Milestone 4 (decision 0015): 5xx answered in time, over the window.
-        return server_error_responses / attempts
     raise FaultSpecError(f"symptom metric {metric!r} is not one the harness can measure")
 
 

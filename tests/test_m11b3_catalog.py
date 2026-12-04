@@ -294,10 +294,11 @@ def test_the_real_specs_reproduce_the_frozen_seed_selection(fault_id) -> None:
 # --- the common alert surface (0033 §4, §5) -----------------------------------------------------
 
 
-def test_the_live_surface_still_parses_the_historical_metric_only_for_the_v3_fixture() -> None:
-    """B-3 keeps http_5xx_rate parseable for the historical V3 run path's test fixture until
-    B-4 switches the writer (decision 0035 §1); no production spec uses it (above)."""
-    assert SUPPORTED_METRICS == {"http_5xx_rate", "failed_attempt_rate"}
+def test_the_live_surface_parses_only_the_m11_metric() -> None:
+    """M11B-4a removed http_5xx_rate from the live surface with the version-4 writer (0033
+    §4.2; issue #5): stored version 1-3 records keep it, under the schema's frozen grammar."""
+    assert SUPPORTED_METRICS == {"failed_attempt_rate"}
+    assert set(ALERT_NAMES) == {"failed_attempt_rate"}
     assert ALERT_NAMES["failed_attempt_rate"] == {"WorkloadDegradation"}
     assert {s.symptoms[0].parsed.metric for s in (_spec(f) for f in FROZEN)} == {
         "failed_attempt_rate"
@@ -340,31 +341,19 @@ def test_no_measured_magnitude_reaches_the_alert(fault_id) -> None:
     assert _alert(fault_id, 239) == _alert(fault_id, 0)
 
 
-# --- the B-3/B-4 interval: the V3 writer refuses every M11 spec (decision 0035 §1) --------------
+# --- after the B-3/B-4 interval: the version-4 writer admits every M11 spec (0035 §1; #5) --------
 
 
 @pytest.mark.parametrize("fault_id", FROZEN)
-def test_the_v3_writer_refuses_each_production_spec_before_anything(fault_id, tmp_path) -> None:
+def test_the_v4_writer_admits_each_production_spec(fault_id, tmp_path) -> None:
+    """M11B-4a: the guard follows SCHEMA_VERSION to version 4, whose one expression every
+    production spec declares; the full runs are in tests/test_m11b4a_production_v4.py."""
     prov = CountingProvenance()
     writer = RunRecordWriter(runs_dir=tmp_path / "runs", provenance=prov)  # production faults/
-    assert schema.SCHEMA_VERSION == 3  # B-4 switches the writer, not B-3
-    with pytest.raises(FaultSpecError, match="can't be recorded in run record version 3"):
-        writer.capture_provenance(RunUnit(fault_id, 0, 0))
-    assert prov.collected == 0  # not even the provenance probes ran
-
-
-@pytest.mark.parametrize("fault_id", FROZEN)
-def test_a_run_on_each_production_spec_touches_nothing(fault_id, tmp_path) -> None:
-    from tests.conftest import FakeInjector
-    from tests.test_m5_records import AgentProvenance, _records, _runner
-
-    writer = RunRecordWriter(runs_dir=tmp_path / "runs", provenance=AgentProvenance())
-    injector = FakeInjector()
-    r = _runner(tmp_path, records=writer, injector=injector)
-    with pytest.raises(FaultSpecError, match="run record version 3"):
-        r.run(RunUnit(fault_id, 0, 0))
-    assert r.environment.calls == [] and injector.calls == []  # no cluster, no injection
-    assert _records(tmp_path) == []
+    assert schema.SCHEMA_VERSION == 4
+    provenance = writer.capture_provenance(RunUnit(fault_id, 0, 0))
+    assert prov.collected == 1
+    assert provenance["fault_definition_hash"] == _spec(fault_id).definition_sha256
 
 
 # --- 0034: every production variant is one strict V4 mechanism shape ---------------------------
@@ -626,43 +615,10 @@ def test_no_ground_truth_reaches_the_alert_or_the_runtime_context(fault_id) -> N
 
 
 def test_the_production_runner_reads_the_production_faults_directory() -> None:
-    """Unmarked: the historical V3 tests redirect FAULTS_DIR; this one proves the real wiring."""
+    """Every runner test uses the production faults/ directory (issue #5: no redirect)."""
     from safeops.experiment.runner import build_runner
     from safeops.faults.spec import REPO_ROOT
 
     built = build_runner()
     assert FAULTS_DIR == REPO_ROOT / "faults"
     assert built.records.faults_dir == built.injector._faults_dir == REPO_ROOT / "faults"
-
-
-@pytest.mark.historical_v3_run_path
-def test_the_v3_writer_refuses_a_two_backend_fault_explicitly(tmp_path) -> None:
-    """The last line behind the symptom guard: version 3 holds one backend (0034 §3.3)."""
-    from safeops.faults.injector import FaultBackendRef, InjectedFault
-    from safeops.faults.spec import REPO_ROOT
-    from tests.conftest import FakeInjector
-    from tests.test_m5_records import AgentProvenance, _runner
-
-    compound = load_fault_spec("db-pool-exhaustion", REPO_ROOT / "faults")  # not redirected
-
-    class CompoundInjector(FakeInjector):
-        def inject(self, fault_id, fault_seed):
-            base = super().inject(fault_id, fault_seed)
-            return InjectedFault(
-                base.spec,
-                base.fault_seed,
-                base.variant_index,
-                compound.injection.variants[0],
-                None,
-                base.injected_at,
-                None,
-                backends=(
-                    FaultBackendRef("chaos-mesh", "2.8.8"),
-                    FaultBackendRef("kubernetes-api", None),
-                ),
-            )
-
-    writer = RunRecordWriter(runs_dir=tmp_path / "runs", provenance=AgentProvenance())
-    r = _runner(tmp_path, records=writer, injector=CompoundInjector())
-    with pytest.raises(TypeError, match="one fault backend"):
-        r.run(RunUnit("bad-deployment-config", 0, 0))

@@ -23,11 +23,6 @@ from tests.m10a1_fakes import (
     with_ledger,
 )
 
-# The historical version-3 run path: until M11B-4 the production writer writes version 3, which
-# can't represent the M11 symptom, so this module injects the historical-surface fixture copy
-# of bad-deployment-config (tests/conftest.py, decision 0035 §1).
-pytestmark = pytest.mark.historical_v3_run_path
-
 POLICY = load_policy()
 CONDITION = load_topology_condition()
 

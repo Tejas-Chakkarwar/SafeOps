@@ -318,7 +318,7 @@ kills = [
     "tests/test_m6_records.py::test_runner_records_carry_exactly_the_readings_their_stage_produced",
 ]
 old = '''
-            "schema_version": 3,'''
+            "schema_version": SCHEMA_VERSION,'''
 new = '''
             "schema_version": 1,'''
 
@@ -4784,6 +4784,7 @@ target = "safeops/experiment/schema.py"
 guard = "the window names exactly one observation, not at least one"
 kills = [
     "tests/test_m9a_records.py::test_the_window_names_exactly_one_held_observation",
+    "tests/test_m9a_records.py::test_the_historical_v3_window_names_exactly_one_observation",
 ]
 old = '''
         elif len(matches) != 1:'''
@@ -6812,12 +6813,12 @@ target = "safeops/faults/spec.py"
 guard = "failed_attempt_rate fires only as WorkloadDegradation"
 kills = [
     "tests/test_m11b1_contract.py::test_no_m11_alert_alias[HighErrorRate]",
-    "tests/test_m11b1_contract.py::test_the_live_mapping_holds_the_current_production_entry_and_the_m11_entry",
+    "tests/test_m11b1_contract.py::test_the_live_mapping_holds_exactly_the_m11_entry",
 ]
 old = '''
-    M11_METRIC: frozenset({M11_ALERT_NAME}),'''
+ALERT_NAMES = {M11_METRIC: frozenset({M11_ALERT_NAME})}'''
 new = '''
-    M11_METRIC: frozenset({M11_ALERT_NAME, "HighErrorRate"}),'''
+ALERT_NAMES = {M11_METRIC: frozenset({M11_ALERT_NAME, "HighErrorRate"})}'''
 
 [[mutant]]
 id = "M11B1-10"
@@ -7098,10 +7099,10 @@ new = '''
 id = "M11B1-30"
 source = "0035 §1: the written record version must represent the symptom"
 target = "safeops/experiment/records.py"
-guard = "an M11-metric spec is refused before anything is attempted while the writer writes V3"
+guard = "a spec whose symptom the written version can't represent is refused before anything is attempted"
 kills = [
-    "tests/test_m11b1_review_fixes.py::test_an_m11_spec_is_refused_before_provenance_and_the_cluster",
-    "tests/test_m11b1_review_fixes.py::test_a_run_on_an_m11_spec_attempts_nothing_and_writes_no_record",
+    "tests/test_m11b1_review_fixes.py::test_a_historical_spec_is_refused_before_provenance_and_the_cluster",
+    "tests/test_m11b1_review_fixes.py::test_a_run_on_a_historical_spec_attempts_nothing_and_writes_no_record",
 ]
 old = '''
             _require_writable_symptoms(path)'''
@@ -7114,7 +7115,7 @@ source = "0035 §1: the written record version must represent the symptom"
 target = "safeops/experiment/schema.py"
 guard = "version 3 represents only the frozen historical grammar"
 kills = [
-    "tests/test_m11b1_review_fixes.py::test_the_version_3_writer_represents_only_the_historical_grammar",
+    "tests/test_m11b1_review_fixes.py::test_the_version_3_rule_represented_only_the_historical_grammar",
 ]
 old = '''
     if isinstance(expression, str) and frozen_expression(expression, HISTORICAL_METRICS):'''
@@ -8311,12 +8312,13 @@ source = "0033 §7.7 M11B-3: a step-3 failure restores the pool first"
 target = "safeops/faults/backends.py"
 guard = "a failed restart restores max_pool_size before deleting the Chaos object"
 kills = [
-    "tests/test_m11b3_chaos_backends.py::test_a_step_3_failure_restores_the_pool_then_deletes_the_chaos",
+    "tests/test_m11b3_chaos_backends.py::test_a_step_3_failure_restores_the_pool_restarts_orders_then_deletes_the_chaos",
 ]
 old = '''
-                        lambda: self._set_pool(injected, DB_POOL_HEALTHY),'''
+        self._set_pool(injected, DB_POOL_HEALTHY)
+        self._restart()'''
 new = '''
-                        lambda: None,'''
+        self._restart()'''
 
 [[mutant]]
 id = "M11B3-43"
@@ -8427,10 +8429,9 @@ harmful_remediations: ["restart_deployment:orders"]'''
 id = "M11B3-51"
 source = "decision 0035 §1 M11B-3: the V3 writer refuses every production M11 spec"
 target = "safeops/experiment/records.py"
-guard = "no production spec reaches a version-3 run before M11B-4"
+guard = "every declared symptom is checked against the written version (now: a historical one is refused)"
 kills = [
-    "tests/test_m11b3_catalog.py::test_the_v3_writer_refuses_each_production_spec_before_anything",
-    "tests/test_m11b3_catalog.py::test_a_run_on_each_production_spec_touches_nothing",
+    "tests/test_m11b1_review_fixes.py::test_a_historical_spec_is_refused_before_provenance_and_the_cluster",
 ]
 old = '''
     for symptom in symptoms if isinstance(symptoms, list) else ():'''
@@ -8550,19 +8551,6 @@ new = '''
     if False:'''
 
 [[mutant]]
-id = "M11B3-60"
-source = "0037 §5 M11B-3 review: version 3 holds one backend"
-target = "safeops/experiment/records.py"
-guard = "the V3 writer refuses a two-backend fault with an explicit error"
-kills = [
-    "tests/test_m11b3_catalog.py::test_the_v3_writer_refuses_a_two_backend_fault_explicitly",
-]
-old = '''
-            if fault.backend is None:'''
-new = '''
-            if False:'''
-
-[[mutant]]
 id = "M11B3-61"
 source = "0037 §2 M11B-3 review: clear() after a remediation restores the strategy"
 target = "safeops/faults/backends.py"
@@ -8587,3 +8575,460 @@ old = '''
         if current == fault.captured["max_pool_size"]:'''
 new = '''
         if False:'''
+
+[[mutant]]
+id = "M11B4A-1"
+source = "0034 §9 M11B-4a: the production writer writes version 4"
+target = "safeops/experiment/schema.py"
+guard = "new records are version 4, not 3"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_every_production_spec_writes_reloads_and_revalidates_version_4[bad-deployment-config-0]",
+    "tests/test_m11b1_v4.py::test_version_4_is_loadable_and_the_version_written",
+]
+old = '''
+SCHEMA_VERSION = 4'''
+new = '''
+SCHEMA_VERSION = 3'''
+
+[[mutant]]
+id = "M11B4A-2"
+source = "0034 §3.3 M11B-4a: backends come from the injection result"
+target = "safeops/experiment/records.py"
+guard = "the record's backends are the ones that completed, never the spec's declaration"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_a_null_chaos_mesh_version_never_reaches_a_record",
+]
+old = '''
+        "backends": [dataclasses.asdict(b) for b in fault.backends],'''
+new = '''
+        "backends": [
+            {"name": n, "version": "2.8.8" if n == "chaos-mesh" else None}
+            for n in fault.spec.injection.backends
+        ],'''
+
+[[mutant]]
+id = "M11B4A-3"
+source = "0034 §3.3 M11B-4a: provenance.fault_backends equals fault.backends"
+target = "safeops/experiment/records.py"
+guard = "provenance.fault_backends is exactly fault.backends"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_db_pool_records_exactly_its_two_completed_backends_sorted_by_name",
+    "tests/test_m11b4a_production_v4.py::test_every_production_spec_writes_reloads_and_revalidates_version_4[db-pool-exhaustion-0]",
+]
+old = '''
+            provenance["fault_backends"] = copy.deepcopy(fault_record["backends"])'''
+new = '''
+            provenance["fault_backends"] = copy.deepcopy(fault_record["backends"][:1])'''
+
+[[mutant]]
+id = "M11B4A-4"
+source = "0034 §3.4 M11B-4a: the writer's cross-check runs"
+target = "safeops/experiment/records.py"
+guard = "a contradicting injection is refused before anything is written"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[wrong variant_id]",
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[another seed]",
+]
+old = '''
+            if problems:
+                from safeops.experiment.schema import RecordValidationError'''
+new = '''
+            if False:
+                from safeops.experiment.schema import RecordValidationError'''
+
+[[mutant]]
+id = "M11B4A-5"
+source = "0034 §3.4 M11B-4a: variant_id is spec.variants[index]'s"
+target = "safeops/experiment/records.py"
+guard = "a wrong variant_id is refused"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[wrong variant_id]",
+]
+old = '''
+    if fault.variant_id != ids[index]:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B4A-6"
+source = "0034 §3.4 M11B-4a: the parameters are spec.variants[index]'s"
+target = "safeops/experiment/records.py"
+guard = "wrong variant parameters are refused"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[wrong parameters]",
+    "tests/test_m11b4a_production_v4.py::test_the_record_takes_the_variant_from_the_injection_never_from_the_spec",
+]
+old = '''
+            type(fault.variant) is not type(declared)
+            or set(got) != set(want)
+            or not all(_same_value(got[k], want[k]) for k in want)'''
+new = '''
+            type(fault.variant) is not type(declared)
+            or set(got) != set(want)'''
+
+[[mutant]]
+id = "M11B4A-7"
+source = "0034 §3.4 / 0037 §5 M11B-4a: a bool never passes for an int"
+target = "safeops/experiment/records.py"
+guard = "a parameter of another type is refused"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[a bool for an int]",
+]
+old = '''
+    return type(a) is type(b) and a == b'''
+new = '''
+    return a == b'''
+
+[[mutant]]
+id = "M11B4A-8"
+source = "0034 §3.4 M11B-4a: variant_index is variant_for(seed)"
+target = "safeops/experiment/records.py"
+guard = "a valid index that the seed didn't select is refused"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[index valid but not the seed's]",
+]
+old = '''
+    if index != selected:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B4A-9"
+source = "0034 §3.4 M11B-4a: variant_index is in range"
+target = "safeops/experiment/records.py"
+guard = "an out-of-range index is refused, never a crash"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[index out of range]",
+]
+old = ''' or not 0 <= index < len(variants):'''
+new = ''' or not 0 <= index:'''
+
+[[mutant]]
+id = "M11B4A-10"
+source = "0034 §3.4 M11B-4a: the mechanism is the spec's"
+target = "safeops/experiment/records.py"
+guard = "another mechanism's variant shape is refused by name"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[another mechanism's shape]",
+]
+old = '''
+        if mechanism != spec.injection.action:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4A-11"
+source = "0034 §3.4 M11B-4a: the spec is the unit's fault"
+target = "safeops/experiment/records.py"
+guard = "an injection of another fault is refused"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[another fault]",
+]
+old = '''
+    if spec.id != unit.fault_id:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B4A-12"
+source = "0034 §3.4 M11B-4a: the seed is the unit's"
+target = "safeops/experiment/records.py"
+guard = "an injection under another seed is refused"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[another seed]",
+]
+old = '''
+    if fault.fault_seed != unit.fault_seed:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B4A-13"
+source = "0034 §3.3 M11B-4a: the backends that ran are the mechanism's"
+target = "safeops/experiment/records.py"
+guard = "a compound reported with one backend is refused by the writer"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[a compound reported with one backend]",
+]
+old = '''
+    if ran != tuple(spec.injection.backends):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B4A-14"
+source = "0033 §14 / issue #6 M11B-4a: the injection was given this run's id"
+target = "safeops/experiment/records.py"
+guard = "an injection given another run id is refused"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[an injection given another run's id]",
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[an injection given no run id]",
+]
+old = '''
+    if fault.run_id != run_id:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B4A-15"
+source = "0033 §14 / issue #6 M11B-4a: a Chaos object is named from this run's id"
+target = "safeops/experiment/records.py"
+guard = "a Chaos object named from another id is refused"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_refuses_a_contradicting_injection_before_writing[a Chaos object named from another id]",
+]
+old = '''
+    if chaos is not None and chaos.name != chaos_object_name(run_id):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B4A-16"
+source = "0034 §4.1 M11B-4a: each observation keeps its succeeded count"
+target = "safeops/experiment/records.py"
+guard = "succeeded is the measured count, never a constant"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_section_7_silent_non_injection_and_unmeasurable_rows",
+]
+old = '''
+                        "succeeded": o.succeeded,'''
+new = '''
+                        "succeeded": 0,'''
+
+[[mutant]]
+id = "M11B4A-17"
+source = "0034 §9 M11B-4a: the persisted record is reloaded and revalidated"
+target = "safeops/experiment/records.py"
+guard = "the writer reads back the stored bytes, not its in-memory record"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_writer_reloads_what_it_persisted_and_refuses_a_difference",
+]
+old = '''
+        reloaded = load_record(path)'''
+new = '''
+        reloaded = validated'''
+
+[[mutant]]
+id = "M11B4A-18"
+source = "0034 §6 M11B-4a: no attribution field in a successful record"
+target = "safeops/experiment/records.py"
+guard = "a record never carries an attribution result"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_every_production_spec_writes_reloads_and_revalidates_version_4[bad-deployment-config-0]",
+]
+old = '''
+            "in_cohort_g": in_g,'''
+new = '''
+            "in_cohort_g": in_g,
+            "attribution_verified": True,'''
+
+[[mutant]]
+id = "M11B4A-19"
+source = "issue #6 M11B-4a: the variant id is the injected selection's"
+target = "safeops/faults/injector.py"
+guard = "the injection result names the variant it injected"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_every_production_spec_writes_reloads_and_revalidates_version_4[bad-deployment-config-0]",
+]
+old = '''
+            variant_id=spec.variant_id(index),'''
+new = '''
+            variant_id=spec.variant_id(0),'''
+
+[[mutant]]
+id = "M11B4A-20"
+source = "issue #6 M11B-4a: the injection result keeps the run id it was given"
+target = "safeops/faults/injector.py"
+guard = "InjectedFault.run_id is the run's id"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_every_production_spec_writes_reloads_and_revalidates_version_4[bad-deployment-config-0]",
+]
+old = '''
+            run_id=run_id,
+        )'''
+new = '''
+            run_id=None,
+        )'''
+
+[[mutant]]
+id = "M11B4A-21"
+source = "0035 §3 A4 M11B-4a: a NetworkChaos is read back as evidence"
+target = "safeops/faults/injector.py"
+guard = "the run's NetworkChaos records are the A4 evidence"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_every_production_spec_writes_reloads_and_revalidates_version_4[network-latency-0]",
+    "tests/test_m11b4a_production_v4.py::test_attribution_runs_after_the_settled_snapshot_and_before_build_alert",
+]
+old = '''
+        if chaos is None or (chaos.kind, chaos.resource) != NETWORK_CHAOS:'''
+new = '''
+        if True:'''
+
+[[mutant]]
+id = "M11B4A-22"
+source = "issue #6 M11B-4a: the runner passes its run id to the injector"
+target = "safeops/experiment/runner.py"
+guard = "every injection is given the run's canonical id"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_the_runner_hands_the_injector_its_one_canonical_run_id",
+    "tests/test_m11b4a_production_v4.py::test_every_production_spec_writes_reloads_and_revalidates_version_4[bad-deployment-config-0]",
+]
+old = '''
+                unit.fault_id, unit.fault_seed, run_id=run_id'''
+new = '''
+                unit.fault_id, unit.fault_seed, run_id=None'''
+
+[[mutant]]
+id = "M11B4A-23"
+source = "0033 §6.3 / 0034 §6 M11B-4a: attribution is checked in stage alert"
+target = "safeops/experiment/runner.py"
+guard = "the attribution check runs before every alert"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_a2_failing_is_the_pre_agent_attribution_discard",
+    "tests/test_m11b4a_production_v4.py::test_attribution_runs_after_the_settled_snapshot_and_before_build_alert",
+]
+old = '''
+            self._require_attribution(fault, data["prefault"], postfault.snapshot)
+'''
+new = '''
+            pass  # no attribution check
+'''
+
+[[mutant]]
+id = "M11B4A-24"
+source = "0034 §6 M11B-4a: attribution precedes build_alert"
+target = "safeops/experiment/runner.py"
+guard = "no alert is built for an unverified attribution"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_a2_failing_is_the_pre_agent_attribution_discard",
+    "tests/test_m11b4a_production_v4.py::test_attribution_runs_after_the_settled_snapshot_and_before_build_alert",
+]
+old = '''
+            self._require_attribution(fault, data["prefault"], postfault.snapshot)
+            alert = data["alert"] = self.alerts.build_alert(verification)'''
+new = '''
+            alert = data["alert"] = self.alerts.build_alert(verification)
+            self._require_attribution(fault, data["prefault"], postfault.snapshot)'''
+
+[[mutant]]
+id = "M11B4A-25"
+source = "0034 §6 M11B-4a: an unverified attribution stops the run"
+target = "safeops/experiment/runner.py"
+guard = "an unverified claim is never passed on to the agent"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_a1_failing_names_the_condition_and_the_observed_count",
+]
+old = '''
+        if not outcome.verified:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4A-26"
+source = "0033 §6.3 M11B-4a: the declared alert target is verified"
+target = "safeops/experiment/runner.py"
+guard = "the check verifies the spec's alert target, never the evaluator's affected service"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_every_production_spec_writes_reloads_and_revalidates_version_4[network-latency-0]",
+]
+old = '''
+        target = spec.symptoms[0].target_service'''
+new = '''
+        target = spec.affected_service'''
+
+[[mutant]]
+id = "M11B4A-27"
+source = "0034 §6 M11B-4a: the discard cause is attribution_unverified"
+target = "safeops/experiment/runner.py"
+guard = "an attribution failure is its own cause, not an infrastructure failure"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_a2_failing_is_the_pre_agent_attribution_discard",
+]
+old = '''
+        return "attribution_unverified"'''
+new = '''
+        return "infrastructure_failure"'''
+
+[[mutant]]
+id = "M11B4A-28"
+source = "0035 §3 A4 M11B-4a: only Injected records count"
+target = "safeops/faults/attribution.py"
+guard = "a record Chaos Mesh hasn't injected is no evidence of a delay"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_network_delay_evidence_is_the_owners_of_the_injected_pods",
+]
+old = '''
+            if phase == "Injected":'''
+new = '''
+            if True:'''
+
+[[mutant]]
+id = "M11B4A-29"
+source = "0035 §3 A4 M11B-4a: a foreign record never passes for the dependency"
+target = "safeops/faults/attribution.py"
+guard = "a record in another namespace keeps a label of its own"
+kills = [
+    "tests/test_m11b4a_production_v4.py::test_network_delay_evidence_is_the_owners_of_the_injected_pods",
+]
+old = '''
+        if not sep or ns != namespace or not pod or "/" in pod:'''
+new = '''
+        if not sep:'''
+
+[[mutant]]
+id = "M11B4A-30"
+source = "issue #8 M11B-4a: the step-3 compensation restarts orders"
+target = "safeops/faults/backends.py"
+guard = "an uncertain restart is followed by one more on the restored pool"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_a_step_3_restart_that_landed_then_failed_is_restarted_again_on_the_restored_pool",
+    "tests/test_m11b4a_production_v4.py::test_a_db_pool_restart_that_landed_then_timed_out_is_compensated_and_never_injected",
+]
+old = '''
+        self._set_pool(injected, DB_POOL_HEALTHY)
+        self._restart()
+
+    def _restore_if_written'''
+new = '''
+        self._set_pool(injected, DB_POOL_HEALTHY)
+
+    def _restore_if_written'''
+
+[[mutant]]
+id = "M11B4A-31"
+source = "issue #8 M11B-4a: the compensation restart follows the restore"
+target = "safeops/faults/backends.py"
+guard = "the step-3 compensation is the restore-then-restart step"
+kills = [
+    "tests/test_m11b3_chaos_backends.py::test_a_step_3_restart_that_landed_then_failed_is_restarted_again_on_the_restored_pool",
+]
+old = '''
+                        lambda: self._restore_and_restart(injected),'''
+new = '''
+                        lambda: self._set_pool(injected, DB_POOL_HEALTHY),'''
+
+[[mutant]]
+id = "M11B4A-32"
+source = "issue #5 M11B-4a: the live surface measures only the M11 metric"
+target = "safeops/faults/spec.py"
+guard = "http_5xx_rate is no longer accepted by the live spec surface"
+kills = [
+    "tests/test_m11b1_contract.py::test_the_historical_metric_left_the_live_surface",
+    "tests/test_m11b1_contract.py::test_the_live_mapping_holds_exactly_the_m11_entry",
+]
+old = '''
+SUPPORTED_METRICS = frozenset({M11_METRIC})'''
+new = '''
+SUPPORTED_METRICS = frozenset({"http_5xx_rate", M11_METRIC})'''
+
+[[mutant]]
+id = "M11B4A-33"
+source = "0034 §6 M11B-4a: the dry-run listing names the attribution stage"
+target = "safeops/experiment/sequence.py"
+guard = "RUN_SEQUENCE keeps the runner's attribution stage"
+kills = [
+    "tests/test_run_sequence.py::test_sequence_matches_runner_on_every_path[not-gate-eligible]",
+]
+old = '''
+    Stage("verify predeclared attribution", ExperimentRunner, "_require_attribution"),'''
+new = ''''''
