@@ -10413,3 +10413,16 @@ old = '''
             with self.store.lock():  # one family run at a time on the one testbed'''
 new = '''
             with memoryview(b""):  # one family run at a time on the one testbed'''
+
+[[mutant]]
+id = "M11B4B-94"
+source = "0039 owner amendment M11B-4b: §5.3 bare value exempt only when it is the controller's image"
+target = "safeops/experiment/qualification/inspect.py"
+guard = "a non-container-image Chaos annotation value stays forbidden"
+kills = [
+    "tests/test_m11b4b_inspect.py::test_a_bare_value_that_is_not_the_controller_s_image_is_forbidden",
+]
+old = '''
+                if str(value) not in authentic:'''
+new = '''
+                if False:'''

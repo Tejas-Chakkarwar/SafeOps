@@ -45,3 +45,43 @@ The harness can only stop a seed in a state its own bundle rules accept. A stop 
 ## Verification
 
 Offline only: no cluster, provider or `docker exec` contact. The tests are in `tests/test_m11b4b_qualification.py` and `tests/test_m11b4b_inspect.py`, in the sections on the adversarial-review fixes. The new mutants are in `scripts/mutants.toml` (source "0039 …").
+
+## Amendment, 2026-12-04: owner resolution of §5
+
+The owner reviewed §5's four readings. §5 above is kept as written: it records that they were open. All four are now **confirmed**, with one narrowing of §5.3, made before any M11C live data.
+
+**§5.1 Outcome classes: confirmed as written.**
+- ENVIRONMENT_STOP: a pre-run state not shown clean, no valid steady-state baseline, an unmeasurable verification, or a cluster read or write failure.
+- HARNESS_DEFECT `surface_not_clean`: a qualification source tree that isn't the recorded commit on a clean tree.
+- FAULT_FAILURE is reserved for a frozen condition that fails after its evidence was obtained and is valid for evaluation. An infrastructure or evidence-read failure is never a FAULT_FAILURE.
+- If the current commit, the tree's cleanliness or the needed comparison can't be established, `qualify-status` never reports a family as currently qualified.
+
+**§5.2 Observation point: confirmed.** The per-seed qualification evidence is read exactly once:
+- after the alert exists;
+- while the injected fault is still live;
+- before the representative remediation or the no_action evaluation changes the environment.
+
+That is the deterministic pre-remediation surface the production incident would expose. The same evidence is never collected again, or chosen among, later in the seed.
+
+**§5.3 Annotation values: confirmed, narrowed.**
+- **Always forbidden:**
+  - Chaos Mesh annotation keys, and their key=value pairs;
+  - Chaos object names, Chaos kinds and groups;
+  - fault ids, variant ids and mechanism names;
+  - any other experiment-specific synthetic marker.
+- **A bare value of a `chaos-mesh*` annotation is exempt only when it exactly equals a container image that is authentic workload state for that same pod. Any other bare value stays forbidden.** This is no general exemption for annotation values.
+- **Where the authentic image comes from.** Chaos Mesh 2.8.8's pod-failure (`controllers/chaosimpl/podchaos/podfailure/impl.go`, reference pin) does two things in one patch: it writes the original image into the annotation, and it replaces that container's image in the pod's own spec with the pause image. So at §5.2's observation point (the fault live), the pod's own spec no longer carries the original image. Read literally, "the pod's own spec" would forbid the authentic value and fail pod-failure on every seed by construction, against this reading's stated purpose.
+- **The owner's further narrowing (2026-12-04).** The images compared against are those in the template of the pod's own controller: its ReplicaSet or StatefulSet, resolved through ownerReferences. 0036 §3's pod-image residue check uses the same source.
+  - Exact equality only.
+  - No global allowlist, no fault-spec image values, no substring matching, no Chaos-object ground truth, no hard-coded image strings.
+  - A pod whose controller can't be resolved has no exempt value (fail closed).
+  - The live pod spec's pause image is not exempt by this rule; kubelet's own messages naming it stay allowed as authentic events (0033 §14).
+- **Implementation:** `safeops/experiment/qualification/inspect.py` `chaos_annotations`. **Tests:** `tests/test_m11b4b_inspect.py`, section "0039 §5.3". **Mutant:** M11B4B-94.
+
+**§5.4 §12 log markers: confirmed as written.**
+- The relevant conditions use presence or absence of the frozen testbed diagnostic markers, with no count threshold and no timing threshold.
+- In a network-latency seed, a database-failure marker means the distinctness condition doesn't qualify automatically: the evidence is preserved and the family stops for owner review.
+- 0033 allows an onset transient but defines no reproducible rule for one, so none is invented: no "first N seconds", no "first M messages", no "recovered within X seconds".
+- A harmless onset transient may therefore stop for owner review instead of being accepted. That conservative false stop is intended.
+
+**Unchanged:** every other §1–§5 resolution, decisions 0033–0038, the design, the catalog, the families, seeds, `k`, the §20.2 checklist, §20.3 invalidation, §21's stop semantics, the db-pool gates and M11C being provider-free.

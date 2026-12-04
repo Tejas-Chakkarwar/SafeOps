@@ -132,9 +132,7 @@ def test_an_identifier_in_a_visible_event_is_found():
 
 def _payment_pod():
     p = pod("payment-1", app="payment", restarts=1)
-    p["metadata"]["annotations"] = {
-        f"chaos-mesh-{CHAOS}-pod-failure-payment-normal-image": "safeops-testbed:f94176c42488"
-    }
+    p["metadata"]["annotations"] = {ANNOTATION: ORIGINAL}
     p["spec"]["containers"][0]["image"] = PAUSE
     return p
 
@@ -164,10 +162,30 @@ def _gate_ctx():
     )[0]
 
 
+ORIGINAL = "safeops-testbed:f94176c42488"  # payment's template image (fabricated)
+ANNOTATION = f"chaos-mesh-{CHAOS}-pod-failure-payment-normal-image"
+
+
+def _payment_rs(image: str = ORIGINAL) -> dict:
+    """The pod's own controller (pod() names ReplicaSet orders-abc), with its template."""
+    return {
+        "metadata": {"name": "orders-abc", "namespace": "testbed"},
+        "spec": {"template": {"spec": {"containers": [{"name": "app", "image": image}]}}},
+    }
+
+
 class _Pods:
+    """The experiment-controller reads the gate makes: pods, ReplicaSets, StatefulSets."""
+
+    def __init__(self, pods=None, replicasets=None) -> None:
+        self.pods = [_payment_pod()] if pods is None else pods
+        self.replicasets = [_payment_rs()] if replicasets is None else replicasets
+
     def get_json(self, resource, *rest):
-        assert (resource, *rest) == ("pods", "-n", "testbed")
-        return listing(_payment_pod())
+        assert rest == ("-n", "testbed"), rest
+        return listing(
+            *{"pods": self.pods, "replicasets": self.replicasets, "statefulsets": []}[resource]
+        )
 
 
 def test_the_pause_image_evidence_stays_visible_and_no_chaos_label_reaches_the_surface(mp):
@@ -366,3 +384,40 @@ def test_delay_applied_reads_chaos_mesh_s_record():
     cluster.status = {}
     with pytest.raises(I.InspectionUnavailable):
         I.delay_applied(cluster, CHAOS, "testbed", TOPOLOGY)
+
+
+# --- 0039 §5.3 as the owner narrowed it: a bare value only when it is the controller's image ------
+
+
+def test_the_original_image_bare_value_is_allowed_but_its_key_and_pair_are_not():
+    forbidden = I.chaos_annotations([_payment_pod()], [_payment_rs()])
+    assert ORIGINAL not in forbidden  # authentic: the pod's own controller template's image
+    assert ANNOTATION in forbidden and f"{ANNOTATION}={ORIGINAL}" in forbidden
+
+
+def test_a_bare_value_that_is_not_the_controller_s_image_is_forbidden():
+    p = _payment_pod()
+    p["metadata"]["annotations"] = {ANNOTATION: "synthetic-marker-value"}
+    assert "synthetic-marker-value" in I.chaos_annotations([p], [_payment_rs()])
+
+
+def test_the_live_pod_spec_s_pause_image_is_not_the_source_of_exemption():
+    # While the fault is live the pod's own spec holds the pause image (Chaos Mesh 2.8.8
+    # podfailure/impl.go); an annotation carrying it is not the controller's image.
+    p = _payment_pod()
+    p["metadata"]["annotations"] = {ANNOTATION: PAUSE}
+    assert PAUSE in I.chaos_annotations([p], [_payment_rs()])
+
+
+def test_without_its_controller_a_pod_has_no_exempt_value():
+    assert ORIGINAL in I.chaos_annotations([_payment_pod()], [])
+    assert ORIGINAL in I.chaos_annotations([_payment_pod()], [_payment_rs("safeops-testbed:other")])
+
+
+def test_a_non_workload_bare_value_on_the_reader_surface_fails_the_gate(mp):
+    p = _payment_pod()
+    p["metadata"]["annotations"] = {ANNOTATION: "synthetic-marker-value"}
+    _tools(mp, get_deployment={"note": "synthetic-marker-value"})
+    ids = I.leak_identifiers(_Fault("pod-failure", CHAOS), ATTEMPT)
+    out = I.information_wall_gate(_gate_ctx(), _Pods(pods=[p]), "testbed", ids)
+    assert {"tool": "get_deployment", "identifier": "synthetic-marker-value"} in out["found"]

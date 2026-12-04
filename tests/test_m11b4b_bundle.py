@@ -8,7 +8,7 @@ contradiction and proves the bundle refuses it (CLAUDE.md, the evidence-consiste
 from __future__ import annotations
 
 import json
-import os
+import stat
 import subprocess
 from pathlib import Path
 
@@ -153,7 +153,8 @@ def test_write_reload_validate(passed, tmp_path):
     b = SeedBundle.model_validate_json(json.dumps(passed))
     path = persist(b, tmp_path / "x" / "b.json", SeedBundle)
     assert load(path, SeedBundle) == b
-    assert not os.access(path, os.W_OK)  # read-only once installed
+    # read-only once installed: the mode bits themselves (os.access says writable to root)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o444
     with pytest.raises(BundleWriteError, match="never overwritten"):
         persist(b, path, SeedBundle)
 

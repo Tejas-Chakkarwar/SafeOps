@@ -158,17 +158,34 @@ def event_leak_check(ctx, namespace: str, identifiers: list[str]) -> dict:
 # --- pod-failure's information-wall gate (0033 §14) -----------------------------------------------
 
 
-def chaos_annotations(pods: list[dict]) -> list[str]:
-    """Every Chaos Mesh annotation key on the pods, and each as key=value: what the gate looks
-    for. A value alone is the container's original image (Chaos Mesh's pod-failure records it),
-    which the workload's own template already shows: authentic, never forbidden (0033 §14)."""
+def chaos_annotations(
+    pods: list[dict], replicasets: list[dict] = (), statefulsets: list[dict] = ()
+) -> list[str]:
+    """What the §14 gate forbids from each pod's Chaos Mesh annotations (0039 §5.3, as the owner
+    narrowed it): every key, every key=value pair, and every bare value, except a bare value
+    exactly equal to an image in the template of the pod's own controller (its ReplicaSet or
+    StatefulSet, through ownerReferences, the source 0036 §3's pod-image check uses). That is
+    pod-failure's original image: authentic workload state, while the live pod's own spec
+    already holds the pause image. Exact equality only; no allowlist, no substring match, no
+    fault-spec or Chaos-object value. A pod whose controller can't be resolved has no exempt
+    value (fail closed)."""
+    from safeops.environment.manager import _template_images
+
+    templates = {("ReplicaSet", r["metadata"]["name"]): r.get("spec") or {} for r in replicasets}
+    templates |= {("StatefulSet", x["metadata"]["name"]): x.get("spec") or {} for x in statefulsets}
     out = set()
     for pod in pods:
-        for key, value in ((pod.get("metadata") or {}).get("annotations") or {}).items():
+        meta = pod.get("metadata") or {}
+        ref = next((r for r in meta.get("ownerReferences") or [] if r.get("controller")), None)
+        spec = templates.get((ref.get("kind"), ref.get("name"))) if ref else None
+        authentic = set(_template_images(spec).values()) if spec is not None else set()
+        for key, value in (meta.get("annotations") or {}).items():
             if str(key).startswith(CHAOS_ANNOTATION_PREFIX):
                 out.add(str(key))
                 out.add(f"{key}={value}")
-    return sorted(out)
+                if str(value) not in authentic:
+                    out.add(str(value))
+    return sorted(x for x in out if x)
 
 
 def information_wall_gate(ctx, kubectl, namespace: str, identifiers: list[str]) -> dict:
@@ -177,8 +194,13 @@ def information_wall_gate(ctx, kubectl, namespace: str, identifiers: list[str]) 
     pause image kubelet names stays allowed (0033 §14, "What stays allowed")."""
     from safeops import tools
 
-    pods = _guard("pods", lambda: kubectl.get_json("pods", "-n", namespace).get("items") or [])
-    forbidden = sorted(set(identifiers) | set(chaos_annotations(pods)))
+    def listed(resource: str) -> list[dict]:
+        return _guard(
+            resource, lambda: kubectl.get_json(resource, "-n", namespace).get("items") or []
+        )
+
+    pods, rs, sts = listed("pods"), listed("replicasets"), listed("statefulsets")
+    forbidden = sorted(set(identifiers) | set(chaos_annotations(pods, rs, sts)))
     calls = {
         "get_pods": lambda: tools.get_pods(ctx, namespace),
         "get_events": lambda: tools.get_events(ctx, namespace, EVENTS_MINUTES),
