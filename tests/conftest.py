@@ -97,9 +97,11 @@ def _never_write_real_qualification_evidence(tmp_path, monkeypatch):
     (decision 0033 §20.1, §A1): no real qualification has run. The default store points at a
     temporary directory, and the real one is checked untouched."""
     from safeops.experiment.qualification import state
+    from safeops.experiment.smoke import protocol as smoke
 
     before = _qualification_listing()
     monkeypatch.setattr(state, "M11C_DIR", tmp_path / "default-qualification" / "m11c")
+    monkeypatch.setattr(smoke, "SMOKE_DIR", tmp_path / "default-qualification" / "v4-smoke")
     yield
     assert _qualification_listing() == before, "a test wrote into data/qualification/"
 

@@ -315,4 +315,13 @@ def test_every_tracked_safeops_module_is_classified_on_purpose():
         "safeops/environment/clock.py",
         "safeops/experiment/__init__.py",
         "safeops/faults/__init__.py",
+        # The M11D smoke (decision 0040 §6.2): code M11C never exercises, left to B-4b's
+        # fail-closed default (shared) until the owner decides whether to add a never-exercised
+        # row. A smoke-only repair therefore invalidates C1-C4: over-invalidation, never under.
+        "safeops/experiment/smoke/__init__.py",
+        "safeops/experiment/smoke/accounting.py",
+        "safeops/experiment/smoke/coordinator.py",
+        "safeops/experiment/smoke/evidence.py",
+        "safeops/experiment/smoke/journal.py",
+        "safeops/experiment/smoke/protocol.py",
     }, sorted(unnamed)

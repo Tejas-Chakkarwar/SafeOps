@@ -371,3 +371,137 @@ def qualify_status() -> None:
     for family in FAMILY_ORDER:
         state, detail = harness.state(family)
         typer.echo(f"{family}: {state} ({detail})")
+
+
+# --- M11D V4 smoke (decision 0033 §A1, §A6; decision 0040): no fault, seed, variant, model, token
+# or budget option exists. Owner records are append-only; no provider billing API is called.
+
+EXIT_SMOKE = 11  # an attempt or owner record was refused, or an attempt stayed open
+
+
+def _smoke():
+    from safeops.experiment.smoke.coordinator import build_smoke_coordinator
+
+    return build_smoke_coordinator()
+
+
+def _smoke_errors() -> tuple[type[BaseException], ...]:
+    from safeops.experiment.smoke.coordinator import SmokeAttemptOpen, SmokeRefused
+
+    return (SmokeRefused, SmokeAttemptOpen)
+
+
+@app.command("smoke-status")
+def smoke_status() -> None:
+    """The smoke's accounting state, rebuilt from data/qualification/m11d/v4-smoke/ alone."""
+    from safeops.experiment.smoke.coordinator import render
+
+    typer.echo(render(_smoke().status()))
+
+
+@app.command("smoke-attempt")
+def smoke_attempt() -> None:
+    """One M11D smoke attempt of the frozen unit (bad-deployment-config, seed 0, variant 3),
+    admitted only on the M11C-qualified clean HEAD and inside §A6's accounting rules."""
+    try:
+        result = _smoke().attempt()
+    except _smoke_errors() as exc:
+        _fail("smoke-attempt", str(exc), EXIT_SMOKE)
+    except _cluster_errors() as exc:
+        _fail("smoke-attempt", f"{type(exc).__name__}: {exc}", EXIT_CLUSTER)
+    typer.echo(
+        f"attempt {result.attempt_id}: succeeded={result.close.succeeded}"
+        f" accounting={result.state}" + (f" ({result.source})" if result.source else "")
+    )
+    if not result.close.succeeded:
+        raise typer.Exit(EXIT_SMOKE)
+
+
+@app.command("smoke-declare-isolation")
+def smoke_declare_isolation(
+    identifier: Annotated[str, typer.Option("--identifier", help="non-secret identity label")],
+    window_start: Annotated[str, typer.Option("--window-start", help="ISO-8601, with offset")],
+    dedicated: Annotated[bool, typer.Option("--confirm-dedicated")] = False,
+    no_unrelated: Annotated[bool, typer.Option("--confirm-no-unrelated-workload")] = False,
+    non_secret: Annotated[bool, typer.Option("--confirm-identifier-non-secret")] = False,
+    inspectable: Annotated[bool, typer.Option("--confirm-usage-inspectable")] = False,
+    note: Annotated[str, typer.Option("--note")] = "",
+) -> None:
+    """Record the owner's provider-isolation declaration (0033 §A6). Never pass a key."""
+    from datetime import datetime
+
+    try:
+        start = datetime.fromisoformat(window_start)
+        if start.tzinfo is None:
+            raise ValueError("--window-start needs a UTC offset")
+    except ValueError as exc:
+        _fail("smoke-declare-isolation", str(exc), EXIT_USAGE)
+    try:
+        record = _smoke().declare_isolation(
+            identifier=identifier,
+            window_start=start,
+            dedicated=dedicated,
+            no_unrelated_workload=no_unrelated,
+            identifier_non_secret=non_secret,
+            usage_inspectable=inspectable,
+            note=note,
+        )
+    except _smoke_errors() as exc:
+        _fail("smoke-declare-isolation", str(exc), EXIT_SMOKE)
+    typer.echo(f"isolation declaration {record.declaration_id} recorded")
+
+
+@app.command("smoke-reconcile")
+def smoke_reconcile(
+    attempt: Annotated[list[str], typer.Option("--attempt", help="an attempt id it covers")],
+    amount_usd: Annotated[str, typer.Option("--amount-usd", help="exact decimal USD")],
+    source_category: Annotated[str, typer.Option("--source-category")],
+    evidence_note: Annotated[str, typer.Option("--evidence-note", help="non-secret")],
+) -> None:
+    """Record a provider-side reconciliation the owner read from the provider's own records."""
+    try:
+        record = _smoke().reconcile(
+            attempt_ids=list(attempt),
+            amount_usd=amount_usd,
+            source_category=source_category,
+            evidence_note=evidence_note,
+        )
+    except _smoke_errors() as exc:
+        _fail("smoke-reconcile", str(exc), EXIT_SMOKE)
+    typer.echo(f"reconciliation {record.reconciliation_id} recorded")
+
+
+@app.command("smoke-unresolved")
+def smoke_unresolved(
+    attempt: Annotated[list[str], typer.Option("--attempt")],
+    note: Annotated[str, typer.Option("--note")],
+) -> None:
+    """Record that an attempt's charge can't be established: permanent, the cap exhausted."""
+    try:
+        record = _smoke().mark_unresolved(attempt_ids=list(attempt), note=note)
+    except _smoke_errors() as exc:
+        _fail("smoke-unresolved", str(exc), EXIT_SMOKE)
+    typer.echo(f"UNRESOLVED record {record.unresolved_id}: the smoke cap is exhausted")
+
+
+@app.command("smoke-review-overrun")
+def smoke_review_overrun(
+    attempt: Annotated[list[str], typer.Option("--attempt")],
+    note: Annotated[str, typer.Option("--note")],
+) -> None:
+    """Record the owner's review of an amount above the $0.25 reservation (no amount changes)."""
+    try:
+        record = _smoke().review_overrun(attempt_ids=list(attempt), note=note)
+    except _smoke_errors() as exc:
+        _fail("smoke-review-overrun", str(exc), EXIT_SMOKE)
+    typer.echo(f"overrun review {record.review_id} recorded")
+
+
+@app.command("smoke-close-window")
+def smoke_close_window(note: Annotated[str, typer.Option("--note")]) -> None:
+    """Close the smoke's isolation window: its end is recorded and no attempt starts after it."""
+    try:
+        record = _smoke().close_window(note=note)
+    except _smoke_errors() as exc:
+        _fail("smoke-close-window", str(exc), EXIT_SMOKE)
+    typer.echo(f"smoke window closed at {record.window_end.isoformat()}")

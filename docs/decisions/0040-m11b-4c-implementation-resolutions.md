@@ -1,0 +1,134 @@
+# 0040 — Milestone 11B-4c implementation resolutions
+
+**Status:** Accepted (2026-12-04) for §1–§5. These are **owner resolutions approved by Tejas Chakkarwar on 2026-12-04**, given by issuing the M11B-4c implementation prompt. They were made before any M11C live data, any cluster rebuild, any provider-backed smoke attempt and any provider billing observation. §6 records readings the code takes where 0033 §A1 or §A6 leaves the reading open; they stay **open for the owner's explicit confirmation before the first M11D smoke attempt**.
+
+**What it changes:** nothing in 0033 §A1's or §A6's scientific or accounting semantics. The smoke unit, the $1.00 cumulative cap, the $0.25 reservation, the three accounting states, the admission rule, the success criteria, the storage location, the requalification rule, the catalog, `k` and RunRecordV4 are unchanged. Decisions 0033–0039 and the design are not edited.
+
+**Design refs:** §5, §11.8, §15 Rules 1, 8 and 12. **Decisions:** 0030 (cost method, rate card), 0031, 0033 (§18, §20.3, §A1, §A6), 0034 (V4, its amendment), 0039 (§4, the B-4b store and its lock).
+
+**Where it lives:** `safeops/experiment/smoke/` (behind the information wall: `safeops.experiment` is a forbidden root). `protocol.py` holds the frozen unit and values; `evidence.py` the evidence models; `accounting.py` the scan; `journal.py` the durable journal and the guarded provider client; `coordinator.py` the attempt and the owner records. The CLI commands are `safeops smoke-status`, `smoke-attempt`, `smoke-declare-isolation`, `smoke-reconcile`, `smoke-unresolved`, `smoke-review-overrun` and `smoke-close-window`. None of them takes a fault, seed, variant, model, token or budget option.
+
+## 1. (A) Durable attempt lifecycle
+
+One attempt is one critical section under one exclusive lock (`data/qualification/m11d/v4-smoke/.smoke-attempt.lock`, B-4b's convention: created exclusively, never broken by the program; a person removes it only after confirming no smoke attempt or owner write is running). The steps, in order:
+
+1. acquire the lock;
+2. scan the persisted state from scratch;
+3. check the M11C-qualified surface;
+4. apply admission;
+5. write, reload and validate the attempt-opened record;
+6. run the attempt, journaling each call row;
+7. write, reload and validate the attempt-close record;
+8. release the lock.
+
+Owner records take the same lock.
+
+- **Attempt-opened is durable before any provider use.** It records:
+  - the attempt id and its sequence number;
+  - the start time;
+  - the qualified commit, a clean tree, the infrastructure baseline and C1–C4's qualified states;
+  - the frozen unit, with its variant id read from the production FaultSpec;
+  - the provider, model and cache policy;
+  - the isolation identifier and its declaration;
+  - the admission snapshot.
+
+  The guarded provider client refuses any request before this record is durable.
+- **Each model-call row is durably journaled as it is recorded.** The production `ModelCallRecorder` is extended, not replaced: each row goes to the runner's own `model_calls` list and is written, reloaded and validated under `calls/NNNNNN.json`. All of that happens before control returns to the adapter, so it happens before any further request. The row is the production `ModelCallUsage` itself; there is no second call schema.
+- **The attempt-close is durable.** It records:
+  - the accounting result and the known cost, with the PARTIAL label where it applies;
+  - the selected rate-card identity;
+  - the failure stage and the bounded error;
+  - §A1's fourteen criteria;
+  - whether owner review is required;
+  - the RunRecordV4 reference (path and sha256).
+
+  The attempt is cleanly closed only once this record is written, reloaded and validated.
+- **An attempt opened without a valid close is UNRECONCILED**, because a provider request may have been in flight. Missing journal rows are never read as $0.
+- **A journal or close persistence failure forbids further provider requests.** The journal fails for good, and the recorder raises. Its exception is not the adapter's `ProviderAttemptError`, so nothing retries it. The guarded client refuses every later request, and the attempt path ends with no close.
+
+## 2. (B) Provider isolation declaration
+
+- **What it is.** An owner-entered, append-only record under `owner/isolation/`. It holds a non-secret identifier, the window start, and §A6's four confirmations, each of which must be true:
+  - the identity is dedicated to the window;
+  - no unrelated workload is expected to share it;
+  - the non-secret identifier is known;
+  - provider-side usage is inspectable.
+- **When it is required.** A missing or invalid declaration refuses an attempt.
+- **What it refuses.** An identifier shaped like a credential is refused, and so is any owner text containing the environment's provider key. The key is compared in memory only, never printed, hashed or written.
+- **The identifier is immutable after the first attempt.** The coordinator refuses a different one, and a scan treats a later declaration with a different identifier as contradictory evidence, refusing admission. This prevents switching identity to evade the cap.
+- **The window end is recorded when the smoke closes** (`smoke-close-window`, `owner/window-close/`). No attempt or declaration is accepted after it.
+
+## 3. (C) Provider reconciliation
+
+- **How it is entered.** As an owner-entered, append-only record under `owner/reconciliation/`. There is no billing or Admin API client, no Admin key and no second secret: the owner reads the provider's own records and enters what they say.
+- **What it records:**
+  - the attempt ids it covers;
+  - the amount, as exact decimal USD;
+  - the source (`provider`);
+  - §A6's source category: `billing_record`, `usage_record`, `request_level_usage_or_cost_record` or `other_authoritative_provider_accounting`;
+  - the isolation identifier;
+  - a non-secret evidence note.
+- **The owner may instead mark attempts UNRESOLVED** (`owner/unresolved/`).
+- **An opened attempt without a valid close can be reconciled.** A provider-reconciliation record covering its id makes it RECONCILED with source provider. No close is fabricated. The original attempt-opened record, every journal row and the fact that no valid close exists are preserved unchanged as history. The reconciliation overlays the accounting resolution; it never rewrites the lifecycle.
+- **Window-level coverage is explicit.** A record names exactly the attempts it covers, and its amount counts once. An attempt covered by two records is contradictory evidence, never summed.
+- **UNRESOLVED is permanent and terminal.** Once any UNRESOLVED record exists:
+  - the smoke budget is exhausted for this M11D window;
+  - no later reconciliation, owner review, isolation declaration or close correction reopens it;
+  - no "unresolve" operation exists.
+
+## 4. (D) Over-$0.25 owner review
+
+- **What blocks.** A RECONCILED or PARTIAL known cost above $0.25 blocks the next attempt. The amount is recorded whole and never clipped.
+- **What lifts the block.** An append-only owner-review record (`owner/overrun-review/`) that names the attempt satisfies the overrun review boundary.
+- **What a review never does.** The spend is unchanged by the review. A review reconciles nothing UNRECONCILED and cannot lift UNRESOLVED.
+
+## 5. (E) Rate-card selection
+
+- **The method.** The existing `select_rate` rule chooses the rate card from the attempt's provider, model and start date. It is reached through the repository's per-run method, `safeops.analysis.cost.run_cost`, over the attempt's durable rows.
+- **Where the identity goes.** The selected rate-card identity (`RateRow.identity()`) is persisted in the attempt-close record.
+- **When an attempt is RECONCILED with source local.** When every call is completely priceable from its own row, including an attempt with zero calls and a valid close. A row without usage, a missing counter or no matching rate-card row makes the attempt UNRECONCILED; whatever the rows do establish is its PARTIAL known amount.
+
+## 6. Readings recorded for the owner's confirmation (open)
+
+1. **"The commit at which C1–C4 are all qualified."** B-4b's `family_state` must return QUALIFIED for all four families at the current clean HEAD; the smoke's production wiring reuses the qualification harness's own `state`, `source` and infrastructure baseline.
+   - Under §20.3/§A1, a HEAD that differs from the family runs' commit only by changes M11C never exercised stays QUALIFIED, and the attempt records that HEAD as its qualified commit.
+   - A change touching any family's surface, an unreadable diff, another infrastructure baseline, a dirty tree or an unreadable state refuses.
+   - The attempt also requires its RunRecordV4's `safeops_commit` to equal the qualified commit, with a clean tree, and HEAD to be unchanged when the attempt ends (criterion 9).
+2. **The smoke package under B-4b's invalidation table.** `safeops/experiment/smoke/*` isn't in B-4b's table, so B-4b classifies it as shared: unknown paths are never preserving. A smoke-driven repair confined to it therefore invalidates all four families. That over-invalidates relative to §A1's "code M11C never exercised", but it is fail-closed. Changing it would change B-4b's table, which this pass doesn't do. B-4b's own guard (`tests/test_m11b4b_invalidation.py`, every tracked module classified on purpose) lists the six smoke modules explicitly as deliberately shared by default. The owner may add a never-exercised row with its own review. The smoke CLI commands are components of `safeops/cli.py`, whose unnamed components B-4b already classifies as invalidating nothing.
+3. **Criteria 4 and 5 apply only to a gate-eligible proposal.** With no `valid_action` there is no extraction, gate or shadow scoring to traverse: §A1 says "wherever they apply", and no proposal is forced. These two criteria are then `not_applicable`; every other criterion always applies. The smoke succeeds when no criterion is `not_held`.
+4. **Criterion 1 needs a provider response row.** A `provider_error` row alone doesn't show the request reached the provider.
+5. **An attempt that ends before the agent stage** (a pre-run or pre-agent discard) is a closed attempt with zero calls, RECONCILED with source local at $0. Criterion 1 is not held. It counts in the attempt sequence.
+6. **A reconciliation amount below the known amount is contradictory.** Each covered attempt's known amount is its local actual cost or its PARTIAL amount, and both are lower bounds on what was charged. Such a record is refused, and if written anyway, refuses admission.
+   - A record may cover attempts that are already reconciled locally (window-level). Its amount then replaces their local amounts in the cumulative, counted once.
+7. **Overrun units.**
+   - A locally priced attempt whose actual or PARTIAL amount exceeds $0.25 is its own unit.
+   - A provider-reconciliation record above $0.25 makes its covered attempts one unit.
+   - A review satisfies a unit when it names every attempt in it.
+8. **An interrupt during an attempt** (Ctrl-C or another BaseException) leaves it open, with no close: UNRECONCILED.
+9. **An attempt directory with no attempt-opened record** and nothing else in it (or only its own rejected open) is not an attempt, because no provider request was possible. Any other evidence without a valid open refuses admission.
+10. **Fail-closed evidence.**
+    - Within one attempt: a missing, malformed or rejected journal row, or a rejected close, makes that attempt UNRECONCILED. That remains reconcilable from provider records.
+    - Refusing admission, with no automatic recovery:
+      - a close or a record contradicting its journal;
+      - a malformed owner record, an unknown entry or an unsupported version;
+      - duplicate or overlapping coverage;
+      - an isolation contradiction.
+
+    Evidence is never deleted to regain budget.
+11. **The unit's trial index is 0.** `RunUnit` needs one, and the smoke has exactly one unit.
+12. **Isolation dates.**
+    - The latest declaration is the effective one, and re-declaring the same identifier is allowed.
+    - Its window start must not be after any attempt's start.
+    - The window end is the time `smoke-close-window` records it.
+
+## Verification
+
+Offline only: no provider, billing or Admin request, no cluster contact, no M11C run and no M11D attempt.
+
+- **Where the tests are:** `tests/test_m11b4c_smoke.py` and `tests/test_m11b4c_accounting.py`, over `tests/m11b4c_fakes.py`.
+- **What they run against:**
+  - the real B-4b harness qualifying C1–C4 on a fabricated cluster;
+  - the production runner and agent loop over the in-process SDK transport;
+  - the real parser, extractor, gate, writer and V4 validator.
+- **Fresh scans.** Every crash test rebuilds the state with a new coordinator.
+- **Mutants:** `scripts/mutants.toml`, source "0040 …".

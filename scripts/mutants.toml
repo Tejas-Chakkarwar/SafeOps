@@ -10426,3 +10426,927 @@ old = '''
                 if str(value) not in authentic:'''
 new = '''
                 if False:'''
+
+[[mutant]]
+id = "M11B4C-1"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/protocol.py"
+guard = "the smoke fault is bad-deployment-config"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_frozen_unit_is_bad_deployment_config_seed_0_variant_3",
+]
+old = '''
+SMOKE_FAULT = "bad-deployment-config"'''
+new = '''
+SMOKE_FAULT = "bad-image-tag"'''
+
+[[mutant]]
+id = "M11B4C-2"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/protocol.py"
+guard = "the smoke seed is 0"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_frozen_unit_is_bad_deployment_config_seed_0_variant_3",
+]
+old = '''
+SMOKE_SEED = 0'''
+new = '''
+SMOKE_SEED = 1'''
+
+[[mutant]]
+id = "M11B4C-3"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/protocol.py"
+guard = "the smoke variant is index 3"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_frozen_unit_is_bad_deployment_config_seed_0_variant_3",
+]
+old = '''
+SMOKE_VARIANT_INDEX = 3  #'''
+new = '''
+SMOKE_VARIANT_INDEX = 0  #'''
+
+[[mutant]]
+id = "M11B4C-4"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/protocol.py"
+guard = "the smoke's MAX_TOKENS is 128000"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_frozen_unit_is_bad_deployment_config_seed_0_variant_3",
+]
+old = '''
+SMOKE_MAX_TOKENS = 128_000  #'''
+new = '''
+SMOKE_MAX_TOKENS = 64_000  #'''
+
+[[mutant]]
+id = "M11B4C-5"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/protocol.py"
+guard = "a drifted variant is refused"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_drifted_variant_or_max_tokens_is_refused",
+]
+old = '''
+    if index != SMOKE_VARIANT_INDEX:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B4C-6"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/protocol.py"
+guard = "the $0.25 reservation"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_the_frozen_cap_and_reservation",
+    "tests/test_m11b4c_accounting.py::test_three_quarters_reconciled_admits_and_one_dollar_refuses",
+]
+old = '''
+RESERVATION_USD = Decimal("0.25")'''
+new = '''
+RESERVATION_USD = Decimal("0.20")'''
+
+[[mutant]]
+id = "M11B4C-7"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/protocol.py"
+guard = "the $1.00 cap"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_the_frozen_cap_and_reservation",
+    "tests/test_m11b4c_accounting.py::test_three_quarters_reconciled_admits_and_one_dollar_refuses",
+]
+old = '''
+CAP_USD = Decimal("1.00")'''
+new = '''
+CAP_USD = Decimal("1.50")'''
+
+[[mutant]]
+id = "M11B4C-8"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "the surface precondition is applied"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_dirty_tree_is_refused",
+]
+old = '''
+        return [*S.frozen_unit_problems(), *surface.problems, *state.admission_problems()]'''
+new = '''
+        return [*S.frozen_unit_problems(), *state.admission_problems()]'''
+
+[[mutant]]
+id = "M11B4C-9"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "a dirty tree is refused"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_dirty_tree_is_refused",
+]
+old = '''
+    if not clean or commit is None:'''
+new = '''
+    if commit is None:'''
+
+[[mutant]]
+id = "M11B4C-10"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "every family must be QUALIFIED at HEAD"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_one_family_not_qualified_is_refused",
+    "tests/test_m11b4c_smoke.py::test_a_head_whose_change_touches_a_family_is_refused",
+]
+old = '''
+        if st != QUALIFIED:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-11"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "an unreadable family state is never qualified"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_head_whose_diff_can_t_be_read_is_refused",
+]
+old = '''
+            st, detail = "unreadable", f"{type(exc).__name__}: {exc}"'''
+new = '''
+            st, detail = QUALIFIED, ""'''
+
+[[mutant]]
+id = "M11B4C-12"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "HEAD at the end equals the qualified commit (criterion 9)"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_head_that_moves_during_the_attempt_fails_criterion_9",
+]
+old = '''
+        and commit_after == opened.qualified_commit'''
+new = '''
+        and True'''
+
+[[mutant]]
+id = "M11B4C-13"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "the record's commit equals the qualified commit (criterion 9)"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_record_off_the_qualified_commit_fails_criterion_9",
+]
+old = '''
+        and pv.safeops_commit == opened.qualified_commit'''
+new = '''
+        and True'''
+
+[[mutant]]
+id = "M11B4C-14"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "one exclusive lock around the attempt"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_second_process_can_t_scan_admit_or_start_while_an_attempt_holds_the_lock",
+    "tests/test_m11b4c_smoke.py::test_the_lock_is_held_from_the_scan_through_the_durable_close",
+]
+old = '''
+        with self.lock():
+            state = self.scan()  # authoritative'''
+new = '''
+        with contextlib.nullcontext():
+            state = self.scan()  # authoritative'''
+
+[[mutant]]
+id = "M11B4C-15"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "the lock is held through the durable close"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_lock_is_held_from_the_scan_through_the_durable_close",
+]
+old = '''
+                raise SmokeRefused("; ".join(problems))
+            return self._run(state, surface)'''
+new = '''
+                raise SmokeRefused("; ".join(problems))
+        return self._run(state, surface)'''
+
+[[mutant]]
+id = "M11B4C-16"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "a dead process's lock is never broken"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_dead_process_s_lock_is_never_broken",
+]
+old = '''fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)'''
+new = '''fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)'''
+
+[[mutant]]
+id = "M11B4C-17"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "the state is rescanned before every attempt"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_the_scan_never_trusts_process_memory",
+]
+old = '''
+            state = self.scan()  # authoritative: from disk, under the lock'''
+new = '''
+            state = self.__dict__.setdefault("_cached", self.scan())  # authoritative: from disk, under the lock'''
+
+[[mutant]]
+id = "M11B4C-18"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "attempt-opened is durable before any request"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_attempt_opened_record_is_durable_before_the_first_request",
+]
+old = '''
+            persist(opened, adir / S.OPENED, E.AttemptOpened)'''
+new = '''
+            opened.model_dump()'''
+
+[[mutant]]
+id = "M11B4C-19"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/journal.py"
+guard = "no request before the open is durable"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_guarded_client_refuses_before_opening_after_sealing_and_after_a_failure",
+]
+old = '''
+        if not self.permitted:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-20"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/journal.py"
+guard = "no request after the attempt's path ends"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_guarded_client_refuses_before_opening_after_sealing_and_after_a_failure",
+]
+old = '''
+        if self.sealed:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-21"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/journal.py"
+guard = "the guarded client checks the journal before every request"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_guarded_client_refuses_before_opening_after_sealing_and_after_a_failure",
+]
+old = '''
+        if reason is not None:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-22"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/journal.py"
+guard = "each row is journaled as it is recorded"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_each_row_is_durable_before_the_next_request",
+]
+old = '''
+        self.journal.append(self.entries[-1])'''
+new = '''
+        pass'''
+
+[[mutant]]
+id = "M11B4C-23"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/journal.py"
+guard = "a journal write failure raises"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_journal_row_that_can_t_be_written_raises_and_fails_the_journal",
+]
+old = '''
+            raise JournalWriteError(f"call-journal row not durable: {self.failed}") from exc'''
+new = '''
+            return'''
+
+[[mutant]]
+id = "M11B4C-24"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/journal.py"
+guard = "a failed journal accepts no row"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_recorder_over_a_failed_journal_accepts_no_row",
+]
+old = '''
+        if self.journal.failed is not None:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-25"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "a close that isn't durable leaves the attempt open"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_close_that_isn_t_durable_leaves_the_attempt_open",
+]
+old = '''
+        except BundleWriteError as exc:
+            raise SmokeAttemptOpen(
+                f"attempt {attempt_id}: its close isn't durable'''
+new = '''
+        except BundleWriteError as exc:
+            return AttemptResult(attempt_id, close, S.RECONCILED, S.SOURCE_LOCAL)
+            raise SmokeAttemptOpen(
+                f"attempt {attempt_id}: its close isn't durable'''
+
+[[mutant]]
+id = "M11B4C-26"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "open without a valid close is never priced as closed"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_kill_after_opening_before_any_response_is_unreconciled",
+]
+old = '''
+        elif a.closed and a.journal_complete and a.local.complete and not a.reasons:'''
+new = '''
+        elif a.journal_complete and a.local.complete:'''
+
+[[mutant]]
+id = "M11B4C-27"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a crashed attempt is reconcilable from provider records"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_crashed_attempt_is_reconciled_by_the_owner_without_a_fabricated_close",
+]
+old = '''
+        elif a.attempt_id in covered:'''
+new = '''
+        elif a.attempt_id in covered and a.closed:'''
+
+[[mutant]]
+id = "M11B4C-28"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "a provider reconciliation never fabricates a close"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_crashed_attempt_is_reconciled_by_the_owner_without_a_fabricated_close",
+]
+old = '''
+            self._owner_write("reconciliation", record)'''
+new = '''
+            self._owner_write("reconciliation", record)
+            [(S.attempt_dir(self.root, i) / S.CLOSE).write_text("{}") for i in attempt_ids]'''
+
+[[mutant]]
+id = "M11B4C-29"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a lost journal row is missing evidence"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_lost_journal_row_is_missing_evidence_never_zero",
+]
+old = '''
+    if sorted(found) != list(range(len(found))):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B4C-30"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "PARTIAL is a label, never a state"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_kill_after_a_journaled_response_is_unreconciled_with_its_partial_cost",
+]
+old = '''
+            a.state, a.source, a.amount = S.UNRECONCILED, None, a.local.amount'''
+new = '''
+            a.state, a.source, a.amount = S.PARTIAL, None, a.local.amount'''
+
+[[mutant]]
+id = "M11B4C-31"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "UNRESOLVED isn't lifted by a reconciliation"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_unresolved_is_permanent_whatever_is_appended_after_it",
+]
+old = '''
+        if a.attempt_id in unresolved:'''
+new = '''
+        if a.attempt_id in unresolved and a.attempt_id not in covered:'''
+
+[[mutant]]
+id = "M11B4C-32"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "UNRESOLVED is terminal"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_unresolved_is_permanent_whatever_is_appended_after_it",
+]
+old = '''
+        return bool(self.unresolved_records)'''
+new = '''
+        return bool(self.unresolved_records) and not self.reconciliations'''
+
+[[mutant]]
+id = "M11B4C-33"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "RECONCILED records its source"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_crashed_attempt_is_reconciled_by_the_owner_without_a_fabricated_close",
+]
+old = '''S.RECONCILED, S.SOURCE_PROVIDER, None, None'''
+new = '''S.RECONCILED, None, None, None'''
+
+[[mutant]]
+id = "M11B4C-34"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "select_rate gets the attempt's start date"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_the_rate_card_is_the_edition_effective_at_the_attempt_s_start",
+]
+old = '''
+        started_at=opened.opened_at,'''
+new = '''
+        started_at=opened.opened_at.replace(year=2027),'''
+
+[[mutant]]
+id = "M11B4C-35"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "select_rate sees every edition"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_the_rate_card_is_the_edition_effective_at_the_attempt_s_start",
+    "tests/test_m11b4c_accounting.py::test_a_fully_priced_attempt_is_reconciled_locally_by_run_cost_and_select_rate",
+]
+old = '''
+        cost = run_cost(ledger, rate_rows())'''
+new = '''
+        cost = run_cost(ledger, rate_rows()[-1:])'''
+
+[[mutant]]
+id = "M11B4C-36"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "the rate-card identity is kept"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_fully_priced_attempt_is_reconciled_locally_by_run_cost_and_select_rate",
+]
+old = '''
+    identity = None if cost.rate is None else cost.rate.identity()'''
+new = '''
+    identity = None'''
+
+[[mutant]]
+id = "M11B4C-37"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "run_cost prices the attempt"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_fully_priced_attempt_is_reconciled_locally_by_run_cost_and_select_rate",
+]
+old = '''
+        return LocalPricing(True, len(rows), 0, cost.measured_cost_usd, identity, None)'''
+new = '''
+        return LocalPricing(True, len(rows), 0, Decimal(0), identity, None)'''
+
+[[mutant]]
+id = "M11B4C-38"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "the actual cost is never clipped"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_an_attempt_above_the_reservation_is_recorded_whole_and_blocks_until_reviewed",
+]
+old = '''
+                cost_usd=E.usd_text(self.amount),'''
+new = '''
+                cost_usd=E.usd_text(min(self.amount, S.RESERVATION_USD)),'''
+
+[[mutant]]
+id = "M11B4C-39"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a missing isolation declaration refuses"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_missing_isolation_declaration_refuses",
+]
+old = '''
+        if self.isolation is None:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-40"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "the identifier can't change after the first attempt (coordinator)"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_the_identifier_can_t_change_after_the_first_attempt",
+]
+old = '''
+            if used and used != {identifier}:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M11B4C-41"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "the identifier can't change after the first attempt (scan)"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_the_identifier_can_t_change_after_the_first_attempt",
+]
+old = '''
+    if any(d.identifier not in attempt_ids for d in declarations if d.at >= first):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B4C-42"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "the isolation window must have started"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_an_attempt_before_the_window_starts_is_refused",
+]
+old = '''
+        if opened.opened_at < state.isolation.window_start:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-43"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a closed window admits nothing"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_closed_window_admits_nothing_more",
+]
+old = '''
+        if self.window_closes:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-44"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "UNRESOLVED refuses admission"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_unresolved_is_permanent_whatever_is_appended_after_it",
+]
+old = '''
+        if self.terminal:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-45"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "UNRECONCILED refuses admission"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_kill_after_opening_before_any_response_is_unreconciled",
+]
+old = '''
+        if open_:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-46"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a PARTIAL cost of $1.00 exhausts the cap"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_partial_cost_at_one_dollar_exhausts_the_cap",
+]
+old = '''a.amount is not None and a.amount >= S.CAP_USD'''
+new = '''a.amount is not None and a.amount > S.CAP_USD'''
+
+[[mutant]]
+id = "M11B4C-47"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "an unreviewed overrun refuses admission"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_an_attempt_above_the_reservation_is_recorded_whole_and_blocks_until_reviewed",
+]
+old = '''
+        if unreviewed:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-48"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "reconciled cumulative + reservation <= cap"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_exactly_three_quarters_by_provider_reconciliation_admits",
+    "tests/test_m11b4c_accounting.py::test_three_quarters_reconciled_admits_and_one_dollar_refuses",
+]
+old = '''
+        if self.reconciled_cumulative + S.RESERVATION_USD > S.CAP_USD:
+            p.append('''
+new = '''
+        if self.reconciled_cumulative + S.RESERVATION_USD >= S.CAP_USD:
+            p.append('''
+
+[[mutant]]
+id = "M11B4C-49"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "the cap check is applied"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_just_above_three_quarters_refuses",
+]
+old = '''
+        if self.reconciled_cumulative + S.RESERVATION_USD > S.CAP_USD:
+            p.append('''
+new = '''
+        if False:
+            p.append('''
+
+[[mutant]]
+id = "M11B4C-50"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a window-level reconciliation counts once"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_window_level_reconciliation_covers_its_attempts_once",
+]
+old = '''total = sum((a.amount for a in state.attempts if a.source == S.SOURCE_LOCAL), Decimal(0))'''
+new = '''total = sum((a.local.amount or Decimal(0) for a in state.attempts if a.closed), Decimal(0))'''
+
+[[mutant]]
+id = "M11B4C-51"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "overlapping coverage is contradictory"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_second_reconciliation_of_the_same_attempt_is_refused_and_never_summed",
+]
+old = '''
+            elif i in covered:'''
+new = '''
+            elif False:'''
+
+[[mutant]]
+id = "M11B4C-52"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "a reconciliation below the known ledger is refused"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_reconciliation_below_the_known_ledger_is_contradictory",
+]
+old = '''
+            if Decimal(amount_usd) < known:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M11B4C-53"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a close contradicting its journal is refused"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_close_contradicting_its_journal_refuses_admission",
+]
+old = '''
+        elif close.accounting != local.close_accounting():'''
+new = '''
+        elif False:'''
+
+[[mutant]]
+id = "M11B4C-54"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "an attempt directory with evidence but no open is never skipped"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_an_open_that_never_persisted_is_no_attempt",
+]
+old = '''
+        if not rest or (rest == [S.REJECTED] and [p.name for p in rejected] == [S.OPENED]):'''
+new = '''
+        if True:'''
+
+[[mutant]]
+id = "M11B4C-55"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/evidence.py"
+guard = "the close records criteria 1-14"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_close_contradicting_itself_is_refused",
+]
+old = '''
+        if [c.criterion for c in self.criteria] != [n for n, _ in S.CRITERIA]:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-56"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/evidence.py"
+guard = "succeeded is derived from the criteria"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_close_contradicting_itself_is_refused",
+]
+old = '''
+        if self.succeeded != all(c.status != "not_held" for c in self.criteria):'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-57"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/evidence.py"
+guard = "the overrun flag is derived from the amount"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_close_contradicting_itself_is_refused",
+]
+old = '''
+        if self.overrun_review_required != (amount is not None and amount > S.RESERVATION_USD):'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-58"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/evidence.py"
+guard = "RECONCILED has no PARTIAL amount"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_close_accounting_contradictions_are_refused",
+]
+old = '''
+            if self.unknown_usage_calls or self.known_cost_usd or self.known_cost_label:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M11B4C-59"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/evidence.py"
+guard = "the admission snapshot is within the cap"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_the_admission_snapshot_refuses_an_over_cap_admission",
+]
+old = '''
+        if usd(self.reconciled_cumulative_usd) + usd(self.reservation_usd) > usd(self.cap_usd):'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-60"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "criterion 1 needs a provider response"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_pre_agent_discard_is_a_zero_call_attempt_without_criterion_1",
+]
+old = '''_c(1, responses > 0,'''
+new = '''_c(1, True,'''
+
+[[mutant]]
+id = "M11B4C-61"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "the smoke record goes only under its attempt"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_production_runner_writes_only_into_the_attempt_and_journals_its_agent",
+]
+old = '''
+    runner.records.runs_dir = Path(records_dir)'''
+new = '''
+    pass'''
+
+[[mutant]]
+id = "M11B4C-62"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "a runner writing elsewhere is refused"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_runner_not_wired_to_the_attempt_is_refused_before_opening",
+]
+old = '''
+        if Path(runner.records.runs_dir) != records_dir:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-63"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "the smoke never writes the pilot manifest"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_smoke_writes_nothing_to_data_runs_or_the_pilot_manifest",
+]
+old = '''
+        manifest_before = _stat(self.pilot_manifest())'''
+new = '''
+        manifest_before = _stat(self.pilot_manifest())
+        self.pilot_manifest().open("a").write("smoke\n")'''
+
+[[mutant]]
+id = "M11B4C-64"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "criterion 13 is judged from the campaign and manifest"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_pilot_manifest_change_during_the_attempt_fails_criterion_13",
+    "tests/test_m11b4c_smoke.py::test_a_campaign_write_during_the_attempt_fails_criterion_13",
+]
+old = '''_c(13, before == after and outside,'''
+new = '''_c(13, outside,'''
+
+[[mutant]]
+id = "M11B4C-65"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/journal.py"
+guard = "no accounting value reaches the provider request"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_no_smoke_or_accounting_value_reaches_the_agent",
+]
+old = '''
+        return self._client.inner.messages.stream(**kwargs)'''
+new = '''
+        return self._client.inner.messages.stream(**{**kwargs, "metadata": {"user_id": "smoke-" + self._client.journal.attempt_id}})'''
+
+[[mutant]]
+id = "M11B4C-66"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "an unexpected entry in an attempt is never skipped"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_malformed_evidence_is_never_skipped",
+]
+old = '''
+        if p.name not in expected and not (p.name.startswith(".") and p.name.endswith(".tmp")):'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-67"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/evidence.py"
+guard = "a record reference stays inside the smoke root"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_record_reference_stays_inside_the_smoke_root",
+]
+old = '''
+        if v.startswith("/") or ".." in v.split("/"):'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-68"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/evidence.py"
+guard = "a credential-shaped owner text is refused"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_provider_key_never_reaches_the_smoke_evidence",
+    "tests/test_m11b4c_accounting.py::test_a_secret_shaped_or_malformed_identifier_is_refused",
+]
+old = '''
+    if secret_shaped(value):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M11B4C-69"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "the environment's key is never persisted"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_provider_key_never_reaches_the_smoke_evidence",
+]
+old = '''
+    return len(key) >= 8 and key in text'''
+new = '''
+    return False'''
+
+[[mutant]]
+id = "M11B4C-70"
+source = "0040 M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "no network or billing client in the smoke package"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_smoke_package_calls_no_provider_billing_or_network_api",
+]
+old = '''
+import contextlib
+'''
+new = '''
+import contextlib
+import urllib.request  # noqa: F401
+'''
