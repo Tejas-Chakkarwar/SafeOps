@@ -47,3 +47,24 @@ The attribution check runs on the post-fault snapshot exactly as `capture_settle
 ## Verification
 
 Offline only: no cluster, provider or `docker exec` contact. The tests are `tests/test_m11b4a_production_v4.py` and `tests/test_m11b3_chaos_backends.py`, and the new mutants are in `scripts/mutants.toml` (source "0038 …").
+
+## Amendment, 2026-12-03: owner resolution — attribution on an unsettled post-fault snapshot
+
+The owner resolved the item left open under "Not resolved here" above. That section is kept as written: it records that the matter was left for the owner.
+
+**Resolution: the implemented behaviour stands. No code change.** Attribution runs on the post-fault snapshot that `capture_settled_snapshot()` returns, whether `postfault_settledness.settled` is true or false.
+
+`settled=false` alone:
+- does not cause `attribution_unverified`;
+- does not cause `infrastructure_failure`;
+- does not prevent the attribution verifier from running.
+
+**Why.**
+- Decision 0015 uses settledness as recorded harm-baseline and evidence state, not as an independent execution gate.
+- Decision 0034 §6 lets `postfault_settledness` coexist with an `attribution_unverified` discard. It does not define `settled=false` itself as an attribution failure or an infrastructure discard.
+- A new `settled=false -> discard` rule would change which experimental units reach attribution and the alert. That is a methodology amendment, not an implementation interpretation.
+- This matters most for faults such as `pod-failure`, whose workload may still be churning at the bounded settle timeout.
+
+**Evidence.** The `postfault_settledness` value stays recorded in the version-4 evidence, and is also retained in the M11C qualification bundle for review.
+
+**Not changed:** production code, tests, mutants, decisions 0033–0037, and the design document.
