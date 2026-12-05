@@ -211,3 +211,31 @@ These are **owner resolutions approved by Tejas Chakkarwar on 2026-12-04**, give
 **Reading status.** §6 readings 2 and 13 are **confirmed** by this amendment. Readings 1 and 3–12 stay open for the owner's confirmation before the first smoke attempt.
 
 **Tests:** `tests/test_m11b4c_review2.py`, plus the reworked B-4c tests: an attempt is followed by another only after an unsuccessful close and its owner failure review. **Mutants:** `scripts/mutants.toml`, source "0040 second owner amendment".
+
+## Third owner amendment, 2026-12-04: remaining readings confirmed, M11B-4c closure
+
+These are **owner resolutions approved by Tejas Chakkarwar on 2026-12-04**, at M11B-4c's closure. The independent review is complete, and the final reviewed implementation is `5c870c5a13074b8b3f3f4db217febdde040dd32c` (exact-SHA CI run 47467150664, success). This amendment changes no code, no reading's text and no earlier amendment. 0033–0039 are unchanged.
+
+**Readings 1 and 3–12 (§6) are confirmed exactly as written above.** The text is not reinterpreted or rewritten:
+- 1 "the commit at which C1–C4 are all qualified";
+- 3 criteria 4 and 5 apply only to a gate-eligible proposal;
+- 4 criterion 1 needs a provider response row;
+- 5 an attempt that ends before the agent stage;
+- 6 a reconciliation amount below the known amount is contradictory;
+- 7 overrun units;
+- 8 an interrupt during an attempt;
+- 9 an attempt directory with no attempt-opened record;
+- 10 fail-closed evidence;
+- 11 the unit's trial index is 0;
+- 12 isolation dates.
+
+**Readings 2 and 13 stay confirmed** by the second owner amendment:
+- Reading 2: `safeops/experiment/smoke/*` is code M11C never exercised.
+- Reading 13: `is_pilot_run = true` is correct for the M11D qualification smoke.
+
+**No decision 0040 implementation reading remains open before M11D.**
+
+**Known deferred M11D hardening.**
+- A repair failure-review currently proves that the repair SHA is a full landed ancestor of the current HEAD. It doesn't yet prove that the commit was absent from the failed attempt.
+- This doesn't block M11B-4c closure. Owner failure-review records are written by hand, and the remaining check doesn't weaken the accounting, UNRESOLVED, budget, requalification or terminal-success boundaries.
+- The hardening is tracked in GitHub issue #10 (https://github.com/Tejas-Chakkarwar/SafeOps/issues/10) and is required before the first real M11D attempt.
