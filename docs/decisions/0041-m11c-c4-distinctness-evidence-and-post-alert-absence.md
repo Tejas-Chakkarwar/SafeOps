@@ -1,6 +1,6 @@
 # 0041 — M11C C4 §12: evidence completeness, post-alert absence and stop classification
 
-**Status:** Draft — pending independent review (2026-12-05). The owner (Tejas Chakkarwar) selected the policy direction on 2026-12-05: option (a), the alert anchor of §8 below. This text is not accepted until it has been independently reviewed and the owner confirms it. Nothing here is implemented yet.
+**Status:** Accepted — owner-confirmed after independent review (2026-12-05), as amended by the 2026-12-05 amendment at the end. The owner (Tejas Chakkarwar) selected the policy direction on 2026-12-05 (option (a), the alert anchor of §8) and confirmed §1–§20 subject to that amendment. §1–§20 are the reviewed draft record, kept as written. The repair is not implemented.
 
 **What it changes:** how C4's 0033 §12 gate obtains and classifies the orders database-failure evidence for `network-latency` and `upstream-dependency-failure`, how an incomplete evidence read is classified, and what the qualification bundle stores for it. It narrowly supersedes the owner-confirmed 0039 §5.4 for C4's network-latency onset handling (§11). It changes nothing else: not the catalog, a target, a variant, a magnitude, a seed, `k`, the common verification and alert contract, the agent-facing tools, the testbed, the workload, the §13 db-pool gates, the §20.2 items, the §20.3 invalidation table or §21's change control. Decisions 0033–0040 and the design are not edited.
 
@@ -188,3 +188,127 @@ The historical C4 `fault_failure` remains. The new runs test the amended rule pr
 ## 20. Open for review
 
 The independent review should confirm in particular: the alert anchor and its disclosure (§8, §18); the 0039 §5.4 supersession's exact extent (§11); ENVIRONMENT_STOP `infrastructure_failure` as the incompleteness mapping (§10); the whole-interval coverage requirement for both faults (§9); the deliberate upstream rule (§13); the 20,000,000-byte bound (§9); and the clock-ordering checks (§14).
+
+## Amendment, 2026-12-05: independent review and owner confirmation
+
+The owner (Tejas Chakkarwar) completed the independent review of §1–§20 on 2026-12-05 and confirms them, subject to this amendment. §1–§20 above are kept as written, as the independently reviewed draft record. This amendment is authoritative where it narrows, replaces or clarifies the provisions it names. It is part of the same **post-observation methodology amendment**: nothing here was predeclared.
+
+**Unchanged by this amendment:** the network absence anchor (`WorkloadDegradation.fired_at`); no numeric onset grace period; pre-alert network failures preserved but not gating by themselves; post-alert network failures fail `delayed()`; upstream on the same collector, with no alert exclusion and presence over its whole interval; an incomplete collector is an evidence/infrastructure stop, never FAULT_FAILURE because evidence is incomplete; agent-facing `get_logs` and the testbed's logging unchanged.
+
+### A1. One continuous acquisition session replaces the retrospective read
+
+Supersedes §9's acquisition semantics ("reads at the existing 0039 §5.2 observation point (once, after the alert …)") and §10's acquisition-side coverage rules. For each NETWORK and UPSTREAM seed, the §12 orders evidence comes from **one qualification-only, continuous, bounded acquisition session**:
+
+1. `not_before` is established (unchanged: `_measure`, immediately before `start_workload()`).
+2. One follower per required orders container instance starts with `kubectl logs -f --timestamps --since-time=<not_before>` (semantics; the production `safeops-reader` identity and context), and is confirmed started.
+3. `start_workload()`, the warm-up and steady state, injection, fault verification and the common alert follow, with the followers running throughout.
+4. At the existing single post-alert distinctness point (`_inspect`), one immutable host-side `decision_read_time` is captured. It is the seed's scientific evidence cutoff: records timestamped at or before it belong to the session; later records are never scientific evidence and may only show follower progress during the drain.
+5. The whole-interval continuity audit (A4) runs, with a bounded drain (A5) if records are in flight.
+6. The collector is finalized, and its evidence is interpreted and admitted to the bundle exactly once.
+
+No second scientific observation, no seed retry, no alternate sample and no post-hoc choice among reads. The collector stays qualification-only: `safeops-reader`, the production cluster configuration, every required orders instance, timestamps, bounded, never an agent tool, and no change to `get_logs` or the testbed.
+
+### A2. The startup race is closed
+
+Each follower starts with `--since-time=<not_before>`, so records written between `not_before` and the follower attaching are recovered from what the kubelet still retains. The followers are established before `start_workload()` is called, and the implementation makes this testable, not dependent on wall-clock luck. If startup can't establish coverage from `not_before`: `InspectionUnavailable` → ENVIRONMENT_STOP / `infrastructure_failure`, and no classification runs on incomplete startup evidence.
+
+### A3. `startedAt` does not prove retention
+
+Supersedes §10's "equivalent proof … that the retained stream begins at the container instance's start (verified against the instance's `startedAt`)". `startedAt` proves a container's existence and lifecycle, not that every historical record was retained. From `startedAt` alone, a retrospective read can't tell true silence from older records the kubelet rotated away. **`startedAt` alone never establishes complete coverage**; it stays as lifecycle and identity metadata. Continuous acquisition is the primary protection against rotation: once the collector has consumed a record, a later rotation can't remove it from the evidence.
+
+### A4. Whole-interval continuity audit at finalization
+
+A follower can lag, stall while alive, skip a middle chunk and then resume (so its newest timestamp looks recent), terminate, or lose history across rotation or a restart. A suffix-only check misses the middle-chunk case. So finalization audits the **whole** interval:
+
+- **One bounded retrospective continuity read per required instance**, covering `not_before` → `decision_read_time`, through the same reader identity, with timestamps, deterministic duplicate handling and the same safety bound (A7). It is a completeness audit of the one acquisition session. It is not a second scientific observation, a retry, a replacement or better sample, or a choice between evidence sets.
+- **Retention requirement.** Continuity can be checked only if (a) the retained log reaches back at least as far as the follower's first captured record for that instance, or (b) the follower capture and the retained interval are both empty (a quiet stream; no artificial log activity is required). If the follower captured records but the retained log begins later, rotation or history loss prevents the comparison: collector incomplete → `InspectionUnavailable` → ENVIRONMENT_STOP / `infrastructure_failure`. That is never taken as proof the follower was right.
+- **Full match.** After the drain (A5), every retained record timestamped at or before `decision_read_time` must be represented in the follower capture. Any missing record is an unobserved gap → `InspectionUnavailable` → ENVIRONMENT_STOP. This catches a middle-chunk skip.
+- **Never merged.** Records found only in the retrospective read are never merged into the scientific evidence to continue classification. The audit diagnoses incompleteness; it doesn't repair the acquisition.
+- **No silence threshold.** Nothing of the form "no logs for N seconds → stalled". Application log presence or absence over a wall-clock duration never decides completeness.
+- **Deliberately conservative.** Rotation that removes enough retained history to block the comparison stops the seed even if the follower was in fact complete. The diagnostic saw sub-megabyte streams per pod, far below kubelet rotation scale, but this decision doesn't assume rotation can't happen, and that volume is not a threshold.
+
+### A5. Bounded drain for records in flight
+
+Under load the follower can trail the log by its delivery latency, so records written just before `decision_read_time` may already be in the retrospective view but not yet delivered. They are records in flight, not automatically gaps.
+
+- **Quiet stream.** If the follower capture has no relevant records and the retrospective read has none through `decision_read_time`, no drain is needed, and no post-boundary record is required to show progress. The stream may finalize complete if every other condition holds.
+- **Busy stream.** If the retrospective read has records at or before `decision_read_time` not yet in the follower capture, the same, already running follower keeps being consumed until either every such record is represented (with progress past the boundary shown by a later timestamped record where applicable), or a bounded operational drain wait expires. Records the follower delivers during the drain timestamped at or before `decision_read_time` belong to the original session; later ones only show progress.
+- **After the drain**, the full-match comparison (A4) is finalized. Any retained record still missing → `InspectionUnavailable` → ENVIRONMENT_STOP; it is never merged and classified.
+- **The drain bound is operational.** It is a resource bound for finalization, chosen in the implementation with an operational rationale and never tuned to make C4 pass. It is explicit, applied uniformly, tested and recorded in the collector and bundle metadata. Its only expiry outcome is collector incomplete → `InspectionUnavailable` → ENVIRONMENT_STOP / `infrastructure_failure`. It can never decide presence, absence, `delayed`, `unavailable`, PASS or FAULT_FAILURE.
+- **Why this isn't the prohibited silence threshold.** A4's prohibition covers classification rules such as "quiet for N seconds → stalled". The drain bound defines no onset, doesn't change the evidence interval, doesn't decide presence or absence, can't make a seed pass, and only ever stops the seed for review.
+
+### A6. Restarts, replacement and follower termination
+
+§10's fail-closed intent stands, read under continuous acquisition plus the whole-interval audit:
+- **Restart:** keep every consumed record; detect the restart; follow the new current instance; use `--previous` only as read-only gap recovery; record the instance transition; run the audit per instance. If continuity can't be shown → ENVIRONMENT_STOP. A restart isn't a fault-science failure.
+- **Pod replacement:** keep the old pod's captured evidence; discover and follow the new matching pod in the same collector; record old and new UIDs; establish continuity, with the retrospective comparison where the retained log allows. An unprovable gap → ENVIRONMENT_STOP, never FAULT_FAILURE.
+- **Follower termination:** keep existing evidence; only repository-approved, bounded, read-only recovery; no seed rerun and no more favorable sample. An unrecoverable gap → ENVIRONMENT_STOP.
+
+### A7. Byte bound on the continuity read
+
+The retrospective continuity read uses the same 20,000,000-byte bound per required instance (§9). `--limit-bytes` can truncate without a flag, so the implementation verifies kubectl's actual behavior and detects a bound hit explicitly (for example by requesting the bound plus one byte, if verified correct). A continuity read that can't be shown below the bound → collector incomplete → ENVIRONMENT_STOP. Never absence, never FAULT_FAILURE.
+
+### A8. Narrow supersession of 0039 §5.2
+
+0041 already narrowly reverses part of 0039 §5.4 (§11). It also narrowly supersedes 0039 §5.2's literal requirement that this evidence acquisition itself begin only after the alert, **for the C4 dependency-orders collector only**. One deterministic read-only acquisition session begins at `not_before`, before the workload starts, and stays active through the fault. The evidence is finalized, interpreted and admitted to the qualification bundle exactly once, at the existing post-alert distinctness point. The whole-interval continuity read and the bounded drain test the completeness of that same session; they are not second scientific observations, replacement samples, retries or choices among samples. Records found only retrospectively are never merged into the primary evidence to salvage a classification. All other §5.2 evidence and timing is unchanged. This is a post-observation methodology amendment.
+
+### A9. The scientific rules are unchanged
+
+Acquisition, the audit and the drain change none of the selected rules. Network, over complete evidence: postgres ready endpoints ≥ 1; gateway timeout evidence present; zero qualifying database failures timestamped at or after `WorkloadDegradation.fired_at`, through `decision_read_time`. Pre-alert failures are preserved and don't fail `delayed` by themselves; post-alert failures do. No numeric grace period. Upstream: the same collector, no alert partition, presence over `not_before` → `decision_read_time`, endpoints == 0. A qualifying failure seen in partial upstream evidence stays true positive evidence, and classification still stops when the collector is incomplete (§13, deliberate).
+
+### A10. A gate fallback writes no gate record
+
+Supersedes §10's "a gate handed dependency evidence not marked complete is a HARNESS_DEFECT (`harness_exception`), never FAULT_FAILURE", which `DistinctnessGateRecord` can't represent: its validator accepts only PASS and FAULT_FAILURE ("the gate passes or fails (collapse goes to owner review)"). That schema is not changed.
+- **Normal flow:** collector incomplete → `InspectionUnavailable` during seed inspection → ENVIRONMENT_STOP / `infrastructure_failure`. The gate never evaluates that evidence.
+- **Defense in depth:** if `distinctness_gate` is handed dependency evidence not marked complete, it raises the repository's harness stop (`_harness("harness_exception", …)`) **before** constructing a `DistinctnessGateRecord`. No PASS, no FAULT_FAILURE, no invented third outcome, and no gate record for that run.
+- **Consequence:** the C4 family run has no stop record and isn't complete (C4 completion needs a passing gate), so `family_state` reports it **stopped at `family-run:<id>`**, which needs an owner review. The repair makes the command report this failure clearly, and never catches it into a gate record.
+- The historical C4 gate and its `fault_failure` stay untouched.
+
+### A11. Three stale timing docstrings
+
+§19 item 7 named two. The repair updates all three statements that contradict 0041:
+- `harness.evaluate_distinctness`: "Presence and absence of the predeclared evidence only: no timing threshold, no count threshold."
+- `inspect.distinctness_evidence`: "the gate reads presence only, never a count or a time threshold".
+- `state.DistinctnessGateRecord`: "Timing is descriptive only: no threshold is applied."
+
+The new wording is scoped accurately: C4 network-latency uses `WorkloadDegradation.fired_at` as an event boundary; there is no numeric scientific grace duration; the collector has an operational drain bound whose only expiry outcome is an evidence stop; other qualification semantics are unchanged. This confirmation pass edits no code.
+
+### A12. Clock checks detect gross contradictions only
+
+§14 stands: host clock for `fired_at` and the harness times, kubelet and container-runtime clock for log timestamps, and the unsafe direction is a kubelet clock behind the host. Its guarantee is narrowed: **the ordering checks detect only gross contradictions visible in the captured evidence** (a qualifying failure before injection, a record after the host finalization or read time, other impossible lifecycle orderings). They do not establish or verify synchronization, and they don't prove that a record close to `fired_at` was partitioned correctly under smaller skew. The comparable-clock relationship stays an explicit assumption, kept reviewable by storing both clocks' timestamps. No learned or arbitrary numeric skew tolerance and no clock-synchronization subsystem.
+
+### A13. Auditability for continuous acquisition
+
+Extends §12. The bundle can reconstruct the acquisition and its audit, by repository-consistent fields and without duplicate fields where one proof serves:
+- **Lifecycle:** `not_before`; collector started; workload start where already part of the lifecycle evidence; injection; `fired_at` where applicable; `decision_read_time`; collector finalized; interval duration; the operational drain bound; whether a drain ran and its result.
+- **Per pod or container instance:** pod name and UID; container; instance identity (current or previous); follower start and end; the `--since-time` used; bytes captured; raw record count; byte-bound hit; follow or read error; restart and replacement transitions; recovery attempted; first follower timestamp; newest follower timestamp before and after the drain; whether the continuity read ran, its bytes and bound hit; oldest and newest retained retrospective timestamps; retention reaches the follower's first record (yes/no); full match after the drain (yes/no); gap found (yes/no).
+- **Aggregate:** counts by `line_level()` category (error, warn, info, unleveled).
+- **Failure evidence:** kind, timestamp and pod/instance; network pre-alert and post-alert counts; upstream whole-interval count; first and last timestamp per partition; bounded examples per 0039 §2.
+- **Derived:** collector complete, network `delayed`, upstream `unavailable`, each validated against the stored evidence beside it.
+
+### A14. Diagnostic archive provenance
+
+Supersedes §3's "An off-laptop copy is still the owner's to make." Diagnostic archive `~/SafeOps-backups/m11c-c4-diagnostic-both-20261205.tgz`, SHA-256 `1defc09f4a4c6c032d7b76d1573d2dbd44b240bbf42631efb8a1d705c5644705`. The off-laptop copy was completed by the owner on 2026-12-05, and its SHA-256 was verified identical. The local copy was re-verified for this amendment. It remains diagnostic evidence only, never qualification evidence.
+
+### A15. Acceptance tests added by the review
+
+Added to §19's matrix, which is otherwise retained:
+- **Startup:** followers start with `--since-time=<not_before>`; they're established before `start_workload()`; records emitted between `not_before` and attach are recovered; the collector finalizes exactly once; no alternate or replacement observation.
+- **Busy stream:** records in flight at `decision_read_time` appear in the continuity read, arrive through the drain, are not reported as a gap, and classification may proceed once continuity is complete.
+- **Stalled follower:** the process stays alive, the retrospective interval has records it never delivers, the drain doesn't progress, the bound expires → ENVIRONMENT_STOP.
+- **Quiet stream:** both captures empty, no artificial post-read record required, complete if everything else holds.
+- **Middle-chunk skip:** early records captured, a middle chunk skipped, recent records captured again (newest timestamp looks healthy); the whole-interval comparison finds the missing chunk → ENVIRONMENT_STOP.
+- **Silent omission near the end:** the follower progresses but a retained record at or before `decision_read_time` is still missing after the drain → ENVIRONMENT_STOP; the record is never merged and classified.
+- **Drain bound:** explicit and recorded; expiry only ever ENVIRONMENT_STOP; never changes presence, absence or classification.
+- **Restart and replacement:** restart without a gap; restart recovered through `--previous`; restart with an unrecoverable gap; replacement with continuity shown; replacement with an unprovable gap.
+- **Rotation:** records already consumed survive a later simulated rotation; retained history starting after the follower's first record → ENVIRONMENT_STOP; disconnect plus recovery where rotation lost required history → ENVIRONMENT_STOP; `startedAt` alone never proves retention.
+- **Whole-interval comparison:** retention reaches the first record and every retained record matches → continuity holds; retention doesn't reach it → ENVIRONMENT_STOP; both empty → quiet and complete permitted.
+- **Gate:** incomplete evidence reaching the gate raises before any gate record; no `DistinctnessGateRecord` is written; `family_state` reports the run stopped at `family-run:<id>`.
+- **Clock:** gross impossible orderings are rejected; no test claims synchronization is proven.
+- **Docs:** all three docstrings of A11 are updated.
+
+### A16. Mutation coverage
+
+In addition to §19's mutants, the repair's mutants include at least: removing the `--since-time` startup coverage; accepting `startedAt` as retention proof; skipping the whole-interval comparison; comparing only a suffix; ignoring a missing middle record; merging a retrospectively found record and continuing; removing the drain; treating drain expiry as complete; letting the drain bound affect classification; ignoring a continuity-read bound hit; letting incomplete evidence become FAULT_FAILURE; writing a gate record after the defense-in-depth failure. Each must be killed.
+
+**Unchanged:** every §1–§20 provision this amendment doesn't name, decisions 0033–0040, the design, the catalog, the families, seeds, `k`, the §20.2 items, §20.3 invalidation (this docs change invalidates no family; the repair will invalidate C1–C4 under the frozen classifier), §21, the §13 db-pool gates, and the requalification order of §17.
