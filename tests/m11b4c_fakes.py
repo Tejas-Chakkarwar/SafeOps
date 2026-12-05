@@ -26,7 +26,7 @@ from safeops.experiment.qualification.invalidation import affected
 from safeops.experiment.qualification.state import QualificationStore, family_state
 from safeops.experiment.records import RunRecordWriter
 from safeops.experiment.runner import ExperimentRunner
-from safeops.experiment.smoke.coordinator import SmokeCoordinator
+from safeops.experiment.smoke.coordinator import SmokeCoordinator, point_audit
 from safeops.experiment.smoke.journal import smoke_agent_factory
 from safeops.faults.alerts import AlertGenerator
 from safeops.features.extractor import RiskFeatureExtractor
@@ -222,6 +222,7 @@ class SmokeRig:
             topology=CONDITION.topology,
         )
         runner._monotonic = clock
+        point_audit(runner, records_dir)  # as production_runner does
         real_context = runner._runtime_context
 
         def context(alert):

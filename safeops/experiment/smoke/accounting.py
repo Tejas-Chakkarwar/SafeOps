@@ -65,6 +65,7 @@ class LocalPricing:
     amount: Decimal | None  # complete: actual; otherwise the known recoverable part, if any
     rate_card: dict | None
     reason: str | None
+    rate_row: dict | None = None  # the edition itself, as its rate-card row
 
     def close_accounting(self) -> E.CloseAccounting:
         if self.complete:
@@ -77,6 +78,7 @@ class LocalPricing:
                 known_cost_usd=None,
                 known_cost_label=None,
                 rate_card=self.rate_card,
+                rate_row=self.rate_row,
                 incomplete_reason=None,
             )
         return E.CloseAccounting(
@@ -88,8 +90,45 @@ class LocalPricing:
             known_cost_usd=None if self.amount is None else E.usd_text(self.amount),
             known_cost_label=None if self.amount is None else S.PARTIAL,
             rate_card=self.rate_card,
+            rate_row=self.rate_row,
             incomplete_reason=self.reason,
         )
+
+    def verified_fields(self) -> tuple:
+        """Everything a close's accounting asserts, except the free-text reason."""
+        c = self.close_accounting()
+        return _accounting_fields(c)
+
+
+def _accounting_fields(c: E.CloseAccounting) -> tuple:
+    return (
+        c.state,
+        c.source,
+        c.calls,
+        c.unknown_usage_calls,
+        c.cost_usd,
+        c.known_cost_usd,
+        c.known_cost_label,
+        c.rate_card,
+        c.rate_row,
+    )
+
+
+def raw_rate_row(row) -> dict[str, str]:
+    """A RateRow as its rate-card JSON row (rate_card.parse_row reads it back to the same row)."""
+    import dataclasses
+    from datetime import date
+
+    out: dict[str, str] = {}
+    for f in dataclasses.fields(row):
+        value = getattr(row, f.name)
+        if isinstance(value, datetime):
+            out[f.name] = value.isoformat().replace("+00:00", "Z")
+        elif isinstance(value, date):
+            out[f.name] = value.isoformat()
+        else:
+            out[f.name] = str(value)
+    return out
 
 
 def price_attempt(opened: E.AttemptOpened, rows, rate_rows: Callable[[], tuple]) -> LocalPricing:
@@ -99,6 +138,8 @@ def price_attempt(opened: E.AttemptOpened, rows, rate_rows: Callable[[], tuple])
     from safeops.analysis.cost import CostError, run_cost
     from safeops.analysis.rate_card import RateCardError
 
+    if not rows:  # no call, nothing to price: no rate card is read (run_cost needs none)
+        return LocalPricing(True, 0, 0, Decimal(0), None, None)
     ledger = _Ledger(
         run_id=opened.attempt_id,
         model_calls=tuple(rows),
@@ -112,8 +153,9 @@ def price_attempt(opened: E.AttemptOpened, rows, rate_rows: Callable[[], tuple])
             False, len(rows), len(rows), None, None, f"no price: {type(exc).__name__}: {exc}"
         )
     identity = None if cost.rate is None else cost.rate.identity()
+    raw = None if cost.rate is None else raw_rate_row(cost.rate)
     if cost.cost_complete:
-        return LocalPricing(True, len(rows), 0, cost.measured_cost_usd, identity, None)
+        return LocalPricing(True, len(rows), 0, cost.measured_cost_usd, identity, None, raw)
     return LocalPricing(
         False,
         len(rows),
@@ -121,7 +163,21 @@ def price_attempt(opened: E.AttemptOpened, rows, rate_rows: Callable[[], tuple])
         cost.measured_cost_usd,
         identity,
         f"{cost.unknown_usage_attempts} of {len(rows)} calls have unrecoverable usage",
+        raw,
     )
+
+
+def price_as_closed(opened: E.AttemptOpened, rows, close: E.CloseAccounting) -> LocalPricing:
+    """The pricing a close asserts, recomputed from the durable rows under the edition the close
+    stored (0030 amendment §2: an attempt is valued under the edition effective at its start,
+    and a later rate-card change never rewrites it). No stored edition: no rate was available,
+    and the rows are priced against none."""
+    from safeops.analysis.rate_card import parse_row
+
+    if close.rate_row is None:
+        return price_attempt(opened, rows, lambda: ())
+    row = parse_row(dict(close.rate_row), f"{opened.attempt_id}: stored rate edition")
+    return price_attempt(opened, rows, lambda: (row,))
 
 
 # --- the scan -------------------------------------------------------------------------------------
@@ -268,28 +324,63 @@ def _read_journal(adir: Path, attempt_id: str, problems: list[str]) -> tuple[tup
     return tuple(rows), complete, reasons
 
 
-def _check_record(root: Path, adir: Path, close: E.AttemptClose, rows, problems: list[str]):
-    """A close's RunRecordV4 reference: present, unchanged, valid, and carrying exactly the
-    journal's ledger (criterion 14)."""
+def _check_record(root: Path, adir: Path, close: E.AttemptClose, rows, problems, notes):
+    """A close's RunRecordV4 reference: present, byte-identical to what the close hashed, and
+    carrying exactly the journal's ledger (criterion 14). Returns (path, record): the record as
+    today's strict validator loads it, or None when that validator no longer accepts the
+    unchanged bytes (a note, never a block: the close validated them, and the hash pins them)."""
     from safeops.experiment.records import load_record
 
     ref = close.run_record
     path = root / ref.path
     if adir / S.RECORD not in path.parents or not path.is_file():
         problems.append(f"{close.attempt_id}: its run record {ref.path} is missing or misplaced")
-        return
+        return None, None
     if _sha256(path) != ref.sha256:
         problems.append(f"{close.attempt_id}: its run record changed after the close")
-        return
+        return None, None
     try:
-        record = load_record(path)
-    except Exception as exc:  # any validation failure: contradictory evidence
-        problems.append(_bounded(f"{close.attempt_id}: its run record no longer validates: {exc}"))
-        return
-    if record.run_id != ref.run_id or [c.model_dump() for c in record.model_calls] != [
-        r.model_dump() for r in rows
-    ]:
+        raw = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        problems.append(_bounded(f"{close.attempt_id}: its run record can't be read: {exc}"))
+        return None, None
+    if raw.get("run_id") != ref.run_id or raw.get("model_calls") != [r.model_dump() for r in rows]:
         problems.append(f"{close.attempt_id}: its run record's ledger isn't the durable journal")
+        return None, None
+    try:
+        return path, load_record(path)
+    except Exception as exc:  # current-code drift over pinned bytes
+        notes.append(
+            _bounded(
+                f"{close.attempt_id}: its unchanged run record no longer passes today's"
+                f" validator ({type(exc).__name__}); it passed at its close"
+            )
+        )
+        return path, None
+
+
+def _rederive(root, adir, opened, rows, close, path, record, problems) -> None:
+    """§A1's criteria, the success flag and the failure stage, derived again from the stored
+    journal, record and close observations: a close that contradicts them is refused."""
+    from safeops.experiment.smoke.coordinator import evaluate_criteria
+
+    derived = evaluate_criteria(
+        opened=opened,
+        rows=rows,
+        record=record,
+        path=path,
+        record_problem="re-derived",
+        root=root,
+        adir=adir,
+        observations=close.observations,
+    )
+    if [(c.criterion, c.status) for c in derived] != [
+        (c.criterion, c.status) for c in close.criteria
+    ]:
+        problems.append(f"{close.attempt_id}: its criteria contradict its stored evidence")
+    if record is not None and record.discarded and not close.succeeded:
+        if close.failure_stage != str(record.discard_reason.stage):
+            problems.append(f"{close.attempt_id}: its failure stage isn't its record's discard")
 
 
 def _attempt(root: Path, adir: Path, rate_rows, problems, notes) -> AttemptState | None:
@@ -315,7 +406,7 @@ def _attempt(root: Path, adir: Path, rate_rows, problems, notes) -> AttemptState
     if opened.attempt_id != attempt_id:
         problems.append(f"{attempt_id}: its attempt-opened record names {opened.attempt_id}")
         return None
-    expected = {S.OPENED, S.CLOSE, S.CALLS, S.RECORD, S.REJECTED}
+    expected = {S.OPENED, S.CLOSE, S.CALLS, S.RECORD, S.REJECTED, S.AUDIT}
     for p in _entries(adir):
         if p.name not in expected and not (p.name.startswith(".") and p.name.endswith(".tmp")):
             problems.append(f"{attempt_id}: unexpected entry {p.name}")
@@ -332,15 +423,25 @@ def _attempt(root: Path, adir: Path, rate_rows, problems, notes) -> AttemptState
         if close is not None and close.attempt_id != attempt_id:
             problems.append(f"{attempt_id}: its close names {close.attempt_id}")
             close = None
-    local = price_attempt(opened, rows, rate_rows)
+    if close is None:
+        local = price_attempt(opened, rows, rate_rows)  # PARTIAL under today's cards
+    else:
+        try:
+            local = price_as_closed(opened, rows, close.accounting)
+        except ValueError as exc:  # a stored edition that isn't a rate-card row
+            problems.append(_bounded(f"{attempt_id}: its close's stored rate edition: {exc}"))
+            local = price_attempt(opened, rows, lambda: ())
     a = AttemptState(attempt_id, opened, rows, close, complete, local, reasons=list(reasons))
     if close is not None:
         if not complete:
             problems.append(f"{attempt_id}: a close over an incomplete call journal")
-        elif close.accounting != local.close_accounting():
+        elif _accounting_fields(close.accounting) != local.verified_fields():
             problems.append(f"{attempt_id}: its close contradicts its durable call journal")
+        path, record = None, None
         if close.run_record is not None:
-            _check_record(root, adir, close, rows, problems)
+            path, record = _check_record(root, adir, close, rows, problems, notes)
+        if close.run_record is None or record is not None:
+            _rederive(root, adir, opened, rows, close, path, record, problems)
     return a
 
 

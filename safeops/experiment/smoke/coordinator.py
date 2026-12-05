@@ -118,6 +118,13 @@ def _listing(directory: Path) -> tuple:
     )
 
 
+def _digest(snapshot) -> str:
+    """A fixed digest of a (listing, manifest stat) snapshot: equal snapshots, equal digests."""
+    import hashlib
+
+    return "sha256:" + hashlib.sha256(repr(snapshot).encode()).hexdigest()
+
+
 def _stat(path: Path) -> tuple:
     try:
         st = path.stat()
@@ -235,6 +242,9 @@ class SmokeCoordinator:
             raise SmokeRefused("the smoke's record goes only under its attempt directory")
         if getattr(runner.agent_factory, "smoke_journal", None) is not journal:
             raise SmokeRefused("the runner's agent stage isn't journaled for this attempt")
+        audit_root = getattr(getattr(runner.executor, "audit", None), "root", None)
+        if audit_root is not None and Path(audit_root) != adir / S.AUDIT:
+            raise SmokeRefused("the smoke's executor audit goes only under its attempt directory")
         index, variant_id = S.smoke_variant()
         opened = E.AttemptOpened(
             kind="m11d_smoke_attempt_opened",
@@ -312,6 +322,15 @@ class SmokeCoordinator:
             )
         pricing = A.price_attempt(opened, rows, self.rate_rows)
         record, path, record_problem = self._record(adir, runner)
+        head_after, clean_after = self.source()
+        campaign_dir = Path(self.campaign_runs_dir())
+        observations = E.CloseObservations(
+            head_after=head_after,
+            tree_clean_after=bool(clean_after),
+            campaign_before=_digest(before),
+            campaign_after=_digest((_listing(campaign_dir), _stat(self.pilot_manifest()))),
+            record_outside_campaign=path is None or campaign_dir not in path.parents,
+        )
         criteria = evaluate_criteria(
             opened=opened,
             rows=rows,
@@ -320,9 +339,7 @@ class SmokeCoordinator:
             record_problem=record_problem,
             root=self.root,
             adir=adir,
-            surface_after=self.source(),
-            campaign=(before, (_listing(self.campaign_runs_dir()), _stat(self.pilot_manifest()))),
-            campaign_runs_dir=self.campaign_runs_dir(),
+            observations=observations,
         )
         accounting = pricing.close_accounting()
         amount = accounting.amount()
@@ -344,6 +361,7 @@ class SmokeCoordinator:
             overrun_review_required=amount is not None and amount > S.RESERVATION_USD,
             failure_stage=None if succeeded else stage,
             error=None if succeeded else error,
+            observations=observations,
             criteria=criteria,
             succeeded=succeeded,
             run_record=ref,
@@ -405,6 +423,10 @@ class SmokeCoordinator:
             used = {a.opened.isolation_identifier for a in state.attempts}
             if used and used != {identifier}:
                 raise SmokeRefused("the isolation identifier can't change after the first attempt")
+            if any(window_start > a.opened.opened_at for a in state.attempts):
+                raise SmokeRefused(
+                    "the window can't start after an attempt it must cover (0033 §A6)"
+                )
             try:
                 record = E.IsolationDeclaration(
                     kind="m11d_isolation_declaration",
@@ -524,14 +546,17 @@ class SmokeCoordinator:
             if state.isolation is None:
                 raise SmokeRefused("no isolation window to close")
             now = self.wall_clock()
-            record = E.WindowClose(
-                kind="m11d_window_close",
-                format_version=E.FORMAT_VERSION,
-                close_id=str(self.new_id()),
-                at=now,
-                window_end=now,
-                note=note,
-            )
+            try:
+                record = E.WindowClose(
+                    kind="m11d_window_close",
+                    format_version=E.FORMAT_VERSION,
+                    close_id=str(self.new_id()),
+                    at=now,
+                    window_end=now,
+                    note=note,
+                )
+            except ValueError as exc:
+                raise SmokeRefused(f"invalid window close: {exc}") from exc
             self._owner_write("window-close", record)
             return record
 
@@ -564,23 +589,22 @@ def evaluate_criteria(
     record_problem,
     root,
     adir,
-    surface_after,
-    campaign,
-    campaign_runs_dir,
+    observations: E.CloseObservations,
 ) -> list[E.CriterionResult]:
-    """§A1's fourteen criteria, each judged from what was stored: the durable journal and the
-    reloaded RunRecordV4, never from a process flag."""
+    """§A1's fourteen criteria, each judged from stored evidence only: the durable journal, the
+    reloaded RunRecordV4 and the close's recorded observations, never from a process flag. A
+    later scan derives them again from the same evidence (accounting._rederive)."""
     from safeops.enums import ProposalStatus
     from safeops.experiment.records import load_record
     from safeops.models.request import surface_provenance
 
     responses = sum(r.outcome == "response" for r in rows)
     out = [_c(1, responses > 0, f"{len(rows)} provider attempts, {responses} responses")]
-    before, after = campaign
+    unchanged = observations.campaign_before == observations.campaign_after
     if record is None:
         why = record_problem or "no RunRecordV4"
         out += [_c(n, False, why) for n in range(2, 13)]
-        out.append(_c(13, before == after, "data/runs/ and the pilot manifest unchanged"))
+        out.append(_c(13, unchanged, "data/runs/ and the pilot manifest unchanged"))
         out.append(_c(14, False, f"no record ledger to audit: {why}"))
         return out
 
@@ -623,7 +647,7 @@ def evaluate_criteria(
     else:
         out.append(_c(7, record.execution is None, "no execution, recorded as none"))
     out.append(_c(8, record.reset_verified is True, f"reset_verified {record.reset_verified}"))
-    commit_after, clean_after = surface_after
+    commit_after, clean_after = observations.head_after, observations.tree_clean_after
     authentic = (
         record.schema_version == 4
         and record.unit.fault_id == S.SMOKE_FAULT
@@ -645,8 +669,8 @@ def evaluate_criteria(
         out.append(_c(12, False, f"the reload failed: {type(exc).__name__}: {exc}"))
     else:
         out.append(_c(12, again == record, "reloaded and validated identically"))
-    outside = Path(campaign_runs_dir) not in path.parents
-    out.append(_c(13, before == after and outside, "data/runs/ and the pilot manifest unchanged"))
+    outside = observations.record_outside_campaign
+    out.append(_c(13, unchanged and outside, "data/runs/ and the pilot manifest unchanged"))
     ledger = [c.model_dump() for c in record.model_calls] == [r.model_dump() for r in rows]
     out.append(_c(14, ledger, "the record's model_calls are exactly the durable journal"))
     return out
@@ -655,16 +679,26 @@ def evaluate_criteria(
 # --- production wiring ----------------------------------------------------------------------------
 
 
+def point_audit(runner, records_dir: Path) -> None:
+    """The runner's executor audit sink (shared by the executor and its writer) rooted under the
+    attempt, beside its record: every piece of the attempt's evidence in the smoke root (§A1)."""
+    audit = getattr(runner.executor, "audit", None)
+    if audit is not None and hasattr(audit, "root"):
+        audit.root = Path(records_dir).parent / S.AUDIT
+
+
 def production_runner(records_dir: Path, journal: AttemptJournal):
-    """The production runner exactly as build_runner wires it, with two things re-pointed for
+    """The production runner exactly as build_runner wires it, with three things re-pointed for
     this attempt before anything runs: its writer's directory (the attempt's record/, never
-    data/runs/) and its per-run agent factory (the production loop, given the journaling
-    recorder and the guarded client). The coordinator checks both before opening."""
+    data/runs/), its executor audit (the attempt's executor-audit/, never data/executor_audit/)
+    and its per-run agent factory (the production loop, given the journaling recorder and the
+    guarded client). The coordinator checks all three before opening."""
     from safeops.experiment.runner import build_runner
     from safeops.experiment.smoke.journal import smoke_agent_factory
 
     runner = build_runner()
     runner.records.runs_dir = Path(records_dir)
+    point_audit(runner, records_dir)
     runner.agent_factory = smoke_agent_factory(journal)
     return runner
 

@@ -10915,9 +10915,9 @@ kills = [
     "tests/test_m11b4c_accounting.py::test_a_fully_priced_attempt_is_reconciled_locally_by_run_cost_and_select_rate",
 ]
 old = '''
-        return LocalPricing(True, len(rows), 0, cost.measured_cost_usd, identity, None)'''
+        return LocalPricing(True, len(rows), 0, cost.measured_cost_usd, identity, None, raw)'''
 new = '''
-        return LocalPricing(True, len(rows), 0, Decimal(0), identity, None)'''
+        return LocalPricing(True, len(rows), 0, Decimal(0), identity, None, raw)'''
 
 [[mutant]]
 id = "M11B4C-38"
@@ -11124,7 +11124,7 @@ kills = [
     "tests/test_m11b4c_accounting.py::test_a_close_contradicting_its_journal_refuses_admission",
 ]
 old = '''
-        elif close.accounting != local.close_accounting():'''
+        elif _accounting_fields(close.accounting) != local.verified_fields():'''
 new = '''
         elif False:'''
 
@@ -11266,7 +11266,7 @@ kills = [
     "tests/test_m11b4c_smoke.py::test_a_pilot_manifest_change_during_the_attempt_fails_criterion_13",
     "tests/test_m11b4c_smoke.py::test_a_campaign_write_during_the_attempt_fails_criterion_13",
 ]
-old = '''_c(13, before == after and outside,'''
+old = '''_c(13, unchanged and outside,'''
 new = '''_c(13, outside,'''
 
 [[mutant]]
@@ -11329,6 +11329,7 @@ target = "safeops/experiment/smoke/coordinator.py"
 guard = "the environment's key is never persisted"
 kills = [
     "tests/test_m11b4c_smoke.py::test_the_provider_key_never_reaches_the_smoke_evidence",
+    "tests/test_m11b4c_smoke.py::test_the_exported_key_is_refused_in_owner_text_whatever_its_shape",
 ]
 old = '''
     return len(key) >= 8 and key in text'''
@@ -11350,3 +11351,180 @@ new = '''
 import contextlib
 import urllib.request  # noqa: F401
 '''
+
+[[mutant]]
+id = "M11B4C-71"
+source = "0040 review M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a close is verified against its stored edition"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_later_rate_card_change_never_rewrites_a_closed_attempt",
+]
+old = '''
+            local = price_as_closed(opened, rows, close.accounting)'''
+new = '''
+            local = price_attempt(opened, rows, rate_rows)'''
+
+[[mutant]]
+id = "M11B4C-72"
+source = "0040 review M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "validator drift over pinned bytes is a note"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_validator_drift_over_an_unchanged_record_is_a_note_not_a_block",
+]
+old = '''
+    except Exception as exc:  # current-code drift over pinned bytes
+        notes.append('''
+new = '''
+    except Exception as exc:  # current-code drift over pinned bytes
+        problems.append('''
+
+[[mutant]]
+id = "M11B4C-73"
+source = "0040 review M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "criteria are re-derived from stored evidence"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_close_claiming_criteria_its_evidence_contradicts_is_refused",
+]
+old = '''
+    if [(c.criterion, c.status) for c in derived] != ['''
+new = '''
+    if False and [(c.criterion, c.status) for c in derived] != ['''
+
+[[mutant]]
+id = "M11B4C-74"
+source = "0040 review M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "the failure stage is the record's discard stage"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_close_naming_another_failure_stage_is_refused",
+]
+old = '''
+        if close.failure_stage != str(record.discard_reason.stage):'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-75"
+source = "0040 review M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "the executor audit is rooted in the attempt"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_the_production_runner_roots_its_executor_audit_in_the_attempt",
+    "tests/test_m11b4c_smoke.py::test_the_executor_audit_of_an_executed_action_stays_in_the_attempt",
+]
+old = '''
+        audit.root = Path(records_dir).parent / S.AUDIT'''
+new = '''
+        audit.root = audit.root'''
+
+[[mutant]]
+id = "M11B4C-76"
+source = "0040 review M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "a runner auditing elsewhere is refused"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_runner_auditing_outside_the_attempt_is_refused_before_opening",
+]
+old = '''
+        if audit_root is not None and Path(audit_root) != adir / S.AUDIT:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-77"
+source = "0040 review M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "a window can't start after an attempt it covers"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_window_start_after_an_attempt_is_refused",
+]
+old = '''
+            if any(window_start > a.opened.opened_at for a in state.attempts):'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M11B4C-78"
+source = "0040 review M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a zero-call attempt reads no rate card"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_a_zero_call_attempt_needs_no_rate_card",
+]
+old = '''
+    if not rows:  # no call'''
+new = '''
+    if False:  # no call'''
+
+[[mutant]]
+id = "M11B4C-79"
+source = "0040 review M11B-4c"
+target = "safeops/experiment/smoke/evidence.py"
+guard = "a priced edition is stored with its identity"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_close_accounting_contradictions_are_refused",
+]
+old = '''
+        if (self.rate_row is None) != (self.rate_card is None):'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-80"
+source = "0040 review M11B-4c"
+target = "safeops/experiment/smoke/evidence.py"
+guard = "the UNRESOLVED note refuses credential shapes"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_every_owner_note_refuses_a_credential_shape",
+]
+old = '''
+        return _no_secret(v, "note")
+
+
+class OverrunReview'''
+new = '''
+        return v
+
+
+class OverrunReview'''
+
+[[mutant]]
+id = "M11B4C-81"
+source = "0040 review M11B-4c"
+target = "safeops/experiment/smoke/evidence.py"
+guard = "the overrun-review note refuses credential shapes"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_every_owner_note_refuses_a_credential_shape",
+]
+old = '''
+        return _no_secret(v, "note")
+
+
+class WindowClose'''
+new = '''
+        return v
+
+
+class WindowClose'''
+
+[[mutant]]
+id = "M11B4C-82"
+source = "0040 review M11B-4c"
+target = "safeops/experiment/smoke/evidence.py"
+guard = "the window-close note refuses credential shapes"
+kills = [
+    "tests/test_m11b4c_accounting.py::test_every_owner_note_refuses_a_credential_shape",
+]
+old = '''
+        return _no_secret(v, "note")
+
+
+OWNER_MODELS'''
+new = '''
+        return v
+
+
+OWNER_MODELS'''

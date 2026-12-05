@@ -103,6 +103,7 @@ def test_the_states_are_exactly_three_and_partial_is_a_label() -> None:
             known_cost_usd="0.1",
             known_cost_label="PARTIAL",
             rate_card=None,
+            rate_row=None,
             incomplete_reason="x",
         )
 
@@ -531,9 +532,17 @@ def _close(**over):
             known_cost_usd=None,
             known_cost_label=None,
             rate_card={"rate_card_id": "x"},
+            rate_row={"rate_card_id": "x"},
             incomplete_reason=None,
         ),
         overrun_review_required=True,
+        observations=E.CloseObservations(
+            head_after="a" * 40,
+            tree_clean_after=True,
+            campaign_before="sha256:" + "1" * 64,
+            campaign_after="sha256:" + "1" * 64,
+            record_outside_campaign=True,
+        ),
         failure_stage=None,
         error=None,
         criteria=[E.CriterionResult(criterion=n, status="held", detail="") for n in range(1, 15)],
@@ -598,6 +607,7 @@ def test_a_close_contradicting_itself_is_refused(over) -> None:
         ),
         dict(state="UNRECONCILED", source=None, cost_usd=None, incomplete_reason=None),
         dict(state="RECONCILED", source="provider", cost_usd="0.1"),
+        dict(state="RECONCILED", source="local", cost_usd="0.1", rate_row=None),
     ],
 )
 def test_close_accounting_contradictions_are_refused(acc) -> None:
@@ -607,6 +617,7 @@ def test_close_accounting_contradictions_are_refused(acc) -> None:
         known_cost_usd=None,
         known_cost_label=None,
         rate_card={"rate_card_id": "x"},
+        rate_row={"rate_card_id": "x"},
         incomplete_reason=None,
     )
     base.update(acc)
@@ -628,3 +639,151 @@ def test_the_admission_snapshot_refuses_an_over_cap_admission() -> None:
 def test_a_record_reference_stays_inside_the_smoke_root(path) -> None:
     with pytest.raises(ValidationError):
         E.RecordRef(run_id=str(uuid.uuid4()), path=path, sha256="sha256:" + "0" * 64)
+
+
+# --- review fixes: history verified against its own evidence -------------------------------------
+
+
+def test_every_rate_card_row_round_trips_through_its_stored_form() -> None:
+    from safeops.analysis.rate_card import parse_row
+
+    for row in load_rate_cards():
+        assert parse_row(A.raw_rate_row(row), "stored") == row
+
+
+def test_a_later_rate_card_change_never_rewrites_a_closed_attempt(rig) -> None:
+    import dataclasses
+
+    from safeops.analysis.rate_card import RateRow
+
+    close = spend(rig, 2000).close
+    before = rig.state().attempts[0]
+    assert close.accounting.rate_row is not None
+    refreshed = tuple(
+        dataclasses.replace(
+            r, retrieved_at=r.retrieved_at.replace(year=2027), output_rate=Decimal("99")
+        )
+        for r in load_rate_cards()
+    )
+    assert all(isinstance(r, RateRow) for r in refreshed)
+    state = A.scan(rig.root, lambda: refreshed)  # every later card differs from the stored one
+    a = state.attempts[0]
+    assert state.problems == []
+    assert (a.state, a.source, a.amount) == (S.RECONCILED, S.SOURCE_LOCAL, before.amount)
+    assert state.reconciled_cumulative == before.amount
+
+
+def test_a_tampered_stored_edition_is_contradictory(rig) -> None:
+    import json as _json
+
+    result = spend(rig, 2000)
+    path = rig.root / S.ATTEMPTS / result.attempt_id / S.CLOSE
+    data = _json.loads(path.read_text())
+    data["accounting"]["rate_row"]["output_rate"] = "1"
+    _rewrite(path, _json.dumps(data))
+    assert any("contradicts its durable call journal" in p for p in rig.state().problems)
+
+
+def test_validator_drift_over_an_unchanged_record_is_a_note_not_a_block(rig, monkeypatch) -> None:
+    import safeops.experiment.records as records
+
+    spend(rig, 2000)
+
+    def stricter(path):
+        raise ValueError("a validator added after the close")
+
+    monkeypatch.setattr(records, "load_record", stricter)
+    state = rig.state()
+    assert state.problems == [] and any("today's validator" in n for n in state.notes)
+    assert problems(rig) == []
+
+
+def test_a_zero_call_attempt_needs_no_rate_card(rig) -> None:
+    from tests.conftest import FakeInjector
+
+    def no_cards():
+        raise OSError("rate cards unreadable")
+
+    rig.coordinator.rate_rows = no_cards
+    rig.mutate = lambda r: setattr(r, "injector", FakeInjector(present=False))
+    rig.script()
+    close = rig.coordinator.attempt().close
+    assert close.accounting.state == S.RECONCILED and close.accounting.cost_usd == "0"
+    a = A.scan(rig.root, no_cards).attempts[0]
+    assert (a.state, a.amount) == (S.RECONCILED, 0)
+
+
+def test_a_window_start_after_an_attempt_is_refused(rig) -> None:
+    spend(rig, 1000)
+    with pytest.raises(C.SmokeRefused, match="can't start after"):
+        rig.coordinator.declare_isolation(
+            identifier="smoke-workspace-m11d",
+            window_start=rig.clock(),
+            dedicated=True,
+            no_unrelated_workload=True,
+            identifier_non_secret=True,
+            usage_inspectable=True,
+        )
+    assert rig.state().problems == [] and problems(rig) == []
+
+
+@pytest.mark.parametrize("kind", ["unresolved", "review", "window"])
+def test_every_owner_note_refuses_a_credential_shape(rig, monkeypatch, kind) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)  # the dedicated key isn't exported
+    a = spend(rig, 1000).attempt_id
+    note = "charge for key sk-ant-api03-pasted-by-mistake"
+    calls = {
+        "unresolved": lambda: rig.new_coordinator().mark_unresolved(attempt_ids=[a], note=note),
+        "review": lambda: rig.new_coordinator().review_overrun(attempt_ids=[a], note=note),
+        "window": lambda: rig.new_coordinator().close_window(note=note),
+    }
+    with pytest.raises(C.SmokeRefused):
+        calls[kind]()
+    assert b"sk-ant" not in b"".join(p.read_bytes() for p in rig.files())
+
+
+def _edit_close(rig, attempt_id, edit) -> None:
+    import json as _json
+
+    path = rig.root / S.ATTEMPTS / attempt_id / S.CLOSE
+    data = _json.loads(path.read_text())
+    edit(data)
+    _rewrite(path, _json.dumps(data))
+
+
+def test_a_close_claiming_criteria_its_evidence_contradicts_is_refused(rig) -> None:
+    def write():
+        (rig.campaign / "smoke.json").write_text("{}\n")
+        return answer(proposal())
+
+    rig.script(write)
+    result = rig.coordinator.attempt()
+    assert not result.close.succeeded
+
+    def claim_success(data):
+        for c in data["criteria"]:
+            if c["status"] == "not_held":
+                c["status"] = "held"
+        data.update(succeeded=True, failure_stage=None, error=None)
+
+    _edit_close(rig, result.attempt_id, claim_success)
+    assert any("criteria contradict" in p for p in rig.state().problems)
+    assert problems(rig)
+
+
+def test_a_close_naming_another_failure_stage_is_refused(rig) -> None:
+    from tests.test_m5_records import Fixed
+
+    rig.mutate = lambda r: setattr(r, "parser", Fixed(raises=RuntimeError("parser")))
+    rig.script(answer(proposal()))
+    result = rig.coordinator.attempt()
+    assert result.close.failure_stage == "parse"
+    _edit_close(rig, result.attempt_id, lambda d: d.update(failure_stage="gate"))
+    assert any("failure stage" in p for p in rig.state().problems)
+
+
+def test_an_honest_history_re_derives_cleanly(rig) -> None:
+    spend(rig, 1000)
+    crash(rig)
+    state = rig.state()
+    assert state.problems == []

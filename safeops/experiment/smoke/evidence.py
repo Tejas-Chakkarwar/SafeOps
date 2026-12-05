@@ -150,6 +150,9 @@ class CloseAccounting(_Strict):
     known_cost_usd: Usd | None  # UNRECONCILED: a known lower bound, never called actual
     known_cost_label: Literal["PARTIAL"] | None
     rate_card: dict[str, str] | None  # RateRow.identity() of the select_rate edition
+    # The whole edition, as its rate-card row: the close is re-verified against the edition it
+    # was priced under (0030 amendment §2), never against whatever rate-card files exist later.
+    rate_row: dict[str, str] | None
     incomplete_reason: Text | None
 
     @model_validator(mode="after")
@@ -157,6 +160,8 @@ class CloseAccounting(_Strict):
         p = []
         if self.unknown_usage_calls > self.calls:
             p.append("more unknown-usage calls than calls")
+        if (self.rate_row is None) != (self.rate_card is None):
+            p.append("a priced edition is stored whole, with its identity, or not at all")
         if self.state == S.RECONCILED:
             if self.source != S.SOURCE_LOCAL or self.cost_usd is None:
                 p.append("RECONCILED at close is source local, with its actual cost")
@@ -195,6 +200,17 @@ class RecordRef(_Strict):
         return v
 
 
+class CloseObservations(_Strict):
+    """What the coordinator observed at close that §A1's criteria 9 and 13 are derived from, kept
+    so a later scan can re-derive every criterion from stored evidence alone."""
+
+    head_after: Commit | None  # HEAD when the attempt ended
+    tree_clean_after: bool
+    campaign_before: Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
+    campaign_after: Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
+    record_outside_campaign: bool  # the record isn't under the campaign's runs directory
+
+
 class AttemptClose(_Evidence):
     """Written once the attempt's path has ended; the attempt is cleanly closed only after it is
     written, reloaded and validated (0040 A)."""
@@ -206,6 +222,7 @@ class AttemptClose(_Evidence):
     overrun_review_required: bool
     failure_stage: Text | None
     error: Text | None
+    observations: CloseObservations
     criteria: list[CriterionResult]
     succeeded: bool
     run_record: RecordRef | None
@@ -305,6 +322,11 @@ class UnresolvedRecord(_Evidence):
     attempt_ids: Annotated[list[AttemptId], Field(min_length=1)]
     note: NonEmpty
 
+    @field_validator("note")
+    @classmethod
+    def _note(cls, v: str) -> str:
+        return _no_secret(v, "note")
+
 
 class OverrunReview(_Evidence):
     """The owner's review of an amount above the reservation (0033 §A1, §A6). It records the
@@ -316,6 +338,11 @@ class OverrunReview(_Evidence):
     attempt_ids: Annotated[list[AttemptId], Field(min_length=1)]
     note: NonEmpty
 
+    @field_validator("note")
+    @classmethod
+    def _note(cls, v: str) -> str:
+        return _no_secret(v, "note")
+
 
 class WindowClose(_Evidence):
     """The smoke window's formal end (0040 B). No attempt starts after it."""
@@ -325,6 +352,11 @@ class WindowClose(_Evidence):
     at: AwareDatetime
     window_end: AwareDatetime
     note: NonEmpty
+
+    @field_validator("note")
+    @classmethod
+    def _note(cls, v: str) -> str:
+        return _no_secret(v, "note")
 
 
 OWNER_MODELS: dict[str, type[_Evidence]] = {

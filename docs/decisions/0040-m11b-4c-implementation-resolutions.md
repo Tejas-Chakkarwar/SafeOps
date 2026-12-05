@@ -132,3 +132,28 @@ Offline only: no provider, billing or Admin request, no cluster contact, no M11C
   - the real parser, extractor, gate, writer and V4 validator.
 - **Fresh scans.** Every crash test rebuilds the state with a new coordinator.
 - **Mutants:** `scripts/mutants.toml`, source "0040 …".
+
+## Amendment, 2026-12-04: adversarial-review fixes
+
+An adversarial review of the review candidate (`f364004`) found seven issues, fixed here before any independent review, smoke attempt or live data. §1–§5 and the §6 readings above are unchanged except where this says so; 0033–0039 are not edited.
+
+1. **History is verified against its own evidence, not today's code.**
+   - A close stores the whole rate-card edition it was priced under (`accounting.rate_row`, beside its identity). A scan reprices the durable rows under that stored edition. 0030's amendment §2 already says an attempt is valued under the edition effective at its start, and a later rate-card change never rewrites it.
+   - A rate-card refresh or correction after an attempt therefore leaves its close valid. A stored edition that doesn't reprice the rows, or isn't a rate-card row, is still a contradiction.
+   - The referenced RunRecordV4 is pinned by its sha256, and its ledger is compared from its bytes. If today's strict validator no longer accepts those unchanged bytes, that is a note, not a block: the close validated them.
+   - Before, either kind of drift refused admission permanently, with no owner path.
+2. **The executor audit stays in the attempt.**
+   - The smoke runner's executor audit sink, which the executor and its writer share, is rooted at `attempts/<id>/executor-audit/`, never `data/executor_audit/`.
+   - The coordinator refuses, before opening, a runner whose audit is rooted anywhere else (0033 §A1: every smoke attempt's evidence goes in `data/qualification/m11d/v4-smoke/`).
+3. **A window can't start after an attempt it covers.** `smoke-declare-isolation` refuses a window start later than any existing attempt's start. Before, re-declaring the same identifier with a later start was accepted, and the scan then refused admission and reconciliation permanently.
+4. **Every criterion is re-derived from stored evidence.**
+   - The close stores the observations criteria 9 and 13 need: HEAD and tree state at the end, digests of the campaign directory and pilot-manifest state before and after, and whether the record is outside the campaign directory. §A1's criteria are a function of the journal, the record and those observations alone.
+   - A scan derives the criteria again, and refuses a close whose statuses disagree, or whose failure stage isn't its discarded record's stage (CLAUDE.md's evidence-consistency invariant).
+5. **Every owner free-text field refuses credential shapes.** UNRESOLVED, overrun-review and window-close notes now get the check the isolation and reconciliation text already had, not only the comparison with an exported key.
+6. **A zero-call attempt needs no rate card.** Nothing was requested, so it is priced at $0 without reading the rate cards. An unreadable rate-card directory no longer makes it UNRECONCILED.
+7. **`is_pilot_run` on the smoke record: reading 13, open for the owner's confirmation.**
+   - The smoke's RunRecordV4 keeps the production writer's `is_pilot_run = true`. That flag means "before the Milestone 14 freeze, excluded from the final dataset" (`ProvenanceSource`), and the smoke is exactly that. It isn't the M10 pilot manifest.
+   - §A1's "absent from M10 pilot accounting" is met structurally: the smoke never writes `.safeops/pilot-manifest.json` or `data/runs/`, and criterion 13 checks both.
+   - No smoke-specific value is invented for a V4 field: V4 is unchanged.
+
+**Tests:** in `tests/test_m11b4c_smoke.py` and `tests/test_m11b4c_accounting.py`, the review-fix sections. **Mutants:** `scripts/mutants.toml`, source "0040 review".

@@ -951,3 +951,64 @@ def test_a_missing_credential_fails_at_the_agent_stage_without_a_row(tmp_path, m
     with pytest.raises(RuntimeError, match="no API key"):
         factory(ModelCallRecorder(rows), ctx)
     assert rows == [] and journal.count == 0 and not journal.directory.exists()
+
+
+def test_the_executor_audit_of_an_executed_action_stays_in_the_attempt(tmp_path, qualified_m11c):
+    from safeops.executor.audit import JsonlExecutorAudit
+    from tests.m8_executor_fakes import Rig as ExecutorRig
+    from tests.test_m9b2_loop import tool
+
+    rig = SmokeRig(
+        tmp_path,
+        qualified_m11c,
+        executor=ExecutorRig(audit=JsonlExecutorAudit(tmp_path / "elsewhere")).executor,
+    )
+    rig.declare()
+    rig.script(tool(), valid_action())
+    close = rig.coordinator.attempt().close
+    assert close.succeeded
+    record = json.loads((rig.root / close.run_record.path).read_text())
+    adir = rig.root / S.ATTEMPTS / close.attempt_id
+    assert (adir / S.AUDIT / f"{record['run_id']}.jsonl").is_file()
+    assert not (tmp_path / "elsewhere").exists()
+    assert rig.state().problems == []
+
+
+def test_the_production_runner_roots_its_executor_audit_in_the_attempt(tmp_path) -> None:
+    journal = J.AttemptJournal(tmp_path, str(uuid.uuid4()))
+    runner = C.production_runner(tmp_path / "a" / S.RECORD, journal)
+    assert runner.executor.audit.root == tmp_path / "a" / S.AUDIT
+    assert runner.executor.writer.audit is runner.executor.audit  # one sink, re-pointed once
+
+
+def test_a_runner_auditing_outside_the_attempt_is_refused_before_opening(rig) -> None:
+    from safeops.executor.audit import JsonlExecutorAudit
+
+    real = rig.runner_factory
+
+    def factory(records_dir, journal):
+        runner = real(records_dir, journal)
+        runner.executor.audit = JsonlExecutorAudit(records_dir.parent.parent / "elsewhere")
+        return runner
+
+    rig.coordinator.runner_factory = factory
+    rig.script(no_action())
+    with pytest.raises(C.SmokeRefused, match="executor audit"):
+        rig.coordinator.attempt()
+    assert not (rig.root / S.ATTEMPTS).exists()
+
+
+def test_the_exported_key_is_refused_in_owner_text_whatever_its_shape(rig, monkeypatch) -> None:
+    """The in-memory comparison with the exported key catches a key the shape check can't."""
+    plain = "plainkeyvalue0123456789abcdef"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", plain)
+    rig.script(no_action())
+    a = rig.coordinator.attempt().attempt_id
+    for call in (
+        lambda: rig.new_coordinator().review_overrun(attempt_ids=[a], note=f"key {plain}"),
+        lambda: rig.new_coordinator().mark_unresolved(attempt_ids=[a], note=plain),
+        lambda: rig.new_coordinator().close_window(note=plain),
+    ):
+        with pytest.raises(C.SmokeRefused, match="provider key"):
+            call()
+    assert plain.encode() not in b"".join(p.read_bytes() for p in rig.files())

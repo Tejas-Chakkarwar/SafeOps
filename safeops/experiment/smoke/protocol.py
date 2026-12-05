@@ -81,6 +81,7 @@ OPENED = "opened.json"
 CLOSE = "close.json"
 CALLS = "calls"
 RECORD = "record"
+AUDIT = "executor-audit"  # the attempt's own executor audit trail
 REJECTED = "rejected"
 OWNER_KINDS = ("isolation", "reconciliation", "unresolved", "overrun-review", "window-close")
 
