@@ -128,7 +128,12 @@ class ConditionResult(_Strict):
 
 class DistinctnessGateRecord(_Strict):
     """0033 §12, judged once network-latency and upstream-dependency-failure have five seeds
-    each in the same family run. Timing is descriptive only: no threshold is applied."""
+    each in the same family run, over their complete continuous-collector evidence (decision
+    0041). C4 network-latency's absence uses WorkloadDegradation.fired_at as an event boundary;
+    there is no numeric scientific grace duration, and response timing stays descriptive. The
+    collector's operational bounds only ever stop a seed as incomplete evidence, before this
+    record: it records PASS or FAULT_FAILURE only, and incomplete evidence is never written as
+    either (0041 A10). Other qualification semantics are unchanged."""
 
     kind: Literal["m11c_distinctness_gate"]
     gate_id: Annotated[str, Field(pattern=UUID4)]

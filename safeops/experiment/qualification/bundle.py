@@ -50,7 +50,10 @@ from safeops.experiment.schema import (
     frozen_expression,
 )
 
-BUNDLE_VERSION = 1
+# Version 2 (decision 0041): every new bundle, every family. A dependency seed's
+# distinctness_evidence is then the continuous collector's typed evidence
+# (continuity.DependencyEvidence). Version-1 bundles stay readable and are never rewritten.
+BUNDLE_VERSION = 2
 MAX_TEXT = 4000  # every free-text field is bounded (CLAUDE.md rule 12)
 MAX_EVIDENCE_BYTES = 64_000  # one check's evidence, serialized
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
@@ -245,7 +248,7 @@ class OutcomeRecord(_Strict):
 
 
 class SeedBundle(_Strict):
-    bundle_version: Literal[1]
+    bundle_version: Literal[1, 2]
     kind: Literal["m11c_seed"]
     attempt_id: Annotated[str, Field(pattern=UUID4)]
     family_run_id: Annotated[str, Field(pattern=UUID4)]
@@ -270,7 +273,8 @@ class SeedBundle(_Strict):
     alert_emitted: dict[str, Any] | None  # the generator's output, as emitted (items 11-14)
     alert: AlertV4 | None
     # 0033 §12's per-seed evidence, network-latency and upstream-dependency-failure only:
-    # read while the fault is live, because the logs it reads don't survive the reset.
+    # read while the fault is live, because the logs it reads don't survive the reset. Version 2:
+    # continuity.DependencyEvidence (decision 0041), validated in bundle_problems.
     distinctness_evidence: dict[str, Any] | None
     remediation: RemediationEvidence | None
     measured: MeasuredEvidence | None
@@ -542,11 +546,44 @@ def bundle_problems(b: SeedBundle) -> list[str]:
         b.fault_id not in (P.NETWORK, P.UPSTREAM) or b.alert_emitted is None
     ):
         p.append("§12 evidence belongs to the two dependency faults, read once the alert fired")
+    p.extend(_dependency_problems(b))
     if b.bad_image_preflight is not None and b.fault_id != "bad-image-tag":
         p.append("only bad-image-tag records the §A3 preflight")
     if (b.fault is not None) and (b.rejected_injection is not None or b.injection_error):
         p.append("an injected fault and a refused injection at once")
     p.extend(_outcome_problems(b, derived))
+    return p
+
+
+def _dependency_problems(b: SeedBundle) -> list[str]:
+    """Version 2 (decision 0041 §12, A13): the collector evidence validates on its own (every
+    derived value re-derived), belongs to this seed's fault, injection and alert, and a seed
+    whose evidence is incomplete stopped as an evidence read, never passed or failed the fault."""
+    from safeops.experiment.qualification.continuity import DependencyEvidence
+
+    if b.bundle_version != 2:
+        return []
+    p: list[str] = []
+    o = b.outcome
+    if b.distinctness_evidence is None:
+        if b.fault_id in (P.NETWORK, P.UPSTREAM) and o.outcome is P.OutcomeClass.PASS:
+            p.append("a passing dependency seed carries its §12 collector evidence")
+        return p
+    try:
+        e = DependencyEvidence.model_validate_json(json.dumps(b.distinctness_evidence))
+    except (ValidationError, ValueError) as exc:
+        return [f"§12 collector evidence doesn't validate: {exc}"[:MAX_TEXT]]
+    if e.fault_id != b.fault_id:
+        p.append("§12 collector evidence is another fault's")
+    if b.fault is not None and e.injected_at != b.fault.injected_at:
+        p.append("§12 collector evidence names another injection time")
+    if b.alert is not None and e.fired_at != b.alert.fired_at:
+        p.append("§12 collector evidence names another alert fired_at")
+    if not e.complete and (o.outcome, o.cause) != (
+        P.OutcomeClass.ENVIRONMENT_STOP,
+        "infrastructure_failure",
+    ):
+        p.append("incomplete §12 evidence is an evidence-read stop (0041 §10), nothing else")
     return p
 
 

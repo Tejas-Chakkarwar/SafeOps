@@ -9760,7 +9760,7 @@ kills = [
     "tests/test_m11b4b_qualification.py::test_each_of_the_six_conditions",
 ]
 old = '''
-        and all(ev(b).get("postgres_ready_endpoints") == 0 for b in up)
+        and all(endpoints(b) == 0 for b in up)
     )'''
 new = '''
     )'''
@@ -9791,12 +9791,11 @@ kills = [
     "tests/test_m11b4b_qualification.py::test_the_gate_has_no_timing_threshold",
 ]
 old = '''
-            and e.get("orders_complete") is True
-        )'''
+        return e is not None and e.delayed
+'''
 new = '''
-            and e.get("orders_complete") is True
-            and (b.fault_verification_window.p95_latency_ms or 0) < 800
-        )'''
+        return e is not None and e.delayed and (b.fault_verification_window.p95_latency_ms or 0) < 800
+'''
 
 [[mutant]]
 id = "M11B4B-49"
@@ -11902,3 +11901,463 @@ old = '''
         is_pilot_run: bool = True,'''
 new = '''
         is_pilot_run: bool = False,'''
+
+# --- Decision 0041: the M11C C4 §12 repair (continuous collector, whole-interval audit) -------
+
+[[mutant]]
+id = "M11C4R-1"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/collector.py"
+guard = "the followers start from not_before (--since-time)"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_followers_start_from_not_before_for_every_orders_container",
+]
+old = '''
+            "logs", "-f", "--timestamps", f"--since-time={self.since}", pod,'''
+new = '''
+            "logs", "-f", "--timestamps", pod,'''
+
+
+[[mutant]]
+id = "M11C4R-2"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the followers start before the workload"
+kills = [
+    "tests/test_m11c_c4_harness.py::test_the_collector_starts_before_the_load_and_finalizes_once_at_the_read[network-latency]",
+]
+old = '''
+                collector.start()
+'''
+new = '''
+                pass
+'''
+
+
+[[mutant]]
+id = "M11C4R-3"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/collector.py"
+guard = "every follower goes through the guarded Kubectl stream (no direct Popen)"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_qualification_code_never_starts_a_process_itself",
+]
+old = '''
+        proc = self.k.stream_logs(
+            "logs", "-f",'''
+new = '''
+        proc = __import__("subprocess").Popen(
+            "logs", "-f",'''
+
+
+[[mutant]]
+id = "M11C4R-4"
+source = "0041 C4 §12 repair"
+target = "tests/conftest.py"
+guard = "a real default streamer is swapped for the counted refusal"
+kills = [
+    "tests/test_offline_guards.py::test_a_real_production_logs_stream_is_refused_once",
+]
+old = '''
+        if self._stream is real_popen:
+            self._stream = _refuse_process'''
+new = '''
+        if False:
+            self._stream = _refuse_process'''
+
+
+[[mutant]]
+id = "M11C4R-5"
+source = "0041 C4 §12 repair"
+target = "safeops/cluster.py"
+guard = "only kubectl logs may stream"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_only_logs_may_stream[args0]",
+]
+old = '''
+        if not args or args[0] != "logs":'''
+new = '''
+        if not args:'''
+
+
+[[mutant]]
+id = "M11C4R-6"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "retention must reach the follower's first record (startedAt is no proof)"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_retention_must_reach_the_follower_s_first_record",
+]
+old = '''
+    return oldest_retained is not None and oldest_retained <= first_captured'''
+new = '''
+    return True'''
+
+
+[[mutant]]
+id = "M11C4R-7"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "the whole-interval comparison runs"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_a_middle_chunk_the_follower_skipped_is_a_gap_whatever_its_newest_record",
+]
+old = '''
+        return missing(
+            multiset(through(self.audit.records, cutoff)),'''
+new = '''
+        return Counter() if True else missing(
+            multiset(through(self.audit.records, cutoff)),'''
+
+
+[[mutant]]
+id = "M11C4R-8"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "the comparison covers the whole interval, not a suffix"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_a_middle_chunk_the_follower_skipped_is_a_gap_whatever_its_newest_record",
+]
+old = '''
+            multiset(through(self.audit.records, cutoff)),
+            multiset(through(self.captured(), cutoff)),'''
+new = '''
+            multiset([r for r in through(self.audit.records, cutoff) if r.ts >= max((c.ts for c in self.captured()), default=r.ts)]),
+            multiset(through(self.captured(), cutoff)),'''
+
+
+[[mutant]]
+id = "M11C4R-9"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "a missing retained record makes the instance incomplete"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_a_middle_chunk_the_follower_skipped_is_a_gap_whatever_its_newest_record",
+]
+old = '''
+    if i.missing_records:'''
+new = '''
+    if False:'''
+
+
+[[mutant]]
+id = "M11C4R-10"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "record multiplicity is kept"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_two_genuine_identical_records_stay_two",
+    "tests/test_m11c_c4_continuity.py::test_a_genuine_duplicate_the_follower_saw_once_is_a_gap",
+]
+old = '''
+    return Counter(r.key for r in records)'''
+new = '''
+    return Counter(set(r.key for r in records))'''
+
+
+[[mutant]]
+id = "M11C4R-11"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "retrospective records are never merged into the evidence"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_a_middle_chunk_the_follower_skipped_is_a_gap_whatever_its_newest_record",
+]
+old = '''
+        merged = merge_reads(self.reads)
+        out: list[Record] = []
+        seen: Counter = Counter()
+        for read in self.reads:'''
+new = '''
+        reads = self.reads + ([self.audit.records] if self.audit else [])
+        merged = merge_reads(reads)
+        out: list[Record] = []
+        seen: Counter = Counter()
+        for read in reads:'''
+
+[[mutant]]
+id = "M11C4R-12"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/collector.py"
+guard = "the drain runs when records are in flight"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_in_flight_records_are_drained_from_the_same_follower_not_called_a_gap",
+]
+old = '''
+        if not pending:
+            return "not_needed"'''
+new = '''
+        if True:
+            return "not_needed"'''
+
+
+[[mutant]]
+id = "M11C4R-13"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/collector.py"
+guard = "drain expiry is never completion"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_a_stalled_follower_expires_the_drain_and_stops",
+]
+old = '''
+                return "expired"'''
+new = '''
+                return "completed"'''
+
+
+[[mutant]]
+id = "M11C4R-14"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "an expired drain makes the evidence incomplete"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_drain_results_are_operational_and_expiry_only_stops",
+]
+old = '''
+    if e.drain_result == "expired":'''
+new = '''
+    if False:'''
+
+
+[[mutant]]
+id = "M11C4R-15"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "the drain result never changes a class"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_in_flight_records_are_drained_from_the_same_follower_not_called_a_gap",
+]
+old = '''
+        delayed=is_delayed(complete, postgres_ready_endpoints, gateway_timeout_lines, len(post)),'''
+new = '''
+        delayed=is_delayed(complete and drain_result != "completed", postgres_ready_endpoints, gateway_timeout_lines, len(post)),'''
+
+
+[[mutant]]
+id = "M11C4R-16"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "a follower byte-bound hit makes the evidence incomplete"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_a_bound_hit_makes_the_instance_incomplete",
+]
+old = '''
+    if i.follower_bound_hit:'''
+new = '''
+    if False:'''
+
+
+[[mutant]]
+id = "M11C4R-17"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "a continuity-read byte-bound hit makes the evidence incomplete"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_a_retained_read_over_the_bound_stops",
+]
+old = '''
+    if i.audit_bound_hit:'''
+new = '''
+    if False:'''
+
+
+[[mutant]]
+id = "M11C4R-18"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/collector.py"
+guard = "the bound counts raw bytes, not characters"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_exactly_the_bound_is_allowed_and_bound_plus_one_is_a_hit",
+]
+old = '''
+                    self.bytes += len(chunk)'''
+new = '''
+                    self.bytes += len(chunk.decode("utf-8", "replace"))'''
+
+
+[[mutant]]
+id = "M11C4R-19"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/collector.py"
+guard = "a restart is a new instance"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_a_restart_is_reattached_and_both_instances_are_audited",
+]
+old = '''
+            elif after.container_id == before.container_id:'''
+new = '''
+            elif True:'''
+
+
+[[mutant]]
+id = "M11C4R-20"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/collector.py"
+guard = "a gone pod is never silently dropped"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_a_replaced_pod_with_a_gone_log_stops",
+]
+old = '''
+        for uid in sorted(set(initial) | set(now), key=lambda u: (initial.get(u) or now[u]).pod):'''
+new = '''
+        for uid in sorted(set(now), key=lambda u: (initial.get(u) or now[u]).pod):'''
+
+
+[[mutant]]
+id = "M11C4R-21"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/collector.py"
+guard = "follower end of stream triggers re-attachment"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_a_restart_is_reattached_and_both_instances_are_audited",
+]
+old = '''
+        stream.on_eos = self._ended'''
+new = '''
+        stream.on_eos = None'''
+
+
+[[mutant]]
+id = "M11C4R-22"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the collector is closed on every path, interruptions included"
+kills = [
+    "tests/test_m11c_c4_harness.py::test_an_interrupted_seed_closes_its_followers_and_still_interrupts",
+]
+old = '''
+                    if run["collector"] is not None:'''
+new = '''
+                    if False:'''
+
+
+[[mutant]]
+id = "M11C4R-23"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/collector.py"
+guard = "close terminates every process"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_close_terminates_and_reaps_every_follower_and_closes_its_pipes",
+]
+old = '''
+                _terminate(s.proc, self.grace_s)
+                s.thread.join'''
+new = '''
+                pass
+                s.thread.join'''
+
+
+[[mutant]]
+id = "M11C4R-24"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/harness.py"
+guard = "incomplete evidence stops the seed as an evidence read"
+kills = [
+    "tests/test_m11c_c4_harness.py::test_incomplete_evidence_stops_the_seed_and_is_kept[network-latency]",
+]
+old = '''
+        if not evidence.complete:
+            raise I.InspectionUnavailable('''
+new = '''
+        if False:
+            raise I.InspectionUnavailable('''
+
+
+[[mutant]]
+id = "M11C4R-25"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/bundle.py"
+guard = "incomplete evidence can only be an evidence-read stop"
+kills = [
+    "tests/test_m11c_c4_harness.py::test_incomplete_evidence_can_only_be_an_evidence_read_stop",
+]
+old = '''
+    if not e.complete and (o.outcome, o.cause) != ('''
+new = '''
+    if False and (o.outcome, o.cause) != ('''
+
+
+[[mutant]]
+id = "M11C4R-26"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the gate refuses incomplete evidence before any record"
+kills = [
+    "tests/test_m11c_c4_harness.py::test_incomplete_evidence_reaching_the_gate_raises_before_any_record",
+]
+old = '''
+            if dependency_evidence(b) is None or not dependency_evidence(b).complete:'''
+new = '''
+            if False:'''
+
+
+[[mutant]]
+id = "M11C4R-27"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/harness.py"
+guard = "a stop outside any seed is reported as the family run's own stop"
+kills = [
+    "tests/test_m11c_c4_harness.py::test_the_family_run_then_stops_at_its_own_reference",
+]
+old = '''
+            raise FamilyRunStopped('''
+new = '''
+            raise QualificationRefused('''
+
+
+[[mutant]]
+id = "M11C4R-28"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/harness.py"
+guard = "every new bundle is version 2"
+kills = [
+    "tests/test_m11c_c4_harness.py::test_every_new_bundle_is_version_2[bad-deployment-config]",
+]
+old = '''
+            "bundle_version": BUNDLE_VERSION,'''
+new = '''
+            "bundle_version": 1 if fault_id not in (P.NETWORK, P.UPSTREAM) else BUNDLE_VERSION,'''
+
+
+[[mutant]]
+id = "M11C4R-29"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "derived classes are validated against the evidence"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_contradictory_evidence_is_rejected[changes0]",
+]
+old = '''
+    if e.delayed != is_delayed('''
+new = '''
+    if False and e.delayed != is_delayed('''
+
+
+[[mutant]]
+id = "M11C4R-30"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "a failure at fired_at is post-alert"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_a_failure_exactly_at_fired_at_is_post_alert",
+]
+old = '''
+    pre = [f for f in failures if f.ts < fired_at]
+    post = [f for f in failures if f.ts >= fired_at]'''
+new = '''
+    pre = [f for f in failures if f.ts <= fired_at]
+    post = [f for f in failures if f.ts > fired_at]'''
+
+
+[[mutant]]
+id = "M11C4R-31"
+source = "0041 C4 §12 repair"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "a failure before the injection is a gross ordering contradiction"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_gross_ordering_contradictions_are_caught_and_nothing_more",
+]
+old = '''
+    if first_failure is not None and first_failure < injected_at:'''
+new = '''
+    if False:'''

@@ -346,25 +346,26 @@ def _messages(result: dict) -> list[dict]:
     return out
 
 
-def distinctness_evidence(ctx, postgres_ready: int | None) -> dict:
-    """What 0033 §12 compares, read while the fault is live: postgres's serving endpoints, and
-    the application's own diagnostic messages (testbed/app/service.py). Counts are descriptive;
-    the gate reads presence only, never a count or a time threshold."""
+def gateway_evidence(ctx) -> dict:
+    """The gateway half of 0033 §12's per-seed evidence, read while the fault is live through
+    the agent's bounded get_logs: the testbed's own "orders unreachable" timeout=True lines.
+    Only presence matters here (a line is evidence whatever was truncated), so the bounded read
+    suffices; `gateway_complete` is descriptive.
+
+    The orders half is no longer this bounded read (decision 0041 §6, A1): the continuous
+    collector (collector.py, continuity.py) supplies it, because a fault-induced traceback flood
+    can overflow the bounded view and hide the database failures an absence must rule out. For
+    C4 network-latency the absence is gated from WorkloadDegradation.fired_at, an event boundary
+    with no numeric grace duration; the collector's operational bounds only stop a seed."""
     from safeops import tools
 
     gateway = _guard("gateway logs", lambda: tools.get_logs(ctx, "gateway", 60, "warn", 200))
-    orders = _guard("orders logs", lambda: tools.get_logs(ctx, "orders", 60, "error", 200))
     timeouts = [
         m
         for m in _messages(gateway)
         if m.get("msg") == P.GATEWAY_TIMEOUT_MESSAGE and m.get("timeout") is True
     ]
-    failures = [m for m in _messages(orders) if m.get("msg") in P.DATABASE_FAILURE_MESSAGES]
     return {
-        "postgres_ready_endpoints": postgres_ready,
         "gateway_timeout_lines": len(timeouts),
-        "database_failure_lines": len(failures),
-        # An absence is only proven over a complete read (no truncation, no skipped stream).
-        "orders_complete": not orders.get("truncated") and not orders.get("scan_limited"),
         "gateway_complete": not gateway.get("truncated") and not gateway.get("scan_limited"),
     }

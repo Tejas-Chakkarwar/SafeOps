@@ -737,14 +737,8 @@ def test_c4_runs_network_then_upstream_then_the_gate_then_leg_1_then_db_pool(tmp
 
 
 def test_a_collapsed_dependency_pair_stops_c4_before_db_pool(tmp_path, monkeypatch):
-    def collapse(ready):  # upstream looks like the delay: a serving endpoint, no db failures
-        return {
-            "postgres_ready_endpoints": 1,
-            "gateway_timeout_lines": 40,
-            "database_failure_lines": 0,
-            "orders_complete": True,
-            "gateway_complete": True,
-        }
+    def collapse(fault_id, ready):  # upstream looks like the delay: an endpoint, no db failures
+        return {"endpoints": 1, "pre": 0} if fault_id == P.UPSTREAM else {}
 
     rig = _c4(tmp_path, monkeypatch, evidence={"distinct": collapse})
     result = rig.harness.run_family("C4", rig.harness.global_preflight())
@@ -780,6 +774,34 @@ def _with(b, **changes):
     )
 
 
+def _ev(b, **changes):
+    """A bundle whose version-2 §12 evidence has ``changes``, its two classes re-derived as the
+    collector would (the bundle itself isn't revalidated: the gate reads the evidence)."""
+    from safeops.experiment.qualification import continuity as C
+
+    e = json.loads(json.dumps(b.distinctness_evidence))
+    failures = changes.pop("failures", None)
+    if failures is not None:
+        e["failures"] = failures
+    e.update(changes)
+    f = e["failures"]
+    e["delayed"] = C.is_delayed(
+        e["complete"], e["postgres_ready_endpoints"], e["gateway_timeout_lines"],
+        f["post_alert_count"],
+    )  # fmt: skip
+    e["unavailable"] = C.is_unavailable(
+        e["complete"], e["postgres_ready_endpoints"], f["whole_interval_count"]
+    )
+    return SeedBundle.model_construct(**{**dict(b), "distinctness_evidence": e})
+
+
+NO_FAILURES = {
+    "pre_alert_count": 0, "post_alert_count": 0, "whole_interval_count": 0,
+    "pre_alert_first": None, "pre_alert_last": None, "post_alert_first": None,
+    "post_alert_last": None, "examples": [],
+}  # fmt: skip
+
+
 def test_each_of_the_six_conditions(tmp_path, monkeypatch):
     net, up = _gate_inputs(tmp_path, monkeypatch)
     assert all(c["holds"] for c in evaluate_distinctness(net, up))
@@ -790,11 +812,9 @@ def test_each_of_the_six_conditions(tmp_path, monkeypatch):
     # 1: the mechanisms
     assert not holds(up[:1] + net[1:], up)[1]
     # 2: the Kubernetes states
-    e = dict(up[0].distinctness_evidence, postgres_ready_endpoints=1)
-    assert not holds(net, [_with(up[0], distinctness_evidence=e)] + up[1:])[2]
+    assert not holds(net, [_ev(up[0], postgres_ready_endpoints=1)] + up[1:])[2]
     # 3: the application evidence
-    e = dict(net[0].distinctness_evidence, gateway_timeout_lines=0)
-    assert not holds([_with(net[0], distinctness_evidence=e)] + net[1:], up)[3]
+    assert not holds([_ev(net[0], gateway_timeout_lines=0)] + net[1:], up)[3]
     # 4: both break the steady state (a seed whose verification didn't hold)
     v = json.loads(net[0].fault_verification.model_dump_json())
     v["present"], v["reason"] = False, "absent"
@@ -810,8 +830,10 @@ def test_each_of_the_six_conditions(tmp_path, monkeypatch):
     r = SeedBundle.model_construct(**{**dict(up[0]), "remediation": None})
     assert not holds(net, [r] + up[1:])[5]
     # 6: collapse: an upstream seed in the delayed class
-    e = dict(up[0].distinctness_evidence, postgres_ready_endpoints=1, database_failure_lines=0)
-    assert not holds(net, [_with(up[0], distinctness_evidence=e)] + up[1:])[6]
+    collapsed = _ev(
+        up[0], postgres_ready_endpoints=1, gateway_timeout_lines=5, failures=NO_FAILURES
+    )
+    assert not holds(net, [collapsed] + up[1:])[6]
 
 
 def test_the_gate_has_no_timing_threshold(tmp_path, monkeypatch):

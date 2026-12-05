@@ -394,6 +394,9 @@ def decode_raw(data: bytes | str | None) -> str:
 
 
 Runner = Callable[..., subprocess.CompletedProcess]
+# A long-lived process starter, injected like Runner (decision 0041 A1): production binds
+# subprocess.Popen; offline tests a fake, or the counted guard's refusal.
+Streamer = Callable[..., subprocess.Popen]
 
 
 def verify_api_server(cfg: ClusterConfig, server: str, runner: Runner) -> None:
@@ -430,10 +433,12 @@ class Kubectl:
         runner: Runner = subprocess.run,
         kubeconfig: Path | None = None,
         verify_identity: bool = True,
+        streamer: Streamer = subprocess.Popen,
     ) -> None:
         self.cfg = cfg
         self.phase = phase
         self._run = runner
+        self._stream = streamer
         if kubeconfig is not None and phase in (Phase.RUNTIME, Phase.READER, Phase.EXECUTOR):
             # Runtime never uses the admin credential, however it is passed in (review C1);
             # the reader (Milestone 6) and the executor (Milestone 8) never use anyone's
@@ -539,6 +544,27 @@ class Kubectl:
         self._refuse_executor("a read")
         self._check_read(args)
         return self._exec(list(args), timeout=timeout, raw=True)
+
+    def stream_logs(self, *args: str) -> subprocess.Popen:
+        """Start one long-lived, read-only `kubectl logs` process and return it, its stdout a
+        binary pipe the caller reads with its own byte bound (decision 0041 A1, A7).
+
+        The only streaming capability here, and only for `logs`: no other verb (`get -w`,
+        `wait`, `exec`, `attach`, `port-forward`, `proxy`, anything mutating) is admitted. The
+        same guard as `read` applies (the executor refused, the read-verb check, the caller
+        flags that would override the identity), then the API-server identity check, then the
+        explicit kubeconfig and context. The caller owns the process: terminate and reap it."""
+        self._refuse_executor("a read")
+        if not args or args[0] != "logs":
+            raise GuardError(f"only `kubectl logs` may stream, not {' '.join(args[:2])!r}")
+        self._check_read(args)
+        self._verify_identity()
+        return self._stream(
+            self.base_args() + list(args),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
 
     @staticmethod
     def _check_read(args: tuple[str, ...]) -> None:

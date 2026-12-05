@@ -135,3 +135,39 @@ def test_the_quarantine_rebuild_is_refused_once(offline_guards) -> None:
     with pytest.raises(BaseException) as exc:
         EnvironmentManager()._default_rebuild()
     _refused(exc, offline_guards, before, sys.executable)  # one attempt: down only
+
+
+@_CLUSTER_OPTED_OUT
+def test_a_real_production_logs_stream_is_refused_once(tmp_path, offline_guards) -> None:
+    """Decision 0041 A1: the long-lived `kubectl logs -f` seam. A production Kubectl built with
+    its default streamer (subprocess.Popen, nothing injected) starts one follower; the guard
+    refuses the process before Popen can reach the operating system, counted exactly once."""
+    import subprocess
+
+    cfg = load_cluster_config()
+    k = Kubectl(cfg, Phase.READER, kubeconfig=tmp_path / "r.kubeconfig", verify_identity=False)
+    assert k._stream is not subprocess.Popen  # the guard swapped the real streamer
+    before = offline_guards.counts["cluster"]["actual"]
+    offline_guards.expect("cluster")
+    with pytest.raises(BaseException) as exc:
+        k.stream_logs("logs", "-f", "--timestamps", "orders-a", "-c", "orders", "-n", cfg.namespace)
+    _refused(exc, offline_guards, before, "kubectl")
+
+
+def test_an_injected_fake_streamer_is_kept_and_never_refused(tmp_path, offline_guards) -> None:
+    cfg = load_cluster_config()
+    started = []
+
+    def fake(args, **kw):
+        started.append(args)
+        return "fake-process"
+
+    k = Kubectl(
+        cfg, Phase.READER, kubeconfig=tmp_path / "r.kubeconfig", verify_identity=False,
+        streamer=fake,
+    )  # fmt: skip
+    before = offline_guards.counts["cluster"]["actual"]
+    assert k.stream_logs("logs", "-f", "orders-a", "-n", cfg.namespace) == "fake-process"
+    assert offline_guards.counts["cluster"]["actual"] == before
+    assert started[0][:5] == ["kubectl", "--kubeconfig", str(tmp_path / "r.kubeconfig"),
+                              "--context", cfg.kube_context]  # fmt: skip

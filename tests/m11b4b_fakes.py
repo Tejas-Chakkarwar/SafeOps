@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import copy
 import itertools
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -294,15 +295,10 @@ def passing_evidence(monkeypatch, *, overrides: dict | None = None) -> dict:
             "complete": True,
         }
 
-    def distinct(ctx, ready):
-        calls["distinct"].append(ready)
-        if "distinct" in overrides:
-            return overrides["distinct"](ready)
+    def gateway(ctx):
+        calls["distinct"].append("gateway")
         return {
-            "postgres_ready_endpoints": ready,
-            "gateway_timeout_lines": 40,
-            "database_failure_lines": 0 if ready else 25,
-            "orders_complete": True,
+            "gateway_timeout_lines": overrides.get("gateway_timeouts", 40),
             "gateway_complete": False,
         }
 
@@ -315,9 +311,130 @@ def passing_evidence(monkeypatch, *, overrides: dict | None = None) -> dict:
     monkeypatch.setattr(I, "event_leak_check", leak)
     monkeypatch.setattr(I, "pulling_check", pulling)
     monkeypatch.setattr(I, "information_wall_gate", wall)
-    monkeypatch.setattr(I, "distinctness_evidence", distinct)
+    monkeypatch.setattr(I, "gateway_evidence", gateway)
+    # The §12 orders collector (decision 0041): the Rig's FakeCollector reads this script.
+    import tests.m11b4b_fakes as fakes
+
+    monkeypatch.setattr(fakes, "COLLECTOR_SCRIPT", overrides.get("distinct"))
     monkeypatch.setattr(I, "pvc_identity", pvc)
     return calls
+
+
+COLLECTOR_SCRIPT = None  # passing_evidence's "distinct" override: (fault_id, ready) -> dict
+
+
+def _stamp(t: datetime) -> str:
+    return t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f") + "000Z"
+
+
+class FakeCollector:
+    """The §12 orders collector over synthetic records (decision 0041), its evidence assembled
+    by the real continuity.dependency_evidence. Defaults: an upstream seed's orders log shows
+    pool-exhausted lines, a network seed's shows tracebacks only. A script may set "endpoints",
+    "pre"/"post" failure counts, "tracebacks" and "incomplete" (the follower missed a record)."""
+
+    def __init__(self, not_before: datetime, calls: list) -> None:
+        self.not_before = not_before
+        self.calls = calls
+        self.workload_started_at = None
+        self.start_error: Exception | None = None
+
+    def start(self) -> None:
+        self.calls.append(("start", self.not_before))
+        if self.start_error is not None:
+            raise self.start_error
+
+    def mark_workload_started(self, at: datetime) -> None:
+        self.workload_started_at = at
+        self.calls.append(("workload", at))
+
+    def finalize(
+        self,
+        *,
+        fault_id,
+        decision_read_time,
+        injected_at,
+        fired_at,
+        postgres_ready_endpoints,
+        gateway_timeout_lines,
+        gateway_complete,
+    ):
+        from safeops.experiment.qualification import continuity as C
+
+        self.calls.append(("finalize", decision_read_time))
+        script = (COLLECTOR_SCRIPT or (lambda f, r: {}))(fault_id, postgres_ready_endpoints)
+        upstream = fault_id == P.UPSTREAM
+        pre = script.get("pre", 3 if upstream else 0)
+        post = script.get("post", 0)
+        lines = []
+        onset = injected_at + (fired_at - injected_at) / 2
+        for i in range(pre):
+            lines.append(
+                (
+                    onset + timedelta(microseconds=i),
+                    json.dumps({"level": "error", "msg": "database connection pool exhausted"}),
+                )
+            )
+        for i in range(post):
+            lines.append(
+                (
+                    fired_at + timedelta(microseconds=i),
+                    json.dumps({"level": "error", "msg": "database error"}),
+                )
+            )
+        for i in range(script.get("tracebacks", 0 if upstream else 46)):
+            lines.append(
+                (onset + timedelta(microseconds=500 + i), "Traceback (most recent call last):")
+            )
+        lines.sort()
+        data = b"".join(f"{_stamp(t)} {x}\n".encode() for t, x in lines)
+        records, _m, _t = C.parse_records(data)
+        captured = records[:-1] if script.get("incomplete") and records else records
+        topo = [
+            C.PodState(
+                pod="orders-a",
+                uid="uid-orders-a",
+                container="orders",
+                container_id="containerd://a",
+                restart_count=0,
+                previous_container_id=None,
+            )
+        ]
+        run = C.InstanceRun(
+            pod="orders-a",
+            uid="uid-orders-a",
+            container="orders",
+            instance="current",
+            container_id="containerd://a",
+            transition="none",
+            since_time="since",
+            reads=[captured],
+            follower_bytes=len(data),
+            audit=C.AuditRead(records, len(data), False, None, False),
+        )
+        return C.dependency_evidence(
+            fault_id=fault_id,
+            runs=[run],
+            not_before=self.not_before,
+            collector_started_at=self.not_before,
+            workload_started_at=self.workload_started_at,
+            injected_at=injected_at,
+            fired_at=fired_at,
+            decision_read_time=decision_read_time,
+            finalized_at=decision_read_time,
+            since_time="since",
+            drain_bound_s=30.0,
+            drain_result="not_needed",
+            initial_topology=topo,
+            final_topology=topo,
+            reattachments=0,
+            postgres_ready_endpoints=script.get("endpoints", postgres_ready_endpoints),
+            gateway_timeout_lines=gateway_timeout_lines,
+            gateway_complete=gateway_complete,
+        )
+
+    def close(self) -> None:
+        self.calls.append(("close",))
 
 
 class Rig:
@@ -354,12 +471,23 @@ class Rig:
             image_preflight=image_preflight,
             loaded_images=loaded_images,
         )
+        # One host clock, as in production: the injector's injected_at and observed_at (the
+        # alert's fired_at) and the harness's lifecycle times come from the same clock.
+        self.wall_clock = WallClock()
+        self.injector._wall_clock = self.wall_clock
         self.executor = make_executor(executor_script)
         self.store = QualificationStore(tmp_path / "m11c")
         self.source = source
         self.rbac_calls = 0
         self.rbac = rbac or []
         self.ids = itertools.count()
+        self.collector_calls: list = []
+        self.collectors: list[FakeCollector] = []
+
+        def collector(not_before):
+            c = FakeCollector(not_before, self.collector_calls)
+            self.collectors.append(c)
+            return c
 
         def rbac_check():
             self.rbac_calls += 1
@@ -388,8 +516,9 @@ class Rig:
             bad_image_preflight=lambda: bad_image,
             infrastructure_id=lambda: infra,
             invalidation=lambda old: affected([]),
-            wall_clock=WallClock(),
+            wall_clock=self.wall_clock,
             new_id=new_id,
+            dependency_collector=collector,
         )
 
     def use_fault(self, fault_id: str) -> None:

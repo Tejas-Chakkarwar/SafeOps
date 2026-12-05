@@ -34,6 +34,7 @@ from safeops.environment.workload import (
 from safeops.experiment.qualification import inspect as I
 from safeops.experiment.qualification import protocol as P
 from safeops.experiment.qualification.bundle import (
+    BUNDLE_VERSION,
     COMMIT,
     BundleWriteError,
     SeedBundle,
@@ -74,6 +75,12 @@ from safeops.faults.injector import (
 class QualificationRefused(Exception):
     """A family can't start: an earlier family isn't qualified on the current surface, the
     family is stopped and unreviewed, the preflight didn't pass, or the surface moved."""
+
+
+class FamilyRunStopped(QualificationRefused):
+    """A family run stopped without any stop record (decision 0041 A10): the §12 gate refused
+    evidence that isn't complete before writing a gate record. ``family_state`` then reports
+    the run stopped at ``family-run:<id>``, which needs an owner review."""
 
 
 class _Stop(Exception):
@@ -165,6 +172,7 @@ class QualificationHarness:
         invalidation: Callable[[str], object],
         wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         new_id: Callable[[], uuid.UUID] = uuid.uuid4,
+        dependency_collector: Callable[[datetime], object] | None = None,
     ) -> None:
         from safeops.executor.executor import ActionExecutor
 
@@ -195,6 +203,9 @@ class QualificationHarness:
         self.invalidation = invalidation
         self.wall_clock = wall_clock
         self.new_id = new_id
+        # Decision 0041 A1: one continuous orders acquisition session per network-latency or
+        # upstream-dependency-failure seed, built at not_before (collector.OrdersCollector).
+        self.dependency_collector = dependency_collector
 
     # --- frozen values the harness relies on (refused, never adjusted, if they drift) ---------
 
@@ -288,7 +299,7 @@ class QualificationHarness:
         attempt_id = str(self.new_id())
         commit, clean = self.source()
         b: dict = {
-            "bundle_version": 1,
+            "bundle_version": BUNDLE_VERSION,
             "kind": "m11c_seed",
             "attempt_id": attempt_id,
             "family_run_id": family_run_id,
@@ -327,7 +338,7 @@ class QualificationHarness:
         checks: dict[str, dict | None] = dict.fromkeys(P.checks_for(fault_id))
         stop: _Stop | None = None
         touched = False
-        run = {"loaded": False, "fault": None, "pvc_before": None}
+        run = {"loaded": False, "fault": None, "pvc_before": None, "collector": None}
         frozen = self._frozen_problems()
         if not _on_surface(commit, clean) or (surface is not None and commit != surface):
             # Item 1: the acceptance needs the exact tested commit on a clean tree. Nothing is
@@ -344,12 +355,19 @@ class QualificationHarness:
             except Exception as exc:  # anything unclassified is the harness's, never the fault's
                 stop = _harness("harness_exception", f"{type(exc).__name__}: {exc}")
             finally:
-                if run["loaded"]:
-                    try:
-                        self.workload.stop_workload()
-                    except Exception as exc:
-                        if stop is None:
-                            stop = _env("infrastructure_failure", f"stop_workload failed: {exc}")
+                try:
+                    if run["loaded"]:
+                        try:
+                            self.workload.stop_workload()
+                        except Exception as exc:
+                            if stop is None:
+                                stop = _env(
+                                    "infrastructure_failure", f"stop_workload failed: {exc}"
+                                )
+                finally:
+                    # 0041: no follower outlives the seed, on any path (interruptions included).
+                    if run["collector"] is not None:
+                        run["collector"].close()
         if touched:
             unreadable = self._cleanup(b, checks, run["fault"], fault_id, run["pvc_before"])
             if stop is None and unreadable is not None:
@@ -379,6 +397,16 @@ class QualificationHarness:
             except I.InspectionUnavailable as exc:
                 raise _env("infrastructure_failure", f"PVC identity unreadable: {exc}") from exc
         not_before = self.wall_clock()
+        if fault_id in (P.NETWORK, P.UPSTREAM):
+            # 0041 A1, A2: the orders followers start here, from not_before, before any load.
+            if self.dependency_collector is None:
+                raise _harness("harness_exception", "no §12 dependency collector is wired")
+            collector = run["collector"] = self.dependency_collector(not_before)
+            try:
+                collector.start()
+            except I.InspectionUnavailable as exc:
+                raise _env("infrastructure_failure", f"§12 collector didn't start: {exc}") from exc
+            collector.mark_workload_started(self.wall_clock())
         try:
             run["loaded"] = True  # before the call: a lost response may still have started it
             self.workload.start_workload()
@@ -397,7 +425,7 @@ class QualificationHarness:
         b["postfault_settledness"] = settledness_record(postfault)
         self._attribute(b, fault, prefault, postfault)
         alert = self._alert(b, verification)
-        self._inspect(b, checks, fault, attempt_id, not_before)
+        self._inspect(b, checks, fault, attempt_id, not_before, alert, run["collector"])
         self._remediate(b, checks, fault, alert, steady, postfault)
 
     def _inject(self, b, fault_id, seed, attempt_id):
@@ -511,7 +539,7 @@ class QualificationHarness:
             raise _harness("component_invalid", "the emitted alert isn't a valid V4 component")
         return alert
 
-    def _inspect(self, b, checks, fault, attempt_id, not_before):
+    def _inspect(self, b, checks, fault, attempt_id, not_before, alert=None, collector=None):
         ns, fault_id = self.namespace, fault.spec.id
         ctx = self.reader_context(not_before)
         ids = I.leak_identifiers(fault, attempt_id)
@@ -529,8 +557,7 @@ class QualificationHarness:
                     ctx, self.kubectl, ns, ids
                 )
             if fault_id in (P.NETWORK, P.UPSTREAM):
-                ready = b["attribution"]["ready_endpoints"].get("postgres-svc")
-                b["distinctness_evidence"] = I.distinctness_evidence(ctx, ready)
+                self._dependency_evidence(b, fault, alert, collector, ctx)
             if fault_id == P.DB_POOL:
                 checks[P.DB_POOL_LEG_2] = {"from": "fault_verification"}
         except I.InspectionUnavailable as exc:
@@ -542,6 +569,32 @@ class QualificationHarness:
         for name in (P.INFORMATION_WALL_GATE, P.EVENT_LEAK_INSPECTION, P.DB_POOL_LEG_2):
             if name in checks and derive_check(partial, name, checks[name]) == "fail":
                 raise _fault(f"check:{name}", f"{name} failed: {checks[name]}")
+
+    def _dependency_evidence(self, b, fault, alert, collector, ctx) -> None:
+        """0033 §12's per-seed evidence (decision 0041): the immutable decision_read_time at
+        this, the existing post-alert point, the gateway's bounded presence read, then the
+        continuous orders collector finalized exactly once. Incomplete evidence is kept in the
+        bundle and stops the seed as an evidence read (InspectionUnavailable), never as a fault
+        failure."""
+        if collector is None or alert is None:
+            raise _harness("harness_exception", "§12 evidence needs its collector and alert")
+        decision_read_time = self.wall_clock()
+        ready = b["attribution"]["ready_endpoints"].get("postgres-svc")
+        gateway = I.gateway_evidence(ctx)
+        evidence = collector.finalize(
+            fault_id=fault.spec.id,
+            decision_read_time=decision_read_time,
+            injected_at=fault.injected_at,
+            fired_at=alert.fired_at,
+            postgres_ready_endpoints=ready,
+            gateway_timeout_lines=gateway["gateway_timeout_lines"],
+            gateway_complete=gateway["gateway_complete"],
+        )
+        b["distinctness_evidence"] = evidence.model_dump(mode="json")
+        if not evidence.complete:
+            raise I.InspectionUnavailable(
+                "§12 dependency evidence incomplete: " + "; ".join(evidence.incomplete_reasons)
+            )
 
     def _remediate(self, b, checks, fault, alert, steady, postfault):
         from safeops.context import IncidentRuntimeContext
@@ -721,6 +774,16 @@ class QualificationHarness:
     def distinctness_gate(self, family_run_id: str, seeds: list[SeedBundle]):
         net = [b for b in seeds if b.fault_id == P.NETWORK]
         up = [b for b in seeds if b.fault_id == P.UPSTREAM]
+        # Decision 0041 A10, defense in depth: incomplete evidence stops at seed inspection and
+        # never reaches here. If it does, refuse before any gate record is built: the record
+        # can only say PASS or FAULT_FAILURE, and incomplete evidence is neither.
+        for b in net + up:
+            if dependency_evidence(b) is None or not dependency_evidence(b).complete:
+                raise _harness(
+                    "harness_exception",
+                    f"§12 evidence of {b.fault_id} seed {b.seed} isn't complete version-2"
+                    " collector evidence; no gate record is written (decision 0041 A10)",
+                )
         conditions = evaluate_distinctness(net, up)
         holds = all(c["holds"] for c in conditions)
         commit, _ = self.source()
@@ -913,6 +976,11 @@ class QualificationHarness:
                 return self._run_family(family, run)
         except QualificationLocked as exc:
             raise QualificationRefused(str(exc)) from exc
+        except _Stop as exc:  # a stop outside any seed: no record, so the run stays incomplete
+            raise FamilyRunStopped(
+                f"{family} stopped at family-run:{run.family_run_id} ({exc.detail});"
+                " an owner review is required"
+            ) from exc
 
     def _run_family(self, family: str, run: FamilyRunRecord) -> FamilyResult:
         paths: list[str] = []
@@ -1066,29 +1134,44 @@ def _describe(fault) -> dict:
     }
 
 
-def evaluate_distinctness(net: list[SeedBundle], up: list[SeedBundle]) -> list[dict]:
-    """0033 §12's six conditions over the two faults' five seeds each. Presence and absence of
-    the predeclared evidence only: no timing threshold, no count threshold."""
+def dependency_evidence(b):
+    """A seed's version-2 §12 collector evidence (continuity.DependencyEvidence), or None for a
+    bundle without it (version 1, or not a dependency fault)."""
+    from safeops.experiment.qualification.continuity import DependencyEvidence
 
-    def ev(b) -> dict:
-        return b.distinctness_evidence or {}
+    if getattr(b, "bundle_version", 1) != 2 or not b.distinctness_evidence:
+        return None
+    return DependencyEvidence.model_validate_json(json.dumps(b.distinctness_evidence))
+
+
+def evaluate_distinctness(net: list[SeedBundle], up: list[SeedBundle]) -> list[dict]:
+    """0033 §12's six conditions over the two faults' five seeds each (decision 0041).
+
+    Conditions 3 and 6 read the continuous collector's complete evidence: a network seed is
+    "delayed" with a ready postgres endpoint, a gateway timeout line and zero qualifying database
+    failures at or after its WorkloadDegradation.fired_at; an upstream seed is "unavailable" with
+    no ready endpoint and at least one qualifying failure over not_before -> the read. fired_at
+    is an event boundary for C4 network-latency only; no numeric grace duration exists and no
+    count threshold (zero versus non-zero). The collector's operational bounds only ever stop a
+    seed as incomplete evidence. Response timing stays descriptive."""
+
+    def ev(b):
+        return dependency_evidence(b)
 
     def mech(b) -> str | None:
         return None if b.fault is None else b.fault.variant.mechanism
 
     def delayed(b) -> bool:  # the dependency present, the request timing out
         e = ev(b)
-        return (
-            isinstance(e.get("postgres_ready_endpoints"), int)
-            and e["postgres_ready_endpoints"] >= 1
-            and e.get("gateway_timeout_lines", 0) > 0
-            and e.get("database_failure_lines") == 0
-            and e.get("orders_complete") is True
-        )
+        return e is not None and e.delayed
 
     def unavailable(b) -> bool:  # no serving dependency, the connection failing
         e = ev(b)
-        return e.get("postgres_ready_endpoints") == 0 and e.get("database_failure_lines", 0) > 0
+        return e is not None and e.unavailable
+
+    def endpoints(b):
+        e = ev(b)
+        return None if e is None else e.postgres_ready_endpoints
 
     complete = len(net) == 5 and len(up) == 5
     c1 = (
@@ -1098,8 +1181,8 @@ def evaluate_distinctness(net: list[SeedBundle], up: list[SeedBundle]) -> list[d
     )
     c2 = (
         complete
-        and all((ev(b).get("postgres_ready_endpoints") or 0) >= 1 for b in net)
-        and all(ev(b).get("postgres_ready_endpoints") == 0 for b in up)
+        and all((endpoints(b) or 0) >= 1 for b in net)
+        and all(endpoints(b) == 0 for b in up)
     )
     c3 = complete and all(delayed(b) for b in net) and all(unavailable(b) for b in up)
     c4 = complete and all(derive_items(b)[5] == "pass" for b in net + up)
@@ -1123,7 +1206,7 @@ def evaluate_distinctness(net: list[SeedBundle], up: list[SeedBundle]) -> list[d
     detail = {
         1: "network-latency postgres_network_delay vs upstream set_postgres_replicas",
         2: "postgres-svc ready endpoints >= 1 under the delay, 0 when scaled to zero",
-        3: "gateway timeouts without database failures vs orders database failures",
+        3: "gateway timeouts without post-alert database failures vs orders database failures",
         4: "every seed's verification held",
         5: "no valid remediation; the no_action path on every seed",
         6: "every seed in its own predeclared class, none in the other's",
@@ -1174,6 +1257,7 @@ def build_qualification_harness(store: QualificationStore | None = None) -> Qual
     from safeops.executor.audit import JsonlExecutorAudit
     from safeops.executor.executor import ActionExecutor
     from safeops.executor.kubernetes import KubernetesReaderTransport, KubernetesWriterTransport
+    from safeops.experiment.qualification.collector import OrdersCollector
     from safeops.experiment.qualification.invalidation import affected, git_changes
     from safeops.faults.alerts import AlertGenerator
     from safeops.faults.injector import FaultInjector, default_bad_image_preflight
@@ -1220,6 +1304,10 @@ def build_qualification_harness(store: QualificationStore | None = None) -> Qual
         topology=topology,
         reader_context=lambda not_before: ToolContext(
             Kubectl(cluster, Phase.READER), topology, not_before
+        ),
+        # Decision 0041: the §12 orders collector, through safeops-reader's guarded logs stream.
+        dependency_collector=lambda not_before: OrdersCollector(
+            Kubectl(cluster, Phase.READER), cluster.namespace, not_before
         ),
         runtime_kubectl=_Lazy(lambda: Kubectl(cluster, Phase.RUNTIME)),
         residue=I.EnvironmentResidue(environment),

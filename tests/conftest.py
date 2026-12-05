@@ -294,7 +294,8 @@ def _never_reach_a_real_cluster(monkeypatch):
     `_refuse_process` (the PATCH connection through `_refuse_connection`).
 
     Constructor-bound clients. Three production clients take their runner as an argument:
-    - `Kubectl` (every kubectl process, and its API-server identity check's `docker port`);
+    - `Kubectl` (every kubectl process, and its API-server identity check's `docker port`;
+      its long-lived `kubectl logs` streamer, a `subprocess.Popen`, is wrapped the same way);
     - `ExecutorPatchClient` (the executor's identity check, then a direct HTTPS PATCH with the
       mutation-capable executor credential, never through kubectl);
     - `NodeInspector` (node checks through `docker exec`).
@@ -325,6 +326,7 @@ def _never_reach_a_real_cluster(monkeypatch):
     from safeops.environment.node import NodeInspector
 
     real_run, real_https = subprocess.run, kube_patch.https_connection
+    real_popen = subprocess.Popen
     kubectl_init = Kubectl.__init__
     patch_init = kube_patch.ExecutorPatchClient.__init__
     node_init = NodeInspector.__init__
@@ -334,6 +336,10 @@ def _never_reach_a_real_cluster(monkeypatch):
         kubectl_init(self, *args, **kwargs)
         if self._run is real_run:
             self._run = _refuse_process
+        # Decision 0041 A1: the long-lived `kubectl logs` streamer is constructor-bound too; a
+        # real Popen becomes the same counted refusal, before any process can start.
+        if self._stream is real_popen:
+            self._stream = _refuse_process
 
     @functools.wraps(patch_init)
     def guarded_patch(self, cfg, *, runner=real_run, connect=real_https, **kwargs):

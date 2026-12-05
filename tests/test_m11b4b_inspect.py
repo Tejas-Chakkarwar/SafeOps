@@ -324,7 +324,9 @@ def _logs(lines, truncated=False):
     }
 
 
-def test_the_distinctness_evidence_reads_the_testbed_s_own_messages(monkeypatch):
+def test_the_gateway_evidence_reads_the_testbed_s_own_timeout_messages(monkeypatch):
+    """Decision 0041: only the gateway half stays a bounded get_logs read (presence needs no
+    complete read); the orders half is the continuous collector (test_m11c_c4_*)."""
     from safeops import tools
 
     gateway = _logs(
@@ -334,25 +336,18 @@ def test_the_distinctness_evidence_reads_the_testbed_s_own_messages(monkeypatch)
             {"msg": "orders failed"},
         ]
     )
-    orders = _logs([{"msg": "database error"}, {"msg": "database connection pool exhausted"}])
-    monkeypatch.setattr(
-        tools, "get_logs", lambda ctx, svc, *a: gateway if svc == "gateway" else orders
-    )
-    out = I.distinctness_evidence(None, 0)
-    assert out == {
-        "postgres_ready_endpoints": 0,
-        "gateway_timeout_lines": 1,
-        "database_failure_lines": 2,
-        "orders_complete": True,
-        "gateway_complete": True,
-    }
+    seen = []
+    monkeypatch.setattr(tools, "get_logs", lambda ctx, svc, *a: seen.append(svc) or gateway)
+    assert I.gateway_evidence(None) == {"gateway_timeout_lines": 1, "gateway_complete": True}
+    assert seen == ["gateway"]  # the bounded orders read is gone
 
 
-def test_an_incomplete_orders_read_can_t_prove_an_absence(monkeypatch):
+def test_a_truncated_gateway_read_still_shows_presence(monkeypatch):
     from safeops import tools
 
-    monkeypatch.setattr(tools, "get_logs", lambda ctx, svc, *a: _logs([], truncated=True))
-    assert I.distinctness_evidence(None, 1)["orders_complete"] is False
+    lines = [{"msg": "orders unreachable", "timeout": True}]
+    monkeypatch.setattr(tools, "get_logs", lambda *a: _logs(lines, truncated=True))
+    assert I.gateway_evidence(None) == {"gateway_timeout_lines": 1, "gateway_complete": False}
 
 
 def test_the_markers_are_the_testbed_s_exact_messages():
