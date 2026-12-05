@@ -84,10 +84,14 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >
 >     **M11B is complete.** The final M11B closure (repository) SHA is the docs-only commit that records this closure, once its exact-SHA CI is green; `5c870c5` is the final reviewed implementation, not the closure commit. The controlled #4 live phase begins from the closure SHA.
 >
->     Next: #4, the final controlled cluster rebuild and live preflight; then M11C C1 -> C2 -> C3 -> C4; then M11D.
+>     Next (at M11B closure): #4, the final controlled cluster rebuild and live preflight; then M11C C1 -> C2 -> C3 -> C4; then M11D. #4 has since closed (2026-12-04, preflight `f358b65d`); see the M11C line below.
 >
 >     **Before any push:** run `make test` in a fresh clone or checkout with no `.safeops/`, plus the normal lint and policy checks.
-> - M11C live five-seed qualification: not started.
+> - M11C live five-seed qualification: in progress, stopped at C4 (all on `c455190`, infrastructure `sha256:20bb0208…5e80bf`; evidence under gitignored `data/qualification/m11c/`).
+>   - C1, C2 and C3 qualified (family runs `2a6271ae`, `35a5aec0`, `82406f58`; 20, 10 and 5 seeds, no replacements).
+>   - C4 stopped at its §12 distinctness gate (family run `d09d70db`, `gates/a670d5a7-…json`, `fault_failure`) after network-latency and upstream-dependency-failure passed 5/5 each; no calibration or db-pool seed ran. The historical stop stays as recorded.
+>   - One owner-authorized diagnostic injection (2026-12-05) found both causes: BrokenPipe tracebacks overflow the bounded orders log read, and onset `database connection pool exhausted` lines occur before the alert. It also confirmed the gate turned incomplete evidence into `fault_failure`.
+>   - Decision 0041 (draft, pending independent review) is a post-observation methodology amendment: a qualification-only orders collector shared by both classes, the network absence anchored at `WorkloadDegradation.fired_at`, incomplete evidence an environment stop. The repair isn't implemented. A shared qualification repair invalidates C1–C4 under the frozen classifier: C1–C3 requalify, then C4 after an owner `qualify-review` of the stop.
 > - M11D review and M12 handoff: not started.
 >
 > Milestone 11 itself is not complete.
