@@ -83,7 +83,16 @@ CALLS = "calls"
 RECORD = "record"
 AUDIT = "executor-audit"  # the attempt's own executor audit trail
 REJECTED = "rejected"
-OWNER_KINDS = ("isolation", "reconciliation", "unresolved", "overrun-review", "window-close")
+OWNER_KINDS = (
+    "isolation",
+    "reconciliation",
+    "unresolved",
+    "overrun-review",
+    "window-close",
+    "failure-review",
+)
+SMOKE_SUCCEEDED = "SMOKE SUCCEEDED"  # the terminal status once one attempt succeeded
+REPAIR, NO_REPAIR = "repair", "no_repair"
 
 
 def attempt_dir(root: Path, attempt_id: str) -> Path:

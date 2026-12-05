@@ -28,6 +28,8 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
+import subprocess
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -133,6 +135,36 @@ def _stat(path: Path) -> tuple:
     return (True, st.st_size, st.st_mtime_ns)
 
 
+def _ancestor(ancestry: Callable[[str], bool], sha: str | None) -> bool:
+    try:
+        return bool(sha) and ancestry(sha) is True
+    except Exception:
+        return False
+
+
+def commit_is_ancestor(sha: str, root: Path | None = None, runner=subprocess.run) -> bool:
+    """Whether ``sha`` is a full 40-hex SHA naming a real commit that is an ancestor of (or is)
+    the current HEAD. Anything unreadable is False: never a guessed history."""
+    from safeops.experiment.records import REPO_ROOT
+
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        return False
+    cwd = REPO_ROOT if root is None else root
+
+    def ok(*args: str) -> bool:
+        try:
+            proc = runner(
+                ["git", *args], cwd=cwd, capture_output=True, text=True, timeout=30, check=False
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return proc.returncode == 0
+
+    return ok("cat-file", "-e", f"{sha}^{{commit}}") and ok(
+        "merge-base", "--is-ancestor", sha, "HEAD"
+    )
+
+
 def _env_secret_in(text: str) -> bool:
     """Whether text holds the provider key from the environment. Compared in memory only:
     the key is never printed, hashed or written."""
@@ -151,6 +183,7 @@ class SmokeCoordinator:
         runner_factory: Callable[[Path, AttemptJournal], object],
         campaign_runs_dir: Callable[[], Path],
         pilot_manifest: Callable[[], Path],
+        ancestry: Callable[[str], bool],
         rate_rows: Callable[[], tuple] | None = None,
         wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         new_id: Callable[[], uuid.UUID] = uuid.uuid4,
@@ -164,6 +197,7 @@ class SmokeCoordinator:
         self.runner_factory = runner_factory
         self.campaign_runs_dir = campaign_runs_dir
         self.pilot_manifest = pilot_manifest
+        self.ancestry = ancestry  # is this full SHA an ancestor of the current HEAD?
         self.rate_rows = load_rate_cards if rate_rows is None else rate_rows
         self.wall_clock = wall_clock
         self.new_id = new_id
@@ -200,7 +234,11 @@ class SmokeCoordinator:
         return qualified_surface(self.source, self.state, self.infrastructure_id)
 
     def admission(self, state: A.SmokeState, surface: SurfaceCheck) -> list[str]:
-        return [*S.frozen_unit_problems(), *surface.problems, *state.admission_problems()]
+        return [
+            *S.frozen_unit_problems(),
+            *surface.problems,
+            *state.admission_problems(self.ancestry),
+        ]
 
     def status(self) -> dict:
         state, surface = self.scan(), self.surface()
@@ -212,6 +250,7 @@ class SmokeCoordinator:
             "families": [list(f) for f in surface.families],
         }
         out["admission_problems"] = self.admission(state, surface)
+        out["awaiting_failure_review"] = state.unreviewed_failures(self.ancestry)
         return out
 
     # --- one attempt --------------------------------------------------------------------------
@@ -538,6 +577,60 @@ class SmokeCoordinator:
             self._owner_write("overrun-review", record)
             return record
 
+    def review_failure(
+        self,
+        *,
+        attempt_id: str,
+        disposition: str,
+        repair_commit: str | None = None,
+        reason: str | None = None,
+    ) -> E.FailureReview:
+        """The owner's review of one attempt that didn't succeed (0040, second amendment B-D).
+        Refused for an unknown or successful attempt, once the smoke has succeeded, for a
+        disposition contradicting an earlier review, for a repair commit that isn't a full SHA
+        and an ancestor of the current HEAD, and for credential-shaped text. It clears only the
+        review requirement: admission still applies every other rule, and re-checks the repair
+        commit's ancestry each time."""
+        self._no_env_secret(reason or "", repair_commit or "")
+        if disposition not in (S.REPAIR, S.NO_REPAIR):
+            raise SmokeRefused(f"the disposition is {S.REPAIR} or {S.NO_REPAIR}")
+        if disposition == S.REPAIR:
+            if not re.fullmatch(r"[0-9a-f]{40}", repair_commit or ""):
+                raise SmokeRefused("a repair review names the full 40-hex repair commit")
+            if not _ancestor(self.ancestry, repair_commit):
+                raise SmokeRefused(
+                    "the repair commit isn't a commit reachable as an ancestor of the current HEAD"
+                )
+        with self.lock():
+            state = self.scan()
+            by_id = state.by_id()
+            if attempt_id not in by_id:
+                raise SmokeRefused(f"no such attempt: {attempt_id}")
+            if by_id[attempt_id].succeeded:
+                raise SmokeRefused("that attempt succeeded: there is no failure to review")
+            if state.smoke_succeeded:
+                raise SmokeRefused(f"{S.SMOKE_SUCCEEDED}: no further attempt will follow")
+            earlier = {r.disposition for r in state.failure_reviews if r.attempt_id == attempt_id}
+            if earlier - {disposition}:
+                raise SmokeRefused(
+                    f"attempt {attempt_id} was already reviewed as {sorted(earlier)}"
+                )
+            try:
+                record = E.FailureReview(
+                    kind="m11d_failure_review",
+                    format_version=E.FORMAT_VERSION,
+                    review_id=str(self.new_id()),
+                    at=self.wall_clock(),
+                    attempt_id=attempt_id,
+                    disposition=disposition,
+                    repair_commit=repair_commit if disposition == S.REPAIR else None,
+                    reason=reason if disposition == S.NO_REPAIR else None,
+                )
+            except ValueError as exc:
+                raise SmokeRefused(f"invalid failure review: {exc}") from exc
+            self._owner_write("failure-review", record)
+            return record
+
     def close_window(self, *, note: str) -> E.WindowClose:
         """The smoke window's formal end (0040 B): its end time recorded; no attempt after it."""
         self._no_env_secret(note)
@@ -722,6 +815,7 @@ def build_smoke_coordinator(root: Path | None = None) -> SmokeCoordinator:
         runner_factory=production_runner,
         campaign_runs_dir=lambda: records.RUNS_DIR,
         pilot_manifest=lambda: manifest_path(cluster.state_dir),
+        ancestry=commit_is_ancestor,
     )
 
 

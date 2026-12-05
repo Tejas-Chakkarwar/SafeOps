@@ -75,6 +75,9 @@ NEVER_EXERCISED: tuple[tuple[str, str], ...] = (
     ("safeops/experiment/replay.py", "Phase-A replay"),
     ("safeops/experiment/sequence.py", "Phase-A run sequence"),
     ("safeops/experiment/consistency.py", "Phase-A read-path check"),
+    # The M11D smoke driver and its accounting (decision 0040, second owner amendment E): M11D
+    # only; no M11C module imports it (a fresh-subprocess test pins the boundary).
+    ("safeops/experiment/smoke/*", "the M11D smoke driver and its accounting"),
     ("config/pricing.yaml", "provider pricing"),
     ("config/gate_weights.yaml", "the Phase-A gate"),
     ("config/conflict_rules.yaml", "the Phase-A features"),

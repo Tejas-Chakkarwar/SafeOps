@@ -10529,9 +10529,10 @@ kills = [
     "tests/test_m11b4c_smoke.py::test_a_dirty_tree_is_refused",
 ]
 old = '''
-        return [*S.frozen_unit_problems(), *surface.problems, *state.admission_problems()]'''
+            *surface.problems,
+'''
 new = '''
-        return [*S.frozen_unit_problems(), *state.admission_problems()]'''
+'''
 
 [[mutant]]
 id = "M11B4C-9"
@@ -11043,7 +11044,7 @@ kills = [
     "tests/test_m11b4c_accounting.py::test_an_attempt_above_the_reservation_is_recorded_whole_and_blocks_until_reviewed",
 ]
 old = '''
-        if unreviewed:'''
+        if overrun:'''
 new = '''
         if False:'''
 
@@ -11522,9 +11523,382 @@ old = '''
         return _no_secret(v, "note")
 
 
-OWNER_MODELS'''
+class FailureReview'''
 new = '''
         return v
 
 
-OWNER_MODELS'''
+class FailureReview'''
+
+[[mutant]]
+id = "M11B4C-83"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a successful smoke is terminal"
+kills = [
+    "tests/test_m11b4c_review2.py::test_a_successful_natural_no_action_smoke_is_terminal_whatever_the_budget",
+    "tests/test_m11b4c_review2.py::test_a_successful_action_smoke_is_terminal",
+]
+old = '''
+        if self.smoke_succeeded:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-84"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a successful natural no_action is terminal too"
+kills = [
+    "tests/test_m11b4c_review2.py::test_a_successful_natural_no_action_smoke_is_terminal_whatever_the_budget",
+]
+old = '''
+        return any(a.succeeded for a in self.attempts)'''
+new = '''
+        return any(a.succeeded and a.close.criteria[3].status != "not_applicable" for a in self.attempts)'''
+
+[[mutant]]
+id = "M11B4C-85"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "an unsuccessful attempt needs a failure review"
+kills = [
+    "tests/test_m11b4c_review2.py::test_an_unsuccessful_close_needs_a_failure_review_and_no_repair_clears_only_that",
+]
+old = '''
+        if unreviewed:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-86"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a provider-reconciled crashed attempt needs a failure review"
+kills = [
+    "tests/test_m11b4c_smoke.py::test_a_crashed_attempt_is_reconciled_by_the_owner_without_a_fabricated_close",
+]
+old = '''
+            if a.succeeded:
+                continue'''
+new = '''
+            if a.succeeded or a.source == S.SOURCE_PROVIDER:
+                continue'''
+
+[[mutant]]
+id = "M11B4C-87"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a failure review never clears UNRECONCILED"
+kills = [
+    "tests/test_m11b4c_review2.py::test_a_failure_review_never_clears_unreconciled",
+]
+old = '''open_ = [a.attempt_id for a in self.attempts if a.state == S.UNRECONCILED]'''
+new = '''open_ = [a.attempt_id for a in self.attempts if a.state == S.UNRECONCILED and not any(r.attempt_id == a.attempt_id for r in self.failure_reviews)]'''
+
+[[mutant]]
+id = "M11B4C-88"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a failure review never clears UNRESOLVED"
+kills = [
+    "tests/test_m11b4c_review2.py::test_a_failure_review_never_clears_unresolved",
+]
+old = '''
+        if self.terminal:'''
+new = '''
+        if self.terminal and not self.failure_reviews:'''
+
+[[mutant]]
+id = "M11B4C-89"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a failure review never clears malformed evidence"
+kills = [
+    "tests/test_m11b4c_review2.py::test_a_failure_review_never_clears_malformed_evidence",
+]
+old = '''
+        if self.problems:'''
+new = '''
+        if self.problems and not self.failure_reviews:'''
+
+[[mutant]]
+id = "M11B4C-90"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a failure review never clears an overrun"
+kills = [
+    "tests/test_m11b4c_review2.py::test_a_failure_review_never_clears_an_overrun",
+]
+old = '''
+        if overrun:'''
+new = '''
+        if overrun and not self.failure_reviews:'''
+
+[[mutant]]
+id = "M11B4C-91"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "a failure review never bypasses the M11C surface"
+kills = [
+    "tests/test_m11b4c_review2.py::test_an_unsuccessful_close_needs_a_failure_review_and_no_repair_clears_only_that",
+]
+old = '''
+            *surface.problems,
+'''
+new = '''
+            *([] if state.failure_reviews else surface.problems),
+'''
+
+[[mutant]]
+id = "M11B4C-92"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "a repair commit is never short"
+kills = [
+    "tests/test_m11b4c_review2.py::test_a_repair_review_needs_a_full_hex_commit",
+]
+old = '''if not re.fullmatch(r"[0-9a-f]{40}", repair_commit or ""):'''
+new = '''if not re.fullmatch(r"[0-9a-f]{7,40}", repair_commit or ""):'''
+
+[[mutant]]
+id = "M11B4C-93"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "a repair commit is hex"
+kills = [
+    "tests/test_m11b4c_review2.py::test_a_repair_review_needs_a_full_hex_commit",
+]
+old = '''if not re.fullmatch(r"[0-9a-f]{40}", repair_commit or ""):'''
+new = '''if not re.fullmatch(r"[0-9a-zA-Z ]{40}", repair_commit or ""):'''
+
+[[mutant]]
+id = "M11B4C-94"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "a repair commit must be an ancestor when written"
+kills = [
+    "tests/test_m11b4c_review2.py::test_a_repair_commit_that_isn_t_an_ancestor_of_head_is_refused",
+]
+old = '''
+            if not _ancestor(self.ancestry, repair_commit):'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M11B4C-95"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a repair commit's ancestry is re-checked at admission"
+kills = [
+    "tests/test_m11b4c_review2.py::test_ancestry_is_rechecked_at_every_admission",
+]
+old = '''
+        return ancestry(sha) is True'''
+new = '''
+        return True'''
+
+[[mutant]]
+id = "M11B4C-96"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "a successful attempt accepts no failure review (write)"
+kills = [
+    "tests/test_m11b4c_review2.py::test_no_owner_record_reopens_a_successful_smoke",
+]
+old = '''
+            if by_id[attempt_id].succeeded:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M11B4C-97"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "a successful attempt accepts no failure review (scan)"
+kills = [
+    "tests/test_m11b4c_review2.py::test_a_persisted_review_of_a_successful_attempt_is_contradictory",
+]
+old = '''
+            state.problems.append(f"failure review {r.review_id} names a successful attempt")'''
+new = '''
+            pass'''
+
+[[mutant]]
+id = "M11B4C-98"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "an unknown attempt accepts no failure review (write)"
+kills = [
+    "tests/test_m11b4c_review2.py::test_a_failure_review_of_an_unknown_attempt_is_refused",
+]
+old = '''
+            if attempt_id not in by_id:
+                raise SmokeRefused(f"no such attempt: {attempt_id}")'''
+new = '''
+            if attempt_id not in by_id:
+                return None'''
+
+[[mutant]]
+id = "M11B4C-99"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "an unknown attempt accepts no failure review (scan)"
+kills = [
+    "tests/test_m11b4c_review2.py::test_a_failure_review_of_an_unknown_attempt_is_refused",
+]
+old = '''
+            state.problems.append(f"failure review {r.review_id} names an unknown attempt")'''
+new = '''
+            pass'''
+
+[[mutant]]
+id = "M11B4C-100"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "contradictory failure reviews fail closed on scan"
+kills = [
+    "tests/test_m11b4c_review2.py::test_contradictory_dispositions_are_refused_and_fail_closed_on_disk",
+]
+old = '''
+        if len(kinds) > 1:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11B4C-101"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "contradictory failure reviews are refused when written"
+kills = [
+    "tests/test_m11b4c_review2.py::test_contradictory_dispositions_are_refused_and_fail_closed_on_disk",
+]
+old = '''
+            if earlier - {disposition}:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M11B4C-102"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "no failure review once the smoke succeeded"
+kills = [
+    "tests/test_m11b4c_review2.py::test_a_failed_attempt_can_t_be_reviewed_once_the_smoke_succeeded",
+]
+old = '''
+            if state.smoke_succeeded:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M11B4C-103"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "ancestry is git's merge-base, not mere existence"
+kills = [
+    "tests/test_m11b4c_review2.py::test_commit_is_ancestor_reads_the_real_history",
+]
+old = '''"merge-base", "--is-ancestor", sha, "HEAD"'''
+new = '''"cat-file", "-e", sha'''
+
+[[mutant]]
+id = "M11B4C-104"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "the production coordinator checks ancestry with git"
+kills = [
+    "tests/test_m11b4c_review2.py::test_the_production_coordinator_checks_ancestry_with_git",
+]
+old = '''
+        ancestry=commit_is_ancestor,'''
+new = '''
+        ancestry=lambda sha: True,'''
+
+[[mutant]]
+id = "M11B4C-105"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/evidence.py"
+guard = "a no_repair review needs its reason"
+kills = [
+    "tests/test_m11b4c_review2.py::test_an_invalid_failure_review_is_refused",
+]
+old = '''
+        elif self.repair_commit is not None or not (self.reason or "").strip():'''
+new = '''
+        elif self.repair_commit is not None:'''
+
+[[mutant]]
+id = "M11B4C-106"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/smoke/evidence.py"
+guard = "a failure-review reason refuses credential shapes"
+kills = [
+    "tests/test_m11b4c_review2.py::test_an_invalid_failure_review_is_refused",
+]
+old = '''
+        if self.reason is not None:
+            _no_secret'''
+new = '''
+        if False:
+            _no_secret'''
+
+[[mutant]]
+id = "M11B4C-107"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/qualification/invalidation.py"
+guard = "smoke-only changes don't invalidate M11C"
+kills = [
+    "tests/test_m11b4c_review2.py::test_every_smoke_module_is_classified_as_never_exercised",
+    "tests/test_m11b4c_review2.py::test_a_smoke_only_repair_carries_the_qualification_forward",
+]
+old = '''
+    ("safeops/experiment/smoke/*", "the M11D smoke driver and its accounting"),'''
+new = ''''''
+
+[[mutant]]
+id = "M11B4C-108"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/cli.py"
+guard = "safeops.cli doesn't import the smoke package at import time"
+kills = [
+    "tests/test_m11b4c_review2.py::test_neither_the_cli_nor_any_qualification_module_loads_the_smoke_package",
+]
+old = '''
+import typer
+'''
+new = '''
+import typer
+
+import safeops.experiment.smoke.protocol  # noqa: F401
+'''
+
+[[mutant]]
+id = "M11B4C-109"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/qualification/state.py"
+guard = "no qualification module imports the smoke package"
+kills = [
+    "tests/test_m11b4c_review2.py::test_neither_the_cli_nor_any_qualification_module_loads_the_smoke_package",
+]
+old = '''
+import contextlib
+'''
+new = '''
+import contextlib
+
+import safeops.experiment.smoke.protocol  # noqa: F401
+'''
+
+[[mutant]]
+id = "M11B4C-110"
+source = "0040 second owner amendment M11B-4c"
+target = "safeops/experiment/records.py"
+guard = "the smoke record is is_pilot_run = true"
+kills = [
+    "tests/test_m11b4c_review2.py::test_the_smoke_record_is_a_pre_freeze_pilot_run_kept_out_of_the_campaign",
+]
+old = '''
+        is_pilot_run: bool = True,'''
+new = '''
+        is_pilot_run: bool = False,'''

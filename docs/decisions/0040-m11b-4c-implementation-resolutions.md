@@ -157,3 +157,57 @@ An adversarial review of the review candidate (`f364004`) found seven issues, fi
    - No smoke-specific value is invented for a V4 field: V4 is unchanged.
 
 **Tests:** in `tests/test_m11b4c_smoke.py` and `tests/test_m11b4c_accounting.py`, the review-fix sections. **Mutants:** `scripts/mutants.toml`, source "0040 review".
+
+## Second owner amendment, 2026-12-04: terminal success, failure review, Readings 2 and 13
+
+These are **owner resolutions approved by Tejas Chakkarwar on 2026-12-04**, given after the independent review of `e48ee41`, before any smoke attempt, M11C data or cluster rebuild. They are implementation and procedure resolutions within 0033 §A1/§A6, not new scientific or accounting semantics. 0033–0039 are unchanged. The original readings above are kept as written; this amendment records their status.
+
+**A. A successful smoke is terminal.**
+- 0033 §A1 requires one authentic M11D smoke record. Once the persisted evidence holds any attempt with a valid close whose evidence-derived result is `succeeded = true` (its criteria re-derived from stored evidence without contradiction), the M11D smoke is complete.
+- No further attempt is admitted, whatever budget remains. Status reports `SMOKE SUCCEEDED`.
+- There is no rerun because the authentic run naturally produced `no_action`, an escalation, a blocked proposal or no executor call, when the frozen criteria still make it successful.
+- No overrun review, isolation declaration or provider reconciliation reopens it, and no failure review may be written once it is complete. A window-close record isn't created or required by success: window-close semantics are unchanged.
+
+**B. The failure-review boundary.**
+- Every attempt that didn't succeed needs an append-only owner failure review (`owner/failure-review/`, `safeops smoke-review-failure`) before another attempt may be considered. That covers:
+  - a valid close with `succeeded = false`;
+  - an unsuccessful runtime, provider or pre-agent close;
+  - an opened or crashed attempt, including one later reconciled from provider records to RECONCILED with source provider.
+- A review names exactly one known attempt with one disposition:
+  - `repair`, naming the reviewed repair commit;
+  - `no_repair`, with the owner's non-secret reason.
+  Free text refuses credential shapes. Contradictory dispositions for one attempt are refused, and are contradictory evidence if found on disk.
+- A review clears only "this failed attempt has not been reviewed". It never clears or overrides:
+  - UNRECONCILED, UNRESOLVED or cap exhaustion;
+  - malformed or contradictory evidence;
+  - a missing or invalid isolation declaration;
+  - the $1.00 cap, PARTIAL ≥ $1.00 or an unreviewed overrun;
+  - M11C surface invalidation, a dirty tree or a HEAD not qualified for C1–C4;
+  - an invalid repair commit;
+  - terminal success.
+- A raw open UNRECONCILED attempt stays blocked by the accounting rule whatever its review says. There is no force option.
+- A `repair` review doesn't make an attempt admissible by itself. The repair still goes through B-4b's §20.3/§A1 invalidation: affected families must requalify, and the current clean HEAD must again be QUALIFIED for C1–C4.
+
+**C. The repair commit.**
+- A `repair` review's commit must be exactly 40 lowercase hex characters naming a real commit that is an ancestor of, or is, the current HEAD (`git cat-file -e <sha>^{commit}`, then `git merge-base --is-ancestor <sha> HEAD`).
+- It is checked when the review is written, and again at every admission scan; validity at writing is never trusted later. Refused:
+  - a short SHA, or arbitrary 40-character text;
+  - a commit only on another branch;
+  - a commit no longer in the current history.
+- Anything unreadable fails.
+
+**D. No review of a successful or unknown attempt.** A failure review naming a successful attempt or an unknown attempt is refused when written. If one is found during a scan, the evidence is contradictory: admission fails closed.
+
+**E. Reading 2 (§6.2), confirmed: `safeops/experiment/smoke/` is code M11C never exercised.**
+- The smoke package is M11D-only. 0033 §A1's frozen exception applies: a change confined to it doesn't invalidate M11C qualification.
+- B-4b's invalidation table classifies `safeops/experiment/smoke/*` under "code M11C never exercised", replacing the shared-by-default entries. No other B-4b invalidation semantics change. A change to an M11C-exercised shared or family surface still invalidates exactly as before.
+- **The import boundary is pinned.** A fresh-subprocess test imports `safeops.cli` and every `safeops.experiment.qualification` module, then asserts that no `safeops.experiment.smoke` module is in `sys.modules`. It must be a fresh process because pytest's own process has already imported the smoke modules. The smoke imports in `safeops/cli.py` stay lazy, inside the smoke command handlers; a top-level smoke import in the CLI, or in any qualification module, fails that test.
+
+**F. Reading 13 (review amendment 7), confirmed: `is_pilot_run = true`.**
+- The M11D smoke's RunRecordV4 keeps `is_pilot_run = true`. Per the provenance semantics and decision 0031, that means "before the Milestone 14 freeze, excluded from the campaign and final dataset until the freeze", which is correct for the qualification smoke.
+- It doesn't place the smoke in the historical M10 pilot accounting dataset. The smoke is kept out of that structurally: it is never written to `data/runs/`, never added to the pilot manifest, and its evidence stays under `data/qualification/m11d/v4-smoke/`. Criterion 13 proves both.
+- No code changes for this reading.
+
+**Reading status.** §6 readings 2 and 13 are **confirmed** by this amendment. Readings 1 and 3–12 stay open for the owner's confirmation before the first smoke attempt.
+
+**Tests:** `tests/test_m11b4c_review2.py`, plus the reworked B-4c tests: an attempt is followed by another only after an unsuccessful close and its owner failure review. **Mutants:** `scripts/mutants.toml`, source "0040 second owner amendment".

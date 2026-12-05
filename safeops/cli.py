@@ -497,6 +497,28 @@ def smoke_review_overrun(
     typer.echo(f"overrun review {record.review_id} recorded")
 
 
+@app.command("smoke-review-failure")
+def smoke_review_failure(
+    attempt: Annotated[str, typer.Option("--attempt", help="the attempt that didn't succeed")],
+    disposition: Annotated[str, typer.Option("--disposition", help="repair or no_repair")],
+    repair_commit: Annotated[
+        str | None, typer.Option("--repair-commit", help="repair: the full 40-hex commit")
+    ] = None,
+    reason: Annotated[
+        str | None, typer.Option("--reason", help="no_repair: why no repair is required")
+    ] = None,
+) -> None:
+    """Record the owner's review of an attempt that didn't succeed. It clears only the review
+    requirement; every accounting, surface, budget and requalification rule still applies."""
+    try:
+        record = _smoke().review_failure(
+            attempt_id=attempt, disposition=disposition, repair_commit=repair_commit, reason=reason
+        )
+    except _smoke_errors() as exc:
+        _fail("smoke-review-failure", str(exc), EXIT_SMOKE)
+    typer.echo(f"failure review {record.review_id} recorded for {attempt} ({disposition})")
+
+
 @app.command("smoke-close-window")
 def smoke_close_window(note: Annotated[str, typer.Option("--note")]) -> None:
     """Close the smoke's isolation window: its end is recorded and no attempt starts after it."""

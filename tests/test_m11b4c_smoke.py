@@ -33,7 +33,9 @@ from tests.m11b4c_fakes import (
     SmokeRig,
     bad_request,
     build_qualified,
+    fail_parse,
     no_action,
+    review,
     tool_use,
     usage,
     valid_action,
@@ -114,6 +116,7 @@ def test_the_smoke_commands_take_no_override_option() -> None:
         "smoke-close-window",
         "smoke-declare-isolation",
         "smoke-reconcile",
+        "smoke-review-failure",
         "smoke-review-overrun",
         "smoke-status",
         "smoke-unresolved",
@@ -214,9 +217,14 @@ def test_another_infrastructure_baseline_is_refused(rig) -> None:
 
 
 def test_a_repair_that_invalidates_a_family_refuses_the_next_attempt(rig) -> None:
+    rig.mutate = fail_parse
     rig.script(no_action())
-    rig.coordinator.attempt()
-    # A smoke-driven repair lands on a new HEAD; B-4b's invalidation says it touches C2.
+    failed = rig.coordinator.attempt()
+    rig.mutate = None
+    # A smoke-driven repair lands on a new HEAD, reviewed by the owner as that repair; B-4b's
+    # invalidation says the change touches C2.
+    rig.ancestors.add("d" * 40)
+    review(rig, failed.attempt_id, "repair", repair_commit="d" * 40)
     rig.surface.source = ("d" * 40, True)
     rig.surface.changed = frozenset({"C2"})
     rig.script(no_action())
@@ -499,6 +507,12 @@ def test_a_crashed_attempt_is_reconciled_by_the_owner_without_a_fabricated_close
     assert not a.closed and not (adir / S.CLOSE).exists()  # no close fabricated
     assert {p: p.read_bytes() for p in adir.rglob("*") if p.is_file()} == before  # preserved
     assert rig.state().reconciled_cumulative == Decimal("0.10")
+    # Reconciled, but it didn't succeed: the owner's failure review is still required.
+    rig.script(no_action())
+    with pytest.raises(C.SmokeRefused, match="failure review") as refused:
+        rig.new_coordinator().attempt()
+    assert "UNRECONCILED" not in str(refused.value)
+    review(rig, crashed)
     # The next admission follows the normal rules, then succeeds.
     rig.script(no_action())
     result = rig.new_coordinator().attempt()
@@ -741,9 +755,12 @@ def test_no_smoke_or_accounting_value_reaches_the_agent(rig) -> None:
         usage_inspectable=True,
         note="",
     )
-    rig.script(tool_use(1, usage(31_337)), no_action())  # an overrun: $0.31337
+    rig.mutate = fail_parse  # an unsuccessful overrun: $0.31337
+    rig.script(tool_use(1, usage(31_337)), no_action())
     first = rig.coordinator.attempt()
+    rig.mutate = None
     rig.new_coordinator().review_overrun(attempt_ids=[first.attempt_id], note="reviewed")
+    review(rig, first.attempt_id)
     rig.script(tool_use(1), tool_use(2), no_action())
     second = rig.new_coordinator().attempt()
     state = rig.state()

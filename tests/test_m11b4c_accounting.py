@@ -29,7 +29,9 @@ from tests.m11b4c_fakes import (
     answer,
     bad_request,
     build_qualified,
+    fail_parse,
     no_action,
+    review,
     tool_use,
     usage,
 )
@@ -62,16 +64,26 @@ def rig(tmp_path, qualified_m11c):
 
 
 def spend(rig, output_tokens: int):
-    """One closed attempt whose only call costs exactly output_tokens x $10/M (no input)."""
+    """One closed, unsuccessful attempt (a parse failure after one real response) whose only call
+    costs exactly output_tokens x $10/M, then the owner's no_repair failure review, so the next
+    attempt depends on the accounting rules alone."""
+    rig.mutate = fail_parse
     rig.script(answer(proposal(), usage(output_tokens, inp=0)))
-    return rig.new_coordinator().attempt()
+    result = rig.new_coordinator().attempt()
+    rig.mutate = None
+    assert not result.close.succeeded
+    review(rig, result.attempt_id)
+    return result
 
 
-def crash(rig) -> str:
+def crash(rig, reviewed: bool = True) -> str:
     rig.script(SimulatedKill())
     with pytest.raises(SimulatedKill):
         rig.new_coordinator().attempt()
-    return rig.state().attempts[-1].attempt_id
+    attempt_id = rig.state().attempts[-1].attempt_id
+    if reviewed:
+        review(rig, attempt_id)
+    return attempt_id
 
 
 def reconcile(rig, ids, amount: str):
@@ -180,7 +192,10 @@ def test_a_provider_reconciliation_resolves_an_unreconciled_attempt(rig) -> None
     b = rig.state().attempts[0]
     assert (b.state, b.source) == (S.RECONCILED, S.SOURCE_PROVIDER)
     assert b.close.accounting.known_cost_label == S.PARTIAL  # the PARTIAL evidence is kept
-    assert rig.state().reconciled_cumulative == Decimal("0.06") and problems(rig) == []
+    assert rig.state().reconciled_cumulative == Decimal("0.06")
+    assert any("failure review" in p for p in problems(rig))  # it didn't succeed
+    review(rig, a.attempt_id)
+    assert problems(rig) == []
 
 
 # --- the budget -----------------------------------------------------------------------------------
@@ -445,8 +460,11 @@ def test_a_fresh_coordinator_reaches_the_same_state_in_any_listing_order(rig, mo
 
 def test_the_scan_never_trusts_process_memory(rig) -> None:
     coordinator = rig.coordinator
+    rig.mutate = fail_parse
     rig.script(no_action())
-    coordinator.attempt()
+    first = coordinator.attempt()  # unsuccessful, then reviewed by the owner
+    rig.mutate = None
+    review(rig, first.attempt_id)
     crash(rig)  # another process's attempt, crashed
     rig.script(no_action())
     with pytest.raises(C.SmokeRefused, match="UNRECONCILED"):

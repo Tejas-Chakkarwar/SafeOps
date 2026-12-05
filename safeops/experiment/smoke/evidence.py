@@ -359,12 +359,39 @@ class WindowClose(_Evidence):
         return _no_secret(v, "note")
 
 
+class FailureReview(_Evidence):
+    """The owner's review of one attempt that didn't succeed (0040, second owner amendment B-D):
+    `repair` names the reviewed repair commit (a full SHA that must be an ancestor of HEAD, checked
+    when written and again at every admission); `no_repair` says, in non-secret text, why no code
+    or configuration repair is required. It clears only the review requirement."""
+
+    kind: Literal["m11d_failure_review"]
+    review_id: AttemptId
+    at: AwareDatetime
+    attempt_id: AttemptId
+    disposition: Literal["repair", "no_repair"]
+    repair_commit: Commit | None
+    reason: Text | None
+
+    @model_validator(mode="after")
+    def _disposition(self) -> FailureReview:
+        if self.disposition == "repair":
+            if self.repair_commit is None or self.reason is not None:
+                raise ValueError("a repair review names its full repair commit, and only that")
+        elif self.repair_commit is not None or not (self.reason or "").strip():
+            raise ValueError("a no_repair review gives its reason, and no commit")
+        if self.reason is not None:
+            _no_secret(self.reason, "reason")
+        return self
+
+
 OWNER_MODELS: dict[str, type[_Evidence]] = {
     "isolation": IsolationDeclaration,
     "reconciliation": ProviderReconciliation,
     "unresolved": UnresolvedRecord,
     "overrun-review": OverrunReview,
     "window-close": WindowClose,
+    "failure-review": FailureReview,
 }
 OWNER_ID_FIELD = {
     "isolation": "declaration_id",
@@ -372,6 +399,7 @@ OWNER_ID_FIELD = {
     "unresolved": "unresolved_id",
     "overrun-review": "review_id",
     "window-close": "close_id",
+    "failure-review": "review_id",
 }
 
 

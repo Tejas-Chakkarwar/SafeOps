@@ -197,10 +197,16 @@ class AttemptState:
     label: str | None = None
     reconciliation_id: str | None = None
     reasons: list[str] = field(default_factory=list)
+    verified: bool = True  # its evidence raised no problem (the close re-derives cleanly)
 
     @property
     def closed(self) -> bool:
         return self.close is not None
+
+    @property
+    def succeeded(self) -> bool:
+        """A valid close whose evidence-derived result is success (0033 §A1)."""
+        return self.close is not None and self.close.succeeded and self.verified
 
 
 @dataclass
@@ -213,6 +219,7 @@ class SmokeState:
     unresolved_records: list[E.UnresolvedRecord]
     reviews: list[E.OverrunReview]
     window_closes: list[E.WindowClose]
+    failure_reviews: list[E.FailureReview] = field(default_factory=list)
     reconciled_cumulative: Decimal = Decimal(0)
     overruns: list[tuple[frozenset, Decimal, bool]] = field(default_factory=list)
 
@@ -236,17 +243,44 @@ class SmokeState:
             or self.reconciled_cumulative + S.RESERVATION_USD > S.CAP_USD
         )
 
+    @property
+    def smoke_succeeded(self) -> bool:
+        """One authentic successful smoke completes M11D's smoke: terminal (0033 §A1)."""
+        return any(a.succeeded for a in self.attempts)
+
     def by_id(self) -> dict[str, AttemptState]:
         return {a.attempt_id: a for a in self.attempts}
+
+    def unreviewed_failures(self, ancestry: Callable[[str], bool]) -> list[str]:
+        """Attempts that didn't succeed and have no satisfying owner failure review. A `repair`
+        review satisfies only while its commit is a full SHA and an ancestor of the current HEAD,
+        re-checked here, every time; `no_repair` satisfies by itself. Nothing else is cleared."""
+        out = []
+        for a in self.attempts:
+            if a.succeeded:
+                continue
+            reviews = [r for r in self.failure_reviews if r.attempt_id == a.attempt_id]
+            if not any(_review_holds(r, ancestry) for r in reviews):
+                out.append(a.attempt_id)
+        return out
 
     def identifier(self) -> str | None:
         ids = {a.opened.isolation_identifier for a in self.attempts}
         return next(iter(ids)) if len(ids) == 1 else None
 
-    def admission_problems(self) -> list[str]:
-        """§A6's admission rule and §A1's overrun stop, from this state alone. Every failing
-        condition is reported, none short-circuits."""
+    def admission_problems(self, ancestry: Callable[[str], bool]) -> list[str]:
+        """§A6's admission rule, §A1's overrun stop, the terminal success and the owner
+        failure-review boundary. Every failing condition is reported, none short-circuits, and
+        none clears another."""
         p = []
+        if self.smoke_succeeded:
+            done = [a.attempt_id for a in self.attempts if a.succeeded]
+            p.append(
+                f"{S.SMOKE_SUCCEEDED}: the M11D smoke is complete ({done}); no further attempt"
+            )
+        unreviewed = self.unreviewed_failures(ancestry)
+        if unreviewed:
+            p.append(f"attempts that didn't succeed await an owner failure review: {unreviewed}")
         if self.problems:
             p.append(
                 f"smoke evidence is malformed or contradictory: {'; '.join(self.problems[:5])}"
@@ -262,15 +296,27 @@ class SmokeState:
             p.append(f"UNRECONCILED attempts block every further attempt: {open_}")
         if self.partial_exhausts:
             p.append("a PARTIAL known cost is at or above $1.00: the cap is exhausted (§A6)")
-        unreviewed = [sorted(ids) for ids, _, reviewed in self.overruns if not reviewed]
-        if unreviewed:
-            p.append(f"an amount above the $0.25 reservation awaits owner review: {unreviewed}")
+        overrun = [sorted(ids) for ids, _, reviewed in self.overruns if not reviewed]
+        if overrun:
+            p.append(f"an amount above the $0.25 reservation awaits owner review: {overrun}")
         if self.reconciled_cumulative + S.RESERVATION_USD > S.CAP_USD:
             p.append(
                 f"reconciled cumulative {self.reconciled_cumulative} + reservation"
                 f" {S.RESERVATION_USD} exceeds the cap {S.CAP_USD}"
             )
         return p
+
+
+def _review_holds(review: E.FailureReview, ancestry: Callable[[str], bool]) -> bool:
+    if review.disposition == S.NO_REPAIR:
+        return True
+    sha = review.repair_commit or ""
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        return False
+    try:
+        return ancestry(sha) is True
+    except Exception:  # an unreadable history never satisfies a repair review
+        return False
 
 
 def _bounded(text: str) -> str:
@@ -410,6 +456,7 @@ def _attempt(root: Path, adir: Path, rate_rows, problems, notes) -> AttemptState
     for p in _entries(adir):
         if p.name not in expected and not (p.name.startswith(".") and p.name.endswith(".tmp")):
             problems.append(f"{attempt_id}: unexpected entry {p.name}")
+    before = len(problems)
     rows, complete, reasons = _read_journal(adir, attempt_id, problems)
     if _entries(adir / S.REJECTED):
         reasons.append("a close failed to persist (kept under rejected/)")
@@ -442,6 +489,7 @@ def _attempt(root: Path, adir: Path, rate_rows, problems, notes) -> AttemptState
             path, record = _check_record(root, adir, close, rows, problems, notes)
         if close.run_record is None or record is not None:
             _rederive(root, adir, opened, rows, close, path, record, problems)
+    a.verified = len(problems) == before
     return a
 
 
@@ -499,10 +547,29 @@ def scan(root: Path, rate_rows: Callable[[], tuple]) -> SmokeState:
         unresolved_records=owner["unresolved"],
         reviews=owner["overrun-review"],
         window_closes=owner["window-close"],
+        failure_reviews=owner["failure-review"],
     )
     _isolation(state, owner["isolation"])
     _resolve(state)
+    _check_failure_reviews(state)
     return state
+
+
+def _check_failure_reviews(state: SmokeState) -> None:
+    """A failure review names one known attempt that didn't succeed, with one disposition. Any
+    other review on disk is contradictory evidence: fail closed (0040, second amendment D)."""
+    by_id = state.by_id()
+    dispositions: dict[str, set[str]] = {}
+    for r in state.failure_reviews:
+        a = by_id.get(r.attempt_id)
+        if a is None:
+            state.problems.append(f"failure review {r.review_id} names an unknown attempt")
+        elif a.succeeded:
+            state.problems.append(f"failure review {r.review_id} names a successful attempt")
+        dispositions.setdefault(r.attempt_id, set()).add(r.disposition)
+    for attempt_id, kinds in sorted(dispositions.items()):
+        if len(kinds) > 1:
+            state.problems.append(f"attempt {attempt_id} has contradictory failure reviews")
 
 
 def _isolation(state: SmokeState, declarations: list[E.IsolationDeclaration]) -> None:
@@ -627,6 +694,7 @@ def summary(state: SmokeState) -> dict:
                 "amount_usd": None if a.amount is None else E.usd_text(a.amount),
                 "label": a.label,
                 "closed": a.closed,
+                "succeeded": a.succeeded,
                 "reasons": a.reasons,
             }
             for a in state.attempts
@@ -635,6 +703,8 @@ def summary(state: SmokeState) -> dict:
         "cap_usd": E.usd_text(S.CAP_USD),
         "reservation_usd": E.usd_text(S.RESERVATION_USD),
         "terminal_unresolved": state.terminal,
+        "smoke_succeeded": state.smoke_succeeded,
+        "terminal": S.SMOKE_SUCCEEDED if state.smoke_succeeded else None,
         "cap_exhausted": state.cap_exhausted,
         "isolation_identifier": None if state.isolation is None else state.isolation.identifier,
         "window_closed": bool(state.window_closes),

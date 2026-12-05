@@ -172,6 +172,7 @@ class SmokeRig:
         self.servers: list = []
         self.runners: list = []
         self.executor = executor
+        self.ancestors: set[str] = set()  # commits that are ancestors of the fake HEAD
         self.mutate = None  # a hook applied to each runner built (a stage that fails, say)
         self.contexts: list = []  # every IncidentRuntimeContext the runner built
         self.coordinator = self.new_coordinator()
@@ -186,6 +187,7 @@ class SmokeRig:
             runner_factory=self.runner_factory,
             campaign_runs_dir=lambda: self.campaign,
             pilot_manifest=lambda: self.manifest,
+            ancestry=lambda sha: sha in self.ancestors,
             wall_clock=self.clock,
             new_id=lambda: uuid.UUID(int=next(self.ids), version=4),
         )
@@ -254,3 +256,19 @@ class SmokeRig:
 
     def files(self) -> list[Path]:
         return sorted(p for p in self.root.rglob("*") if p.is_file())
+
+
+def review(rig, attempt_id: str, disposition: str = "no_repair", **kw):
+    """The owner's failure review of an attempt that didn't succeed."""
+    if disposition == "no_repair":
+        kw.setdefault("reason", "offline test: the failure needs no code or configuration repair")
+    return rig.new_coordinator().review_failure(
+        attempt_id=attempt_id, disposition=disposition, **kw
+    )
+
+
+def fail_parse(runner) -> None:
+    """A stage failure after a real provider response: the attempt closes, unsuccessful."""
+    from tests.test_m5_records import Fixed
+
+    runner.parser = Fixed(raises=RuntimeError("parser failure"))
