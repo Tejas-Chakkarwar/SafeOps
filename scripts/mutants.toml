@@ -12355,9 +12355,126 @@ source = "0041 C4 §12 repair"
 target = "safeops/experiment/qualification/continuity.py"
 guard = "a failure before the injection is a gross ordering contradiction"
 kills = [
-    "tests/test_m11c_c4_continuity.py::test_gross_ordering_contradictions_are_caught_and_nothing_more",
+    "tests/test_m11c_c4_continuity.py::test_a_failure_before_the_injection_still_gates",
 ]
 old = '''
     if first_failure is not None and first_failure < injected_at:'''
 new = '''
     if False:'''
+
+# --- Decision 0041, 2026-12-06 clarification: follower coverage, cross-clock delta ------------
+
+[[mutant]]
+id = "M11C4R-32"
+source = "0041 C4 §12 repair, 2026-12-06 clarification"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "a required instance with no follower attachment is incomplete, whatever its label"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_a_required_instance_with_no_follower_is_incomplete_whatever_its_label[none-current]",
+    "tests/test_m11c_c4_continuity.py::test_a_forged_transition_none_unfollowed_instance_can_t_pass_as_complete",
+]
+old = '''
+    if i.attachments == 0:  # whatever its transition: never followed is never proven quiet'''
+new = '''
+    if False:'''
+
+
+[[mutant]]
+id = "M11C4R-33"
+source = "0041 C4 §12 repair, 2026-12-06 clarification"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "a record after finalization never gates"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_a_small_positive_record_after_finalization_delta_is_kept_and_never_gates",
+]
+old = '''
+    out += list(e.ordering_problems)
+'''
+new = '''
+    out += list(e.ordering_problems) + (["a record after finalization"] if (e.record_finalization_delta_s or 0) > 0 else [])
+'''
+
+
+[[mutant]]
+id = "M11C4R-34"
+source = "0041 C4 §12 repair, 2026-12-06 clarification"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "the cross-clock delta is record minus finalization"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_a_small_positive_record_after_finalization_delta_is_kept_and_never_gates",
+]
+old = '''
+    return (newest_record - finalized_at).total_seconds()'''
+new = '''
+    return (finalized_at - newest_record).total_seconds()'''
+
+
+[[mutant]]
+id = "M11C4R-35"
+source = "0041 C4 §12 repair, 2026-12-06 clarification"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "the cross-clock delta is stored"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_a_zero_or_negative_delta_is_stored_with_no_behavioural_change",
+]
+old = '''
+        "record_finalization_delta_s": finalization_delta_s(_newest(instances), finalized_at),'''
+new = '''
+        "record_finalization_delta_s": None,'''
+
+
+[[mutant]]
+id = "M11C4R-36"
+source = "0041 C4 §12 repair, 2026-12-06 clarification"
+target = "safeops/experiment/qualification/continuity.py"
+guard = "a forged cross-clock delta is rejected"
+kills = [
+    "tests/test_m11c_c4_continuity.py::test_a_forged_finalization_delta_is_rejected[0.0]",
+]
+old = '''
+        p.append("record_finalization_delta_s contradicts the stored timestamps")'''
+new = '''
+        pass'''
+
+
+[[mutant]]
+id = "M11C4R-37"
+source = "0041 C4 §12 repair, 2026-12-06 clarification"
+target = "safeops/experiment/qualification/harness.py"
+guard = "workload_started_at is recorded once the start returned"
+kills = [
+    "tests/test_m11c_c4_harness.py::test_the_collector_starts_before_the_load_and_finalizes_once_at_the_read[network-latency]",
+]
+old = '''
+                run["collector"].mark_workload_started(self.wall_clock())'''
+new = '''
+                pass'''
+
+
+[[mutant]]
+id = "M11C4R-38"
+source = "0041 C4 §12 repair, 2026-12-06 clarification"
+target = "safeops/experiment/qualification/collector.py"
+guard = "only a bounded stderr tail is kept"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_a_flood_of_stderr_never_blocks_the_follower_and_only_a_tail_is_kept",
+]
+old = '''
+                    del self.err[:-MAX_STDERR]'''
+new = '''
+                    pass'''
+
+
+[[mutant]]
+id = "M11C4R-39"
+source = "0041 C4 §12 repair, 2026-12-06 clarification"
+target = "safeops/experiment/qualification/collector.py"
+guard = "stderr is drained continuously"
+kills = [
+    "tests/test_m11c_c4_collector.py::test_a_flood_of_stderr_never_blocks_the_follower_and_only_a_tail_is_kept",
+]
+old = '''
+        self.err_thread.start()
+        self.thread.start()'''
+new = '''
+        self.thread.start()'''

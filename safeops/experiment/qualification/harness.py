@@ -406,10 +406,11 @@ class QualificationHarness:
                 collector.start()
             except I.InspectionUnavailable as exc:
                 raise _env("infrastructure_failure", f"§12 collector didn't start: {exc}") from exc
-            collector.mark_workload_started(self.wall_clock())
         try:
             run["loaded"] = True  # before the call: a lost response may still have started it
             self.workload.start_workload()
+            if run["collector"] is not None:  # audit: when the start returned (0041 A13)
+                run["collector"].mark_workload_started(self.wall_clock())
             steady = self.workload.verify_steady_state()
             check_steady_state(steady)
         except WorkloadGeneratorBusy as exc:

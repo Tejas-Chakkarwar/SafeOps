@@ -41,11 +41,13 @@ def run(captured, retained, **kw) -> C.InstanceRun:
                          reads=[captured], audit=audit, **kw)  # fmt: skip
 
 
-def evidence(runs, fault="network-latency", *, endpoints=1, gateway=40, drain="not_needed"):
+def evidence(
+    runs, fault="network-latency", *, endpoints=1, gateway=40, drain="not_needed", fin=FIN
+):
     return C.dependency_evidence(
         fault_id=fault, runs=runs, not_before=NB, collector_started_at=START,
         workload_started_at=WL, injected_at=INJ, fired_at=FIRED, decision_read_time=CUT,
-        finalized_at=FIN, since_time="s", drain_bound_s=30.0, drain_result=drain,
+        finalized_at=fin, since_time="s", drain_bound_s=30.0, drain_result=drain,
         initial_topology=TOPO, final_topology=TOPO, reattachments=0,
         postgres_ready_endpoints=endpoints, gateway_timeout_lines=gateway, gateway_complete=False,
     )  # fmt: skip
@@ -259,17 +261,85 @@ def test_a_bound_hit_makes_the_instance_incomplete():
     assert not evidence([a]).complete
 
 
-def test_gross_ordering_contradictions_are_caught_and_nothing_more():
-    assert C.ordering_problems(INJ - timedelta(seconds=1), CUT, INJ, FIN) == [
-        C.FAILURE_BEFORE_INJECTION
-    ]
-    assert C.ordering_problems(None, FIN + timedelta(seconds=1), INJ, FIN) == [
-        C.RECORD_AFTER_FINALIZATION
-    ]
+def test_a_failure_before_the_injection_still_gates():
+    assert C.ordering_problems(INJ - timedelta(seconds=1), INJ) == [C.FAILURE_BEFORE_INJECTION]
     # a failure a hair before fired_at is simply pre-alert: no synchronization is claimed
-    assert C.ordering_problems(FIRED - timedelta(microseconds=1), CUT, INJ, FIN) == []
+    assert C.ordering_problems(FIRED - timedelta(microseconds=1), INJ) == []
+    assert C.ordering_problems(None, INJ) == []
     e = evidence([same((45, POOL))])  # before the injection
     assert not e.complete and C.FAILURE_BEFORE_INJECTION in e.ordering_problems
+
+
+# --- the cross-clock finalization delta is an observation (2026-12-06 clarification) ----------
+
+
+def test_a_small_positive_record_after_finalization_delta_is_kept_and_never_gates():
+    e = evidence([same((60, TRACE), (99.5, TRACE))])  # newest kubelet time > host FIN (99 s)
+    assert e.record_finalization_delta_s == pytest.approx(0.5)
+    assert e.complete and e.ordering_problems == [] and e.delayed
+
+
+def test_a_large_positive_delta_never_gates_either_no_hidden_threshold():
+    e = evidence([same((60, TRACE))], fin=CUT)
+    late = (CUT - T).total_seconds() + 86_400  # a record "a day after" host finalization
+    big = evidence([same((60, TRACE), (late, TRACE))], fin=CUT)
+    assert big.record_finalization_delta_s == pytest.approx(86_400.0)
+    assert big.complete and big.delayed and big.incomplete_reasons == e.incomplete_reasons == []
+
+
+def test_a_zero_or_negative_delta_is_stored_with_no_behavioural_change():
+    neg = evidence([same((60, TRACE))])
+    assert neg.record_finalization_delta_s == pytest.approx(60 - 99) and neg.complete
+    zero = evidence([same((60, TRACE), (99, TRACE))])
+    assert zero.record_finalization_delta_s == pytest.approx(0.0) and zero.complete
+    assert evidence([run([], [])]).record_finalization_delta_s is None
+
+
+@pytest.mark.parametrize("forged", [0.0, -3.0, 999.0, None])
+def test_a_forged_finalization_delta_is_rejected(forged):
+    e = json.loads(evidence([same((60, TRACE), (99.5, TRACE))]).model_dump_json())
+    e["record_finalization_delta_s"] = forged
+    with pytest.raises(ValidationError, match="record_finalization_delta_s"):
+        C.DependencyEvidence.model_validate_json(json.dumps(e))
+
+
+# --- follower coverage: never followed is never proven quiet (2026-12-06 clarification) --------
+
+
+def _unfollowed(transition, instance="current"):
+    return C.InstanceRun(pod="orders-a", uid="u1", container="orders", instance=instance,
+                         container_id="c2", transition=transition, since_time="s", reads=[],
+                         audit=C.AuditRead([], 0, False, None, False))  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "transition,instance",
+    [("new_pod", "current"), ("restart", "current"), ("none", "current"),
+     ("restart", "previous"), ("pod_gone", "current")],
+)  # fmt: skip
+def test_a_required_instance_with_no_follower_is_incomplete_whatever_its_label(
+    transition, instance
+):
+    e = evidence([same((60, TRACE)), _unfollowed(transition, instance)])
+    i = e.instances[1]
+    assert i.attachments == 0 and i.retained_records == 0 and not i.complete
+    assert not e.complete and not e.delayed
+    assert f"orders-a/{instance}: {C.NO_FOLLOWER}" in e.incomplete_reasons
+
+
+def test_a_forged_transition_none_unfollowed_instance_can_t_pass_as_complete():
+    e = json.loads(evidence([same((60, TRACE))]).model_dump_json())
+    e["instances"][0].update(attachments=0)  # forged: claims coverage it never had
+    with pytest.raises(ValidationError):
+        C.DependencyEvidence.model_validate_json(json.dumps(e))
+
+
+@pytest.mark.parametrize("transition", ["none", "new_pod", "restart"])
+def test_a_quiet_instance_that_was_followed_is_complete(transition):
+    followed = run([], [])
+    followed.transition = transition
+    e = evidence([followed])
+    assert e.instances[0].attachments == 1 and e.complete and e.delayed
 
 
 # --- the stored evidence validates its derived values ---------------------------------------------

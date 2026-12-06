@@ -23,9 +23,15 @@ has already captured lives here, so it is reviewable, testable and mutable witho
                      not_before -> decision_read_time (no alert partition).
   fired_at is an event boundary; there is no numeric scientific grace duration. The collector's
   operational bounds (bytes, the finalization drain) only ever make the evidence incomplete.
-- Clocks (0041 §14, A12). Lifecycle times come from the harness host clock, record timestamps
-  from the kubelet. Their comparability is an assumption, not something verified here: the
-  ordering checks catch only gross contradictions visible in the evidence.
+- Follower coverage (0041 A1, A4; the 2026-12-06 clarification). Every required container
+  instance needs at least one follower attachment. An empty retrospective read alone never
+  proves an instance was quiet: "quiet while followed" is complete, "never followed" is not.
+- Clocks (0041 §14, A12 and its 2026-12-06 clarification). Lifecycle times come from the
+  harness host clock, record timestamps from the kubelet. Their comparability is an
+  assumption, not something verified here. The one gating ordering check is a qualifying
+  failure timestamped before the injection. The newest record's time minus the host
+  finalization time is stored as an observation only: a positive value can arise under busy
+  traffic from the two clock domains and never makes the evidence incomplete.
 """
 
 from __future__ import annotations
@@ -60,7 +66,7 @@ NO_AUDIT = "the retained log wasn't read"
 RETENTION_SHORT = "the retained log begins after the follower's first record (rotation or loss)"
 DRAIN_EXPIRED = "the finalization drain's operational bound expired"
 FAILURE_BEFORE_INJECTION = "a database failure is timestamped before the injection"
-RECORD_AFTER_FINALIZATION = "a record is timestamped after the collector finalized"
+NO_FOLLOWER = "required container instance had no continuous follower coverage"
 
 
 # --- records -------------------------------------------------------------------------------------
@@ -181,19 +187,34 @@ def is_unavailable(complete: bool, endpoints: int | None, whole: int) -> bool:
     return complete and endpoints == 0 and whole > 0
 
 
-def ordering_problems(
-    first_failure: datetime | None,
-    newest_record: datetime | None,
-    injected_at: datetime,
-    finalized_at: datetime,
-) -> list[str]:
-    """Gross contradictions only (A12): never a proof the clocks agree."""
+def ordering_problems(first_failure: datetime | None, injected_at: datetime) -> list[str]:
+    """The gating gross contradiction (A12, as clarified 2026-12-06): a qualifying database
+    failure timestamped before the injection. Never a proof the clocks agree."""
     p = []
     if first_failure is not None and first_failure < injected_at:
         p.append(FAILURE_BEFORE_INJECTION)
-    if newest_record is not None and newest_record > finalized_at:
-        p.append(RECORD_AFTER_FINALIZATION)
     return p
+
+
+def finalization_delta_s(newest_record: datetime | None, finalized_at: datetime) -> float | None:
+    """The newest record's kubelet time minus the host finalization time, in seconds: an
+    observed cross-clock delta for review, never gating and never a skew measurement. None
+    when no record was seen."""
+    if newest_record is None:
+        return None
+    return (newest_record - finalized_at).total_seconds()
+
+
+def _newest(instances) -> datetime | None:
+    return max(
+        (
+            t
+            for i in instances
+            for t in (i.newest_follower_ts_after_drain, i.newest_retained_ts)
+            if t is not None
+        ),
+        default=None,
+    )
 
 
 # --- the stored evidence ---------------------------------------------------------------------
@@ -266,6 +287,8 @@ def instance_problems(i) -> list[str]:
     """Why one instance's evidence is incomplete, in fixed wording (re-derivable)."""
     where = f"{i.pod}/{i.instance}"
     p = []
+    if i.attachments == 0:  # whatever its transition: never followed is never proven quiet
+        p.append(f"{where}: {NO_FOLLOWER}")
     if not i.audit_performed:
         p.append(f"{where}: {NO_AUDIT}" + (f" ({i.audit_error})" if i.audit_error else ""))
     elif i.audit_error:
@@ -328,6 +351,7 @@ class DependencyEvidence(_Strict):
     line_counts: dict[str, NonNegInt]
     failures: FailureEvidence
     ordering_problems: list[Text]
+    record_finalization_delta_s: float | None  # observation only (2026-12-06 clarification)
     incomplete_reasons: list[Text]
     complete: bool
     postgres_ready_endpoints: int | None
@@ -401,18 +425,14 @@ def evidence_problems(e: DependencyEvidence) -> list[str]:
         if not (e.not_before <= x.at <= e.decision_read_time):
             p.append("a failure example outside not_before -> decision_read_time")
             break
-    newest = [
-        t
-        for i in e.instances
-        for t in (i.newest_follower_ts_after_drain, i.newest_retained_ts)
-        if t is not None
-    ]
     first_failure = f.pre_alert_first or f.post_alert_first
-    want = ordering_problems(
-        first_failure, max(newest, default=None), e.injected_at, e.collector_finalized_at
-    )
-    if e.ordering_problems != want:
+    if e.ordering_problems != ordering_problems(first_failure, e.injected_at):
         p.append("ordering_problems contradict the stored timestamps")
+    want_delta = finalization_delta_s(_newest(e.instances), e.collector_finalized_at)
+    if (want_delta is None) != (e.record_finalization_delta_s is None) or (
+        want_delta is not None and abs(e.record_finalization_delta_s - want_delta) > 1e-6
+    ):
+        p.append("record_finalization_delta_s contradicts the stored timestamps")
     if e.incomplete_reasons != evidence_reasons(e):
         p.append("incomplete_reasons contradict the stored evidence")
     if e.complete != (not e.incomplete_reasons):
@@ -594,15 +614,7 @@ def dependency_evidence(
         "post_alert_last": post[-1].ts if post else None,
         "examples": ex(pre, "pre_alert") + ex(post, "post_alert"),
     }
-    newest = [
-        t
-        for i in instances
-        for t in (i.newest_follower_ts_after_drain, i.newest_retained_ts)
-        if t is not None
-    ]
-    order = ordering_problems(
-        failures[0].ts if failures else None, max(newest, default=None), injected_at, finalized_at
-    )
+    order = ordering_problems(failures[0].ts if failures else None, injected_at)
     data = {
         "fault_id": fault_id,
         "not_before": not_before,
@@ -626,6 +638,7 @@ def dependency_evidence(
         "line_counts": counts,
         "failures": failure_data,
         "ordering_problems": order,
+        "record_finalization_delta_s": finalization_delta_s(_newest(instances), finalized_at),
         "postgres_ready_endpoints": postgres_ready_endpoints,
         "gateway_timeout_lines": gateway_timeout_lines,
         "gateway_complete": gateway_complete,

@@ -80,9 +80,12 @@ class Proc:
             self.finish(code)
 
     def finish(self, code: int = 0) -> None:
+        """The child exits: like a real process, both of its pipes reach end of file."""
         self.code = code
         self.returncode = code
         self.stdout.end()
+        if isinstance(self.stderr, Pipe):
+            self.stderr.end()
         self.done.set()
 
     def poll(self):
@@ -498,7 +501,8 @@ def test_a_replaced_pod_with_a_gone_log_stops(tmp_path):
     assert {i.transition for i in e.instances} == {"pod_gone", "new_pod"} and not e.complete
 
 
-def test_an_added_quiet_pod_keeps_continuity(tmp_path):
+def test_an_added_pod_never_followed_is_incomplete_even_when_quiet(tmp_path):
+    """2026-12-06 clarification: an empty retained log is no proof of continuous coverage."""
     grown = [*A, pod("orders-b", "ub", "cid-b")]
     rec = lines((51, TRACE))
 
@@ -510,7 +514,92 @@ def test_an_added_quiet_pod_keeps_continuity(tmp_path):
     c = collector(tmp_path, Cluster([A, grown], script))
     c.start()
     e = finalize(c)
-    assert e.topology_changed and e.complete
+    added = next(i for i in e.instances if i.pod == "orders-b")
+    assert added.transition == "new_pod" and added.attachments == 0
+    assert added.retained_records == 0 and not added.complete
+    assert e.topology_changed and not e.complete
+    assert f"orders-b/current: {C.NO_FOLLOWER}" in e.incomplete_reasons
+
+
+def test_a_quiet_restarted_container_never_followed_is_incomplete(tmp_path):
+    restarted = [pod("orders-a", "ua", "cid-b", restarts=1, previous="cid-a")]
+    # the follower stays attached to cid-a's stream (no end of stream, so no re-attach)
+    c = collector(tmp_path, Cluster([A, restarted], simple(b"", b"")))
+    c.start()
+    e = finalize(c)
+    current = next(i for i in e.instances if i.instance == "current")
+    assert current.container_id == "cid-b" and current.attachments == 0
+    assert current.retained_records == 0 and not current.complete and not e.complete
+
+
+def test_a_quiet_restarted_container_that_was_followed_is_complete(tmp_path):
+    first = {}
+
+    def script(args, cluster):
+        if follows(args):
+            if "p" not in first:
+                first["p"] = Proc(args, b"", live=True)
+                return first["p"]
+            return Proc(args, b"", live=True)  # re-attached to cid-b: quiet but followed
+        return Proc(args, b"")
+
+    restarted = [pod("orders-a", "ua", "cid-b", restarts=1, previous="cid-a")]
+    c = collector(tmp_path, Cluster([A, restarted], script))
+    c.start()
+    first["p"].finish(0)
+    for _ in range(100):
+        if c.reattachments:
+            break
+        threading.Event().wait(0.02)
+    e = finalize(c)
+    assert all(i.attachments >= 1 for i in e.instances) and e.complete
+
+
+# --- stderr is drained continuously and kept bounded --------------------------------------------
+
+
+def test_a_flood_of_stderr_never_blocks_the_follower_and_only_a_tail_is_kept(tmp_path):
+    procs = {}
+
+    def script(args, cluster):
+        if follows(args):
+            p = Proc(args, lines((51, TRACE)), live=True)
+            p.stderr = Pipe()
+            procs["f"] = p
+            return p
+        return Proc(args, lines((51, TRACE), (60, TRACE)))
+
+    c = collector(tmp_path, Cluster([A], script))
+    c.start()
+    f = procs["f"]
+    for _ in range(200):  # 2 MB of stderr while stdout keeps flowing
+        f.stderr.feed(b"w" * 10_239 + b"\n")
+    f.stderr.feed(b"error: the last line\n")
+    f.stdout.feed(lines((60, TRACE)))
+    stream = c.attachments[0].stream
+    for _ in range(200):
+        if stream.err_bytes >= 200 * 10_240:
+            break
+        threading.Event().wait(0.01)
+    assert stream.err_bytes > 2_000_000 and len(stream.err) <= M.MAX_STDERR
+    assert stream.bytes < 1_000  # stderr is never counted against the stdout bound
+    e = finalize(c)
+    assert e.complete and e.instances[0].follower_records == 2
+    assert not stream.err_thread.is_alive() and not stream.thread.is_alive()
+
+
+def test_a_follower_error_reads_its_kept_stderr_tail(tmp_path):
+    def script(args, cluster):
+        if follows(args):
+            return Proc(args, b"", code=1, err=b"x" * 50_000 + b"\nerror: forbidden\n")
+        return Proc(args, b"")
+
+    c = collector(tmp_path, Cluster([A], script))
+    with pytest.raises(InspectionUnavailable, match="exited"):
+        c.start()
+    stream = c.attachments[0].stream
+    stream.thread.join(2)
+    assert stream.error() == "error: forbidden" and len(stream.err) <= M.MAX_STDERR
 
 
 # --- finalize once, and teardown on every path ----------------------------------------------------

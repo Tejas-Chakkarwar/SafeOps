@@ -331,7 +331,8 @@ class FakeCollector:
     """The §12 orders collector over synthetic records (decision 0041), its evidence assembled
     by the real continuity.dependency_evidence. Defaults: an upstream seed's orders log shows
     pool-exhausted lines, a network seed's shows tracebacks only. A script may set "endpoints",
-    "pre"/"post" failure counts, "tracebacks" and "incomplete" (the follower missed a record)."""
+    "pre"/"post" failure counts, "tracebacks", "incomplete" (the follower missed a record) and
+    "unfollowed" (the instance never had a follower)."""
 
     def __init__(self, not_before: datetime, calls: list) -> None:
         self.not_before = not_before
@@ -408,7 +409,7 @@ class FakeCollector:
             container_id="containerd://a",
             transition="none",
             since_time="since",
-            reads=[captured],
+            reads=[] if script.get("unfollowed") else [captured],
             follower_bytes=len(data),
             audit=C.AuditRead(records, len(data), False, None, False),
         )

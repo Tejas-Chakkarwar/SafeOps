@@ -55,7 +55,8 @@ def test_the_collector_starts_before_the_load_and_finalizes_once_at_the_read(
 ):
     rig, b = seed(tmp_path, monkeypatch, fault_id, rig_hook=_timeline)
     names = [c[0] for c in rig.collector_calls]
-    assert names == ["start", "workload", "load", "finalize", "close"]
+    # workload_started_at is recorded once start_workload() has returned (2026-12-06 fix)
+    assert names == ["start", "load", "workload", "finalize", "close"]
     (collector,) = rig.collectors
     e = C.DependencyEvidence.model_validate_json(json.dumps(b.distinctness_evidence))
     assert e.not_before == collector.not_before and e.complete
@@ -154,6 +155,28 @@ def test_an_interrupted_seed_closes_its_followers_and_still_interrupts(tmp_path,
     with pytest.raises(KeyboardInterrupt):
         rig.harness.run_seed("C4", P.NETWORK, 0, RUN)
     assert rig.collector_calls[-1] == ("close",)
+
+
+def test_a_start_that_fails_keeps_the_conservative_cleanup_and_records_no_start(
+    tmp_path, monkeypatch
+):
+    """run["loaded"] is set before the call (a lost response may still have started the load),
+    so the generator is stopped; workload_started_at is never recorded for a failed start."""
+    rig, b = seed(tmp_path, monkeypatch, P.NETWORK,
+                  rig_hook=_raise_in_load(RuntimeError("response lost")))  # fmt: skip
+    assert "stop" in rig.workload.calls
+    assert not any(c[0] == "workload" for c in rig.collector_calls)
+    assert rig.collectors[0].workload_started_at is None
+
+
+@pytest.mark.parametrize("fault_id", [P.NETWORK, P.UPSTREAM])
+def test_an_instance_that_was_never_followed_stops_the_seed(tmp_path, monkeypatch, fault_id):
+    _, b = seed(tmp_path, monkeypatch, fault_id, evidence={
+        "distinct": lambda f, r: {"unfollowed": True, "pre": 0, "tracebacks": 0}})  # fmt: skip
+    assert (b.outcome.outcome, b.outcome.cause) == (ENV, "infrastructure_failure")
+    e = C.DependencyEvidence.model_validate_json(json.dumps(b.distinctness_evidence))
+    assert e.instances[0].attachments == 0 and e.instances[0].retained_records == 0
+    assert not e.complete and any(C.NO_FOLLOWER in r for r in e.incomplete_reasons)
 
 
 def test_a_failing_seed_closes_its_followers(tmp_path, monkeypatch):

@@ -68,12 +68,33 @@ class _Stream:
         self.ended_at: datetime | None = None
         self.returncode: int | None = None
         self.stderr = ""
+        # stderr is drained continuously so a chatty child can't block on a full pipe; only
+        # its last MAX_STDERR bytes are kept, as a diagnostic. Never evidence, never bounded
+        # by (or counted against) the stdout byte bound.
+        self.err = bytearray()
+        self.err_bytes = 0
         self.read_error: str | None = None
         self.on_eos: Callable[[_Stream], None] | None = None
         self.thread = threading.Thread(target=self._read, daemon=True)
+        self.err_thread = threading.Thread(target=self._drain_err, daemon=True)
 
     def start(self) -> None:
+        self.err_thread.start()
         self.thread.start()
+
+    def _drain_err(self) -> None:
+        pipe = self.proc.stderr
+        if pipe is None:
+            return
+        try:
+            reader = pipe.read1 if hasattr(pipe, "read1") else pipe.read
+            while chunk := reader(CHUNK):
+                self.err_bytes += len(chunk)
+                self.err.extend(chunk)
+                if len(self.err) > MAX_STDERR:
+                    del self.err[:-MAX_STDERR]
+        except (OSError, ValueError):
+            pass
 
     def _read(self) -> None:
         try:
@@ -95,10 +116,10 @@ class _Stream:
                 _terminate(self.proc, self.grace_s)
             try:
                 self.returncode = self.proc.wait(timeout=self.grace_s)
-                err = self.proc.stderr.read(MAX_STDERR) if self.proc.stderr else b""
-                self.stderr = _text(err)
             except Exception:  # noqa: BLE001 - a process that won't report is recorded as such
                 self.returncode = self.proc.poll()
+            self.err_thread.join(timeout=self.grace_s)
+            self.stderr = _text(bytes(self.err))
             with self.cond:
                 self.eos = True
                 self.ended_at = self.clock()
@@ -481,6 +502,7 @@ class OrdersCollector:
             try:
                 _terminate(s.proc, self.grace_s)
                 s.thread.join(timeout=self.grace_s)
+                s.err_thread.join(timeout=self.grace_s)
             finally:
                 for pipe in (getattr(s.proc, "stdout", None), getattr(s.proc, "stderr", None)):
                     try:
