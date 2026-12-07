@@ -223,9 +223,8 @@ def test_a_repair_that_invalidates_a_family_refuses_the_next_attempt(rig) -> Non
     rig.mutate = None
     # A smoke-driven repair lands on a new HEAD, reviewed by the owner as that repair; B-4b's
     # invalidation says the change touches C2.
-    rig.ancestors.add("d" * 40)
+    rig.land("d" * 40)
     review(rig, failed.attempt_id, "repair", repair_commit="d" * 40)
-    rig.surface.source = ("d" * 40, True)
     rig.surface.changed = frozenset({"C2"})
     rig.script(no_action())
     with pytest.raises(C.SmokeRefused, match="C2 is invalidated"):

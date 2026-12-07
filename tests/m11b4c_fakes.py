@@ -26,6 +26,7 @@ from safeops.experiment.qualification.invalidation import affected
 from safeops.experiment.qualification.state import QualificationStore, family_state
 from safeops.experiment.records import RunRecordWriter
 from safeops.experiment.runner import ExperimentRunner
+from safeops.experiment.smoke.accounting import Relation
 from safeops.experiment.smoke.coordinator import SmokeCoordinator, point_audit
 from safeops.experiment.smoke.journal import smoke_agent_factory
 from safeops.faults.alerts import AlertGenerator
@@ -172,7 +173,7 @@ class SmokeRig:
         self.servers: list = []
         self.runners: list = []
         self.executor = executor
-        self.ancestors: set[str] = set()  # commits that are ancestors of the fake HEAD
+        self.history: dict[str, tuple[str, ...]] = {COMMIT: ()}  # a fake git DAG: commit -> parents
         self.mutate = None  # a hook applied to each runner built (a stage that fails, say)
         self.contexts: list = []  # every IncidentRuntimeContext the runner built
         self.coordinator = self.new_coordinator()
@@ -187,10 +188,35 @@ class SmokeRig:
             runner_factory=self.runner_factory,
             campaign_runs_dir=lambda: self.campaign,
             pilot_manifest=lambda: self.manifest,
-            ancestry=lambda sha: sha in self.ancestors,
+            relation=self.relation,
             wall_clock=self.clock,
             new_id=lambda: uuid.UUID(int=next(self.ids), version=4),
         )
+
+    def commit(self, sha: str, *parents: str) -> str:
+        """A commit in the fake history; its parent defaults to the current HEAD."""
+        self.history[sha] = parents or (self.surface.source[0],)
+        return sha
+
+    def land(self, sha: str, *parents: str) -> str:
+        """A commit that becomes the current, clean HEAD (a repair landing, say)."""
+        self.commit(sha, *parents)
+        self.surface.source = (sha, True)
+        return sha
+
+    def relation(self, ancestor: str, descendant: str) -> Relation:
+        """git's ancestor-or-equal over the fake history; a commit it doesn't hold is UNKNOWN."""
+        if ancestor not in self.history or descendant not in self.history:
+            return Relation.UNKNOWN
+        seen, todo = set(), [descendant]
+        while todo:
+            c = todo.pop()
+            if c == ancestor:
+                return Relation.YES
+            if c not in seen:
+                seen.add(c)
+                todo.extend(self.history.get(c, ()))  # a missing parent ends the walk
+        return Relation.NO
 
     def script(self, *responses) -> None:
         self.responses = list(responses)

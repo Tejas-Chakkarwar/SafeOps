@@ -40,7 +40,7 @@ from tests.test_m9b1_adapter import status
 from tests.test_m9b2_loop import cluster
 
 ROOT = Path(__file__).resolve().parent.parent
-LANDED = "1" * 40  # a repair commit the fake history holds as an ancestor of HEAD
+LANDED = "1" * 40  # a repair commit, landed after the failed attempt as the new HEAD
 
 
 @pytest.fixture(autouse=True)
@@ -63,7 +63,6 @@ def qualified_m11c(tmp_path_factory):
 def rig(tmp_path, qualified_m11c):
     r = SmokeRig(tmp_path, qualified_m11c)
     r.declare()
-    r.ancestors.add(LANDED)
     return r
 
 
@@ -198,6 +197,7 @@ def test_an_unsuccessful_close_needs_a_failure_review_and_no_repair_clears_only_
 
 def test_a_repair_review_with_a_landed_ancestor_commit_satisfies_the_review(rig) -> None:
     failed = fail(rig)
+    rig.land(LANDED)
     record = review(rig, failed.attempt_id, "repair", repair_commit=LANDED)
     assert record.repair_commit == LANDED and record.reason is None
     assert problems(rig) == []
@@ -215,29 +215,33 @@ def test_a_repair_review_needs_a_full_hex_commit(rig, sha) -> None:
 
 def test_a_repair_commit_that_isn_t_an_ancestor_of_head_is_refused(rig) -> None:
     failed = fail(rig)
+    rig.commit("2" * 40)  # on a side branch: absent from the failed attempt, never merged
+    rig.land(LANDED, COMMIT)
     with pytest.raises(C.SmokeRefused, match="ancestor"):
         review(rig, failed.attempt_id, "repair", repair_commit="2" * 40)
 
 
 def test_ancestry_is_rechecked_at_every_admission(rig) -> None:
     failed = fail(rig)
+    rig.land(LANDED)
     review(rig, failed.attempt_id, "repair", repair_commit=LANDED)
     assert problems(rig) == []
-    rig.ancestors.discard(LANDED)  # the repair left HEAD's history
+    rig.surface.source = (COMMIT, True)  # the repair left HEAD's history
     refused(rig, "failure review")
-    rig.ancestors.add(LANDED)
+    rig.surface.source = (LANDED, True)
     assert problems(rig) == []
 
 
 def test_an_ancestry_check_that_raises_never_satisfies_a_repair_review(rig) -> None:
     failed = fail(rig)
+    rig.land(LANDED)
     review(rig, failed.attempt_id, "repair", repair_commit=LANDED)
     coordinator = rig.new_coordinator()
 
-    def broken(sha):
+    def broken(ancestor, descendant):
         raise OSError("git unavailable")
 
-    coordinator.ancestry = broken
+    coordinator.relation = broken
     assert any(
         "failure review" in p
         for p in coordinator.admission(coordinator.scan(), coordinator.surface())
@@ -331,7 +335,9 @@ def _git(repo: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-def test_commit_is_ancestor_reads_the_real_history(tmp_path) -> None:
+def test_commit_relation_reads_the_real_history(tmp_path) -> None:
+    from safeops.experiment.smoke.accounting import Relation
+
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -343,18 +349,19 @@ def test_commit_is_ancestor_reads_the_real_history(tmp_path) -> None:
     _git(repo, "commit", "-q", "--allow-empty", "-m", "c")
     c = _git(repo, "rev-parse", "HEAD")
     _git(repo, "switch", "-q", "main")
-    assert C.commit_is_ancestor(a, repo) and C.commit_is_ancestor(b, repo)  # HEAD counts
-    assert not C.commit_is_ancestor(c, repo)  # only on another branch
-    assert not C.commit_is_ancestor("0" * 40, repo)  # no such commit
-    assert not C.commit_is_ancestor(a[:12], repo)  # short
-    assert not C.commit_is_ancestor(a.upper(), repo) and not C.commit_is_ancestor("z" * 40, repo)
-    _git(repo, "reset", "-q", "--hard", a)
-    assert not C.commit_is_ancestor(b, repo)  # removed from the current history
-    assert C.commit_is_ancestor(a, repo)
+
+    def rel(x, y):
+        return C.commit_relation(x, y, repo)
+
+    assert rel(a, b) is Relation.YES and rel(b, b) is Relation.YES  # equality counts
+    assert rel(c, b) is Relation.NO  # only on another branch
+    assert rel("0" * 40, b) is Relation.UNKNOWN  # no such commit: never NO
+    assert rel(a[:12], b) is Relation.UNKNOWN  # short
+    assert rel(a.upper(), b) is Relation.UNKNOWN and rel("z" * 40, b) is Relation.UNKNOWN
 
 
 def test_the_production_coordinator_checks_ancestry_with_git() -> None:
-    assert C.build_smoke_coordinator().ancestry is C.commit_is_ancestor
+    assert C.build_smoke_coordinator().relation is C.commit_relation
 
 
 # --- the CLI --------------------------------------------------------------------------------------
@@ -451,9 +458,8 @@ def test_every_smoke_module_is_classified_as_never_exercised(path) -> None:
 
 def test_a_smoke_only_repair_carries_the_qualification_forward(rig) -> None:
     failed = fail(rig)
-    rig.ancestors.add("d" * 40)
+    rig.land("d" * 40)
     review(rig, failed.attempt_id, "repair", repair_commit="d" * 40)
-    rig.surface.source = ("d" * 40, True)
     smoke_only = affected(
         [FileChange("safeops/experiment/smoke/accounting.py", "a = 1\n", "a = 2\n")]
     )

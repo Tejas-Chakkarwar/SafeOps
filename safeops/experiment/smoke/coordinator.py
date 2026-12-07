@@ -135,34 +135,40 @@ def _stat(path: Path) -> tuple:
     return (True, st.st_size, st.st_mtime_ns)
 
 
-def _ancestor(ancestry: Callable[[str], bool], sha: str | None) -> bool:
-    try:
-        return bool(sha) and ancestry(sha) is True
-    except Exception:
-        return False
-
-
-def commit_is_ancestor(sha: str, root: Path | None = None, runner=subprocess.run) -> bool:
-    """Whether ``sha`` is a full 40-hex SHA naming a real commit that is an ancestor of (or is)
-    the current HEAD. Anything unreadable is False: never a guessed history."""
+def commit_relation(
+    ancestor: str, descendant: str, root: Path | None = None, runner=subprocess.run
+) -> A.Relation:
+    """Whether ``ancestor`` is an ancestor of, or is, ``descendant`` (0040, 2026-12-06 amendment;
+    issue #10). YES or NO only when both are full 40-hex SHAs that ``git cat-file`` first proves
+    are real commits, and ``git merge-base --is-ancestor`` then exits 0 (YES) or 1 (NO). Anything
+    else (a malformed or missing object, another exit code, a timeout, an OSError, any runner
+    failure) is UNKNOWN: never proof of absence, never proof of presence."""
     from safeops.experiment.records import REPO_ROOT
 
-    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
-        return False
+    for sha in (ancestor, descendant):
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            return A.Relation.UNKNOWN
     cwd = REPO_ROOT if root is None else root
 
-    def ok(*args: str) -> bool:
+    def code(*args: str) -> int | None:
         try:
             proc = runner(
                 ["git", *args], cwd=cwd, capture_output=True, text=True, timeout=30, check=False
             )
-        except (OSError, subprocess.SubprocessError):
-            return False
-        return proc.returncode == 0
+        except Exception:  # OSError, SubprocessError (a timeout included), anything else
+            return None
+        rc = getattr(proc, "returncode", None)
+        return rc if type(rc) is int else None
 
-    return ok("cat-file", "-e", f"{sha}^{{commit}}") and ok(
-        "merge-base", "--is-ancestor", sha, "HEAD"
-    )
+    for sha in (ancestor, descendant):
+        if code("cat-file", "-e", f"{sha}^{{commit}}") != 0:
+            return A.Relation.UNKNOWN
+    rc = code("merge-base", "--is-ancestor", ancestor, descendant)
+    if rc == 0:
+        return A.Relation.YES
+    if rc == 1:
+        return A.Relation.NO
+    return A.Relation.UNKNOWN
 
 
 def _env_secret_in(text: str) -> bool:
@@ -183,7 +189,7 @@ class SmokeCoordinator:
         runner_factory: Callable[[Path, AttemptJournal], object],
         campaign_runs_dir: Callable[[], Path],
         pilot_manifest: Callable[[], Path],
-        ancestry: Callable[[str], bool],
+        relation: A.RelationFn,
         rate_rows: Callable[[], tuple] | None = None,
         wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         new_id: Callable[[], uuid.UUID] = uuid.uuid4,
@@ -197,7 +203,7 @@ class SmokeCoordinator:
         self.runner_factory = runner_factory
         self.campaign_runs_dir = campaign_runs_dir
         self.pilot_manifest = pilot_manifest
-        self.ancestry = ancestry  # is this full SHA an ancestor of the current HEAD?
+        self.relation = relation  # (ancestor, descendant) -> YES / NO / UNKNOWN, from git
         self.rate_rows = load_rate_cards if rate_rows is None else rate_rows
         self.wall_clock = wall_clock
         self.new_id = new_id
@@ -237,7 +243,7 @@ class SmokeCoordinator:
         return [
             *S.frozen_unit_problems(),
             *surface.problems,
-            *state.admission_problems(self.ancestry),
+            *state.admission_problems(self.relation, surface.commit),
         ]
 
     def status(self) -> dict:
@@ -250,7 +256,7 @@ class SmokeCoordinator:
             "families": [list(f) for f in surface.families],
         }
         out["admission_problems"] = self.admission(state, surface)
-        out["awaiting_failure_review"] = state.unreviewed_failures(self.ancestry)
+        out["awaiting_failure_review"] = state.unreviewed_failures(self.relation, surface.commit)
         return out
 
     # --- one attempt --------------------------------------------------------------------------
@@ -585,22 +591,18 @@ class SmokeCoordinator:
         repair_commit: str | None = None,
         reason: str | None = None,
     ) -> E.FailureReview:
-        """The owner's review of one attempt that didn't succeed (0040, second amendment B-D).
-        Refused for an unknown or successful attempt, once the smoke has succeeded, for a
-        disposition contradicting an earlier review, for a repair commit that isn't a full SHA
-        and an ancestor of the current HEAD, and for credential-shaped text. It clears only the
-        review requirement: admission still applies every other rule, and re-checks the repair
-        commit's ancestry each time."""
+        """The owner's review of one attempt that didn't succeed (0040, second amendment B-D,
+        as amended 2026-12-06). Refused for an unknown or successful attempt, once the smoke has
+        succeeded, for a disposition contradicting an earlier review, for credential-shaped text,
+        and for a repair commit that isn't a full SHA proved in the current HEAD and proved absent
+        from the failed attempt's qualified commit (issue #10; UNKNOWN proves neither). It clears
+        only the review requirement: admission still applies every other rule, and re-derives
+        both relations each time."""
         self._no_env_secret(reason or "", repair_commit or "")
         if disposition not in (S.REPAIR, S.NO_REPAIR):
             raise SmokeRefused(f"the disposition is {S.REPAIR} or {S.NO_REPAIR}")
-        if disposition == S.REPAIR:
-            if not re.fullmatch(r"[0-9a-f]{40}", repair_commit or ""):
-                raise SmokeRefused("a repair review names the full 40-hex repair commit")
-            if not _ancestor(self.ancestry, repair_commit):
-                raise SmokeRefused(
-                    "the repair commit isn't a commit reachable as an ancestor of the current HEAD"
-                )
+        if disposition == S.REPAIR and not re.fullmatch(r"[0-9a-f]{40}", repair_commit or ""):
+            raise SmokeRefused("a repair review names the full 40-hex repair commit")
         with self.lock():
             state = self.scan()
             by_id = state.by_id()
@@ -615,6 +617,8 @@ class SmokeCoordinator:
                 raise SmokeRefused(
                     f"attempt {attempt_id} was already reviewed as {sorted(earlier)}"
                 )
+            if disposition == S.REPAIR:
+                self._repair_problem(repair_commit, by_id[attempt_id].opened.qualified_commit)
             try:
                 record = E.FailureReview(
                     kind="m11d_failure_review",
@@ -630,6 +634,30 @@ class SmokeCoordinator:
                 raise SmokeRefused(f"invalid failure review: {exc}") from exc
             self._owner_write("failure-review", record)
             return record
+
+    def _repair_problem(self, repair_commit: str, failed_commit: str) -> None:
+        """Issue #10, when the review is written: the repair is proved in the current HEAD and
+        proved absent from the failed attempt. The same predicate admission re-derives."""
+        try:
+            head = self.source()[0]
+        except Exception:  # an unreadable HEAD proves nothing
+            head = None
+        to_head = A.relation_of(self.relation, repair_commit, head)
+        to_failed = A.relation_of(self.relation, repair_commit, failed_commit)
+        if to_head is not A.Relation.YES:
+            raise SmokeRefused(
+                f"the repair commit isn't proved an ancestor of the current HEAD ({to_head})"
+            )
+        if to_failed is A.Relation.YES:
+            raise SmokeRefused(
+                "the repair commit is already in the failed attempt's qualified commit"
+                f" {failed_commit}: it can't be the repair"
+            )
+        if to_failed is not A.Relation.NO:
+            raise SmokeRefused(
+                "the repair commit's absence from the failed attempt's qualified commit"
+                f" {failed_commit} can't be proved ({to_failed})"
+            )
 
     def close_window(self, *, note: str) -> E.WindowClose:
         """The smoke window's formal end (0040 B): its end time recorded; no attempt after it."""
@@ -815,7 +843,7 @@ def build_smoke_coordinator(root: Path | None = None) -> SmokeCoordinator:
         runner_factory=production_runner,
         campaign_runs_dir=lambda: records.RUNS_DIR,
         pilot_manifest=lambda: manifest_path(cluster.state_dir),
-        ancestry=commit_is_ancestor,
+        relation=commit_relation,
     )
 
 

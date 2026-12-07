@@ -11657,8 +11657,8 @@ guard = "a repair commit is never short"
 kills = [
     "tests/test_m11b4c_review2.py::test_a_repair_review_needs_a_full_hex_commit",
 ]
-old = '''if not re.fullmatch(r"[0-9a-f]{40}", repair_commit or ""):'''
-new = '''if not re.fullmatch(r"[0-9a-f]{7,40}", repair_commit or ""):'''
+old = '''S.REPAIR and not re.fullmatch(r"[0-9a-f]{40}", repair_commit or ""):'''
+new = '''S.REPAIR and not re.fullmatch(r"[0-9a-f]{7,40}", repair_commit or ""):'''
 
 [[mutant]]
 id = "M11B4C-93"
@@ -11668,8 +11668,8 @@ guard = "a repair commit is hex"
 kills = [
     "tests/test_m11b4c_review2.py::test_a_repair_review_needs_a_full_hex_commit",
 ]
-old = '''if not re.fullmatch(r"[0-9a-f]{40}", repair_commit or ""):'''
-new = '''if not re.fullmatch(r"[0-9a-zA-Z ]{40}", repair_commit or ""):'''
+old = '''S.REPAIR and not re.fullmatch(r"[0-9a-f]{40}", repair_commit or ""):'''
+new = '''S.REPAIR and not re.fullmatch(r"[0-9a-zA-Z ]{40}", repair_commit or ""):'''
 
 [[mutant]]
 id = "M11B4C-94"
@@ -11680,9 +11680,9 @@ kills = [
     "tests/test_m11b4c_review2.py::test_a_repair_commit_that_isn_t_an_ancestor_of_head_is_refused",
 ]
 old = '''
-            if not _ancestor(self.ancestry, repair_commit):'''
+                self._repair_problem(repair_commit, by_id[attempt_id].opened.qualified_commit)'''
 new = '''
-            if False:'''
+                pass'''
 
 [[mutant]]
 id = "M11B4C-95"
@@ -11693,9 +11693,10 @@ kills = [
     "tests/test_m11b4c_review2.py::test_ancestry_is_rechecked_at_every_admission",
 ]
 old = '''
-        return ancestry(sha) is True'''
+        relation_of(relation, sha, head) is Relation.YES
+        and relation_of(relation, sha, failed_commit) is Relation.NO'''
 new = '''
-        return True'''
+        True'''
 
 [[mutant]]
 id = "M11B4C-96"
@@ -11796,10 +11797,10 @@ source = "0040 second owner amendment M11B-4c"
 target = "safeops/experiment/smoke/coordinator.py"
 guard = "ancestry is git's merge-base, not mere existence"
 kills = [
-    "tests/test_m11b4c_review2.py::test_commit_is_ancestor_reads_the_real_history",
+    "tests/test_m11b4c_review2.py::test_commit_relation_reads_the_real_history",
 ]
-old = '''"merge-base", "--is-ancestor", sha, "HEAD"'''
-new = '''"cat-file", "-e", sha'''
+old = '''"merge-base", "--is-ancestor", ancestor, descendant'''
+new = '''"cat-file", "-e", f"{ancestor}^{{commit}}"'''
 
 [[mutant]]
 id = "M11B4C-104"
@@ -11810,9 +11811,9 @@ kills = [
     "tests/test_m11b4c_review2.py::test_the_production_coordinator_checks_ancestry_with_git",
 ]
 old = '''
-        ancestry=commit_is_ancestor,'''
+        relation=commit_relation,'''
 new = '''
-        ancestry=lambda sha: True,'''
+        relation=lambda a, d: A.Relation.YES,'''
 
 [[mutant]]
 id = "M11B4C-105"
@@ -12478,3 +12479,352 @@ old = '''
         self.thread.start()'''
 new = '''
         self.thread.start()'''
+
+[[mutant]]
+id = "M11D10-1"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "M1 a repair review needs the failed-attempt relation at every scan"
+kills = [
+    "tests/test_m11d_issue10.py::test_a_forged_review_naming_the_failed_commit_never_holds_on_a_fresh_scan",
+]
+old = '''
+        relation_of(relation, sha, head) is Relation.YES
+        and relation_of(relation, sha, failed_commit) is Relation.NO'''
+new = '''
+        relation_of(relation, sha, head) is Relation.YES'''
+
+[[mutant]]
+id = "M11D10-2"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "M1 a repair review needs the failed-attempt relation when written"
+kills = [
+    "tests/test_m11d_issue10.py::test_linear_a_repair_already_in_the_failed_attempt_is_refused[C]",
+]
+old = '''
+        to_failed = A.relation_of(self.relation, repair_commit, failed_commit)'''
+new = '''
+        to_failed = A.Relation.NO'''
+
+[[mutant]]
+id = "M11D10-3"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "M2 a repair review needs the current-HEAD relation at every scan"
+kills = [
+    "tests/test_m11d_issue10.py::test_a_repair_absent_from_the_failed_attempt_but_not_in_head_is_refused",
+]
+old = '''
+        relation_of(relation, sha, head) is Relation.YES
+        and relation_of(relation, sha, failed_commit) is Relation.NO'''
+new = '''
+        relation_of(relation, sha, failed_commit) is Relation.NO'''
+
+[[mutant]]
+id = "M11D10-4"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "M2 a repair review needs the current-HEAD relation when written"
+kills = [
+    "tests/test_m11d_issue10.py::test_a_repair_absent_from_the_failed_attempt_but_not_in_head_is_refused",
+]
+old = '''
+        to_head = A.relation_of(self.relation, repair_commit, head)'''
+new = '''
+        to_head = A.Relation.YES'''
+
+[[mutant]]
+id = "M11D10-5"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "M3 ancestry includes equality: a repair equal to the failed commit is in it"
+kills = [
+    "tests/test_m11d_issue10.py::test_linear_a_repair_already_in_the_failed_attempt_is_refused[C]",
+    "tests/test_m11d_issue10.py::test_the_primitive_reads_the_real_history",
+]
+old = '''
+    cwd = REPO_ROOT if root is None else root
+'''
+new = '''
+    cwd = REPO_ROOT if root is None else root
+    if ancestor == descendant:
+        return A.Relation.NO
+'''
+
+[[mutant]]
+id = "M11D10-6"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "M3 a repair equal to the failed commit never holds at a scan"
+kills = [
+    "tests/test_m11d_issue10.py::test_a_forged_review_naming_the_failed_commit_never_holds_on_a_fresh_scan",
+]
+old = '''
+        and relation_of(relation, sha, failed_commit) is Relation.NO'''
+new = '''
+        and (sha == failed_commit or relation_of(relation, sha, failed_commit) is Relation.NO)'''
+
+[[mutant]]
+id = "M11D10-7"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "M4 no failed <= repair requirement at a scan: a merged side-branch repair holds"
+kills = [
+    "tests/test_m11d_issue10.py::test_a_merged_side_branch_repair_is_allowed",
+]
+old = '''
+        and relation_of(relation, sha, failed_commit) is Relation.NO'''
+new = '''
+        and relation_of(relation, failed_commit, sha) is Relation.YES'''
+
+[[mutant]]
+id = "M11D10-8"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "M4 no failed <= repair requirement when written: a merged side-branch repair is accepted"
+kills = [
+    "tests/test_m11d_issue10.py::test_a_merged_side_branch_repair_is_allowed",
+]
+old = '''
+        to_failed = A.relation_of(self.relation, repair_commit, failed_commit)'''
+new = '''
+        to_failed = (
+            A.Relation.NO
+            if A.relation_of(self.relation, failed_commit, repair_commit) is A.Relation.YES
+            else A.Relation.YES
+        )'''
+
+[[mutant]]
+id = "M11D10-9"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "M5 the rule is re-derived at every scan, not only when written"
+kills = [
+    "tests/test_m11d_issue10.py::test_a_repair_lost_from_a_later_head_stops_holding",
+]
+old = '''
+            if not any(repair_review_holds(r, failed, head, relation) for r in reviews):'''
+new = '''
+            if not reviews:'''
+
+[[mutant]]
+id = "M11D10-10"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "M6 an UNKNOWN failed-attempt relation is never proof of absence at a scan"
+kills = [
+    "tests/test_m11d_issue10.py::test_a_missing_failed_commit_object_is_unknown_never_proof_of_absence",
+    "tests/test_m11d_issue10.py::test_only_the_failed_commit_relation_failing_is_unknown_and_refused[timeout]",
+]
+old = '''
+        and relation_of(relation, sha, failed_commit) is Relation.NO'''
+new = '''
+        and relation_of(relation, sha, failed_commit) is not Relation.YES'''
+
+[[mutant]]
+id = "M11D10-11"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "M6 an UNKNOWN failed-attempt relation is never proof of absence when written"
+kills = [
+    "tests/test_m11d_issue10.py::test_only_the_failed_commit_relation_failing_is_unknown_and_refused[timeout]",
+    "tests/test_m11d_issue10.py::test_a_missing_failed_commit_object_is_unknown_never_proof_of_absence",
+]
+old = '''
+        if to_failed is not A.Relation.NO:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M11D10-12"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "M6 a relation that raises is UNKNOWN, never NO"
+kills = [
+    "tests/test_m11d_issue10.py::test_a_relation_that_raises_on_either_side_never_satisfies",
+    "tests/test_m11d_issue10.py::test_relation_of_accepts_only_an_exact_yes_or_no",
+]
+old = '''
+    except Exception:  # an unreadable history proves nothing either way
+        return Relation.UNKNOWN'''
+new = '''
+    except Exception:  # an unreadable history proves nothing either way
+        return Relation.NO'''
+
+[[mutant]]
+id = "M11D10-13"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "M6 a merge-base exit other than 0 or 1 is UNKNOWN, never NO"
+kills = [
+    "tests/test_m11d_issue10.py::test_any_other_merge_base_result_is_unknown[128]",
+    "tests/test_m11d_issue10.py::test_a_merge_base_exit_above_one_on_the_failed_side_is_refused",
+]
+old = '''
+        return A.Relation.NO
+    return A.Relation.UNKNOWN'''
+new = '''
+        return A.Relation.NO
+    return A.Relation.NO'''
+
+[[mutant]]
+id = "M11D10-14"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "M6 a git call that raises is UNKNOWN, never exit 1"
+kills = [
+    "tests/test_m11d_issue10.py::test_a_git_call_that_raises_is_unknown[merge-timeout]",
+    "tests/test_m11d_issue10.py::test_only_the_failed_commit_relation_failing_is_unknown_and_refused[timeout]",
+]
+old = '''
+        except Exception:  # OSError, SubprocessError (a timeout included), anything else
+            return None'''
+new = '''
+        except Exception:  # OSError, SubprocessError (a timeout included), anything else
+            return 1'''
+
+[[mutant]]
+id = "M11D10-15"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "M6 only an int exit code is read (a bool is not exit 1)"
+kills = [
+    "tests/test_m11d_issue10.py::test_any_other_merge_base_result_is_unknown[True]",
+]
+old = '''
+        return rc if type(rc) is int else None'''
+new = '''
+        return rc'''
+
+[[mutant]]
+id = "M11D10-16"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "M7 an UNKNOWN current-HEAD relation never satisfies at a scan"
+kills = [
+    "tests/test_m11d_issue10.py::test_only_the_current_head_relation_failing_is_unknown_and_refused",
+]
+old = '''
+        relation_of(relation, sha, head) is Relation.YES'''
+new = '''
+        relation_of(relation, sha, head) is not Relation.NO'''
+
+[[mutant]]
+id = "M11D10-17"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "M7 an UNKNOWN current-HEAD relation never satisfies when written"
+kills = [
+    "tests/test_m11d_issue10.py::test_only_the_current_head_relation_failing_is_unknown_and_refused",
+    "tests/test_m11d_issue10.py::test_a_missing_repair_object_is_unknown_and_refused",
+]
+old = '''
+        if to_head is not A.Relation.YES:'''
+new = '''
+        if to_head is A.Relation.NO:'''
+
+[[mutant]]
+id = "M11D10-18"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "M8 ancestry is git's merge-base, never commit dates"
+kills = [
+    "tests/test_m11d_issue10.py::test_the_primitive_reads_the_real_history",
+    "tests/test_m11d_issue10.py::test_a_repair_absent_from_the_failed_attempt_but_not_in_head_is_refused",
+]
+old = '''
+    rc = code("merge-base", "--is-ancestor", ancestor, descendant)
+'''
+new = '''
+    def ct(sha):
+        out = runner(
+            ["git", "log", "-1", "--format=%ct", sha],
+            cwd=cwd, capture_output=True, text=True, timeout=30, check=False,
+        )
+        return int(out.stdout.strip())
+
+    rc = 0 if ct(ancestor) <= ct(descendant) else 1
+'''
+
+[[mutant]]
+id = "M11D10-19"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "M9 each attempt is judged against its own qualified commit at a scan"
+kills = [
+    "tests/test_m11d_issue10.py::test_each_attempt_is_judged_against_its_own_qualified_commit",
+]
+old = '''
+            failed = a.opened.qualified_commit'''
+new = '''
+            failed = self.attempts[0].opened.qualified_commit'''
+
+[[mutant]]
+id = "M11D10-20"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "M9 each attempt is judged against its own qualified commit when written"
+kills = [
+    "tests/test_m11d_issue10.py::test_each_attempt_is_judged_against_its_own_qualified_commit",
+]
+old = '''
+                self._repair_problem(repair_commit, by_id[attempt_id].opened.qualified_commit)'''
+new = '''
+                self._repair_problem(repair_commit, state.attempts[0].opened.qualified_commit)'''
+
+[[mutant]]
+id = "M11D10-21"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "M10 both commits are proved real before merge-base exit 1 is NO"
+kills = [
+    "tests/test_m11d_issue10.py::test_a_descendant_that_isn_t_a_readable_commit_is_unknown_never_no[1]",
+]
+old = '''
+    for sha in (ancestor, descendant):
+        if code('''
+new = '''
+    for sha in (ancestor,):
+        if code('''
+
+[[mutant]]
+id = "M11D10-22"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/accounting.py"
+guard = "M11 a persisted repair review is re-judged on every fresh scan"
+kills = [
+    "tests/test_m11d_issue10.py::test_a_forged_review_naming_the_failed_commit_never_holds_on_a_fresh_scan",
+]
+old = '''
+    if review.disposition == S.NO_REPAIR:
+        return True'''
+new = '''
+    if review.disposition == S.NO_REPAIR or review.repair_commit:
+        return True'''
+
+[[mutant]]
+id = "M11D10-23"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "the review is judged against the current HEAD when written"
+kills = [
+    "tests/test_m11d_issue10.py::test_linear_a_repair_absent_from_the_failed_attempt_and_in_head_is_allowed",
+]
+old = '''
+            head = self.source()[0]'''
+new = '''
+            head = failed_commit'''
+
+[[mutant]]
+id = "M11D10-24"
+source = "0040 fourth owner amendment (issue #10)"
+target = "safeops/experiment/smoke/coordinator.py"
+guard = "status reports the re-derived failure-review result"
+kills = [
+    "tests/test_m11d_issue10.py::test_a_repair_lost_from_a_later_head_stops_holding",
+]
+old = '''
+        out["awaiting_failure_review"] = state.unreviewed_failures(self.relation, surface.commit)'''
+new = '''
+        out["awaiting_failure_review"] = []'''

@@ -239,3 +239,24 @@ These are **owner resolutions approved by Tejas Chakkarwar on 2026-12-04**, at M
 - A repair failure-review currently proves that the repair SHA is a full landed ancestor of the current HEAD. It doesn't yet prove that the commit was absent from the failed attempt.
 - This doesn't block M11B-4c closure. Owner failure-review records are written by hand, and the remaining check doesn't weaken the accounting, UNRESOLVED, budget, requalification or terminal-success boundaries.
 - The hardening is tracked in GitHub issue #10 (https://github.com/Tejas-Chakkarwar/SafeOps/issues/10) and is required before the first real M11D attempt.
+
+## Fourth owner amendment, 2026-12-06: the repair commit is absent from the failed attempt (issue #10)
+
+These are **owner resolutions approved by Tejas Chakkarwar on 2026-12-06**, given by issuing the M11D prerequisite prompt, after M11C's completion and before the first real M11D provider attempt. No live provider observation informed them: no smoke attempt, provider request or billing read has occurred. They narrow the second owner amendment's C without rewriting it. The $1.00 cap, the $0.25 reservation, pricing, provider-isolation semantics, the frozen smoke unit, the model, MAX_TOKENS, the success criteria, the `no_repair` semantics and reconciliation are unchanged. 0033–0039 are unchanged.
+
+**A. The rule.** A `disposition=repair` failure review satisfies the retry boundary only while both Git relations are proved:
+1. `repair_commit` is an ancestor of, or is, the current HEAD; and
+2. `repair_commit` is **not** an ancestor of, or equal to, the failed attempt's own recorded `AttemptOpened.qualified_commit`.
+
+No `failed commit <= repair commit` requirement is added: a repair built on a side branch and merged later is valid.
+
+**B. The relation is three-valued.** For `relation(ancestor, descendant)`:
+- YES: both are full 40-hex SHAs, `git cat-file -e <sha>^{commit}` first proves each is a real commit, and `git merge-base --is-ancestor <ancestor> <descendant>` exits 0.
+- NO: the same proofs, and `merge-base` exits 1.
+- UNKNOWN: anything else, including a malformed or missing object, an object that isn't a commit, any other exit code, a timeout, an OSError, a subprocess error or any other inspection failure.
+
+Only `repair -> HEAD = YES` **and** `repair -> failed = NO` satisfies a repair review. UNKNOWN never satisfies either side: a missing object, a Git error or a timeout is never proof of absence. The current HEAD is the concrete commit the repository surface reports, never a date or a lexical comparison.
+
+**C. When.** The rule is applied when the review is written (refused, nothing written) and re-derived from the persisted `FailureReview.repair_commit`, the persisted `AttemptOpened.qualified_commit`, the current HEAD and the current history at every later status and admission scan, by any fresh coordinator. A review that once held stops holding when the history no longer proves both relations. No derived result is stored, and the evidence formats are unchanged.
+
+**D. Implementation.** `safeops/experiment/smoke/accounting.py` (`Relation`, `relation_of`, `repair_review_holds`, used by `SmokeState.unreviewed_failures` and `admission_problems`) and `safeops/experiment/smoke/coordinator.py` (`commit_relation`, the production primitive replacing the two-valued `commit_is_ancestor`; `review_failure`). **Tests:** `tests/test_m11d_issue10.py`. **Mutants:** `scripts/mutants.toml`, source "0040 fourth owner amendment (issue #10)". This amendment implements GitHub issue #10 (https://github.com/Tejas-Chakkarwar/SafeOps/issues/10), the third owner amendment's known deferred hardening.

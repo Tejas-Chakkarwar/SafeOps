@@ -361,9 +361,11 @@ class WindowClose(_Evidence):
 
 class FailureReview(_Evidence):
     """The owner's review of one attempt that didn't succeed (0040, second owner amendment B-D):
-    `repair` names the reviewed repair commit (a full SHA that must be an ancestor of HEAD, checked
-    when written and again at every admission); `no_repair` says, in non-secret text, why no code
-    or configuration repair is required. It clears only the review requirement."""
+    `repair` names the reviewed repair commit (a full SHA that must be proved in the current HEAD
+    and proved absent from the failed attempt's qualified commit, 2026-12-06 amendment; checked
+    when written and again at every admission, never stored as a result); `no_repair` says, in
+    non-secret text, why no code or configuration repair is required. It clears only the review
+    requirement."""
 
     kind: Literal["m11d_failure_review"]
     review_id: AttemptId

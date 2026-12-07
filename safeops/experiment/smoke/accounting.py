@@ -26,6 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
+from enum import StrEnum
 from pathlib import Path
 
 from safeops.experiment.qualification.bundle import MAX_TEXT, BundleValidationError, load
@@ -34,6 +35,52 @@ from safeops.experiment.smoke import protocol as S
 
 _UUID4 = re.compile(E.UUID4)
 _CALL_FILE = re.compile(r"^([0-9]{6})\.json$")
+_FULL_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+# --- commit ancestry (0040, 2026-12-06 amendment; issue #10) --------------------------------------
+
+
+class Relation(StrEnum):
+    """Whether one commit is an ancestor of, or is, another. Three-valued on purpose: UNKNOWN
+    (anything malformed, missing or unreadable) is never proof of NO, and never of YES."""
+
+    YES = "yes"
+    NO = "no"
+    UNKNOWN = "unknown"
+
+
+# (ancestor, descendant) -> Relation; production: coordinator.commit_relation over git
+RelationFn = Callable[[str, str], Relation]
+
+
+def relation_of(relation: RelationFn, ancestor: str | None, descendant: str | None) -> Relation:
+    """``relation`` applied defensively: two full SHAs in, exactly YES or NO out, or UNKNOWN."""
+    if not all(isinstance(c, str) and _FULL_SHA.fullmatch(c) for c in (ancestor, descendant)):
+        return Relation.UNKNOWN
+    try:
+        result = relation(ancestor, descendant)
+    except Exception:  # an unreadable history proves nothing either way
+        return Relation.UNKNOWN
+    if result is Relation.YES or result is Relation.NO:  # never a bool, a string or None
+        return result
+    return Relation.UNKNOWN
+
+
+def repair_review_holds(
+    review: E.FailureReview, failed_commit: str, head: str | None, relation: RelationFn
+) -> bool:
+    """A failure review satisfies the review boundary (0040 second owner amendment C, as
+    amended 2026-12-06). `no_repair` by itself; `repair` only while both relations are proved:
+    the repair commit is in the current HEAD (YES) and absent from the failed attempt's qualified
+    commit (NO). Re-derived from git every time; never stored."""
+    if review.disposition == S.NO_REPAIR:
+        return True
+    sha = review.repair_commit
+    return (
+        relation_of(relation, sha, head) is Relation.YES
+        and relation_of(relation, sha, failed_commit) is Relation.NO
+    )
 
 
 # --- local pricing (0033 §A1 "Pricing"; §A6) ------------------------------------------------------
@@ -251,16 +298,18 @@ class SmokeState:
     def by_id(self) -> dict[str, AttemptState]:
         return {a.attempt_id: a for a in self.attempts}
 
-    def unreviewed_failures(self, ancestry: Callable[[str], bool]) -> list[str]:
+    def unreviewed_failures(self, relation: RelationFn, head: str | None) -> list[str]:
         """Attempts that didn't succeed and have no satisfying owner failure review. A `repair`
-        review satisfies only while its commit is a full SHA and an ancestor of the current HEAD,
-        re-checked here, every time; `no_repair` satisfies by itself. Nothing else is cleared."""
+        review satisfies only while its commit is proved in the current HEAD and proved absent
+        from that attempt's own qualified commit, re-checked here, every time (issue #10);
+        `no_repair` satisfies by itself. Nothing else is cleared."""
         out = []
         for a in self.attempts:
             if a.succeeded:
                 continue
             reviews = [r for r in self.failure_reviews if r.attempt_id == a.attempt_id]
-            if not any(_review_holds(r, ancestry) for r in reviews):
+            failed = a.opened.qualified_commit
+            if not any(repair_review_holds(r, failed, head, relation) for r in reviews):
                 out.append(a.attempt_id)
         return out
 
@@ -268,7 +317,7 @@ class SmokeState:
         ids = {a.opened.isolation_identifier for a in self.attempts}
         return next(iter(ids)) if len(ids) == 1 else None
 
-    def admission_problems(self, ancestry: Callable[[str], bool]) -> list[str]:
+    def admission_problems(self, relation: RelationFn, head: str | None) -> list[str]:
         """§A6's admission rule, §A1's overrun stop, the terminal success and the owner
         failure-review boundary. Every failing condition is reported, none short-circuits, and
         none clears another."""
@@ -278,7 +327,7 @@ class SmokeState:
             p.append(
                 f"{S.SMOKE_SUCCEEDED}: the M11D smoke is complete ({done}); no further attempt"
             )
-        unreviewed = self.unreviewed_failures(ancestry)
+        unreviewed = self.unreviewed_failures(relation, head)
         if unreviewed:
             p.append(f"attempts that didn't succeed await an owner failure review: {unreviewed}")
         if self.problems:
@@ -305,18 +354,6 @@ class SmokeState:
                 f" {S.RESERVATION_USD} exceeds the cap {S.CAP_USD}"
             )
         return p
-
-
-def _review_holds(review: E.FailureReview, ancestry: Callable[[str], bool]) -> bool:
-    if review.disposition == S.NO_REPAIR:
-        return True
-    sha = review.repair_commit or ""
-    if not re.fullmatch(r"[0-9a-f]{40}", sha):
-        return False
-    try:
-        return ancestry(sha) is True
-    except Exception:  # an unreadable history never satisfies a repair review
-        return False
 
 
 def _bounded(text: str) -> str:
