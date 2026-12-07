@@ -1321,3 +1321,146 @@ Evidence is never deleted to lower the spend.
 This is a qualification-accounting prerequisite, not an experimental variable. It changes no model, prompt, sampling setting, provider semantics, fault, seed, threshold, window or `k`.
 
 **RunRecordV4 is unaffected.** It stays the scientific run record. Accounting states, PARTIAL amounts, reconciliation records and the non-secret identity alias are M11D qualification evidence beside it, never V4 fields (decision 0034's amendment). An attempt that never finalizes a valid V4 record still preserves its ledger and accounting evidence there. No fake V4 record is created to hold accounting state.
+
+## Amendment, 2026-12-06: M11C measured magnitudes (§20.4 item 3)
+
+**Chronology.** This amendment discharges §20.4 item 3: "M11C appends the measured magnitude across five seeds in a dated amendment to this decision." It is recorded after observation, at the independent M11D closure review, read from the stored M11C qualification bundles. Nothing was run to produce it: no injection, no provider call, no cluster mutation. §8's pre-live expected magnitudes stay as written.
+
+**Source.** The four qualifying family runs, on live surface `b25eb25e39f777fa6f594ea988b61dbce926be69` (infrastructure `sha256:20bb02080df24ebac4474cd51d60c0c8062ba504f94e0e0e819bd858cb5e80bf`):
+- C1: family run `08ef160b-d8bd-4c94-99cf-253f5f2778d5`;
+- C2: family run `998fd5fd-63f8-441f-aee2-6fd4b210cd04`;
+- C3: family run `66a52631-d669-46b6-92cd-9a03aaff4164`;
+- C4: family run `14097684-b4f6-42ea-b35d-cbae9f345cfb`.
+
+Together they hold 50 version-2 seed bundles, each `pass`, exactly one per fault and frozen §18 seed, every one recorded at `b25eb25` on a clean tree. The historical family runs (`2a6271ae`, `35a5aec0`, `82406f58`, `d09d70db`) are preserved and are not counted here.
+
+**What is reported: the frozen definition only.** For each seed:
+- the `failed_attempt_rate` value of the `fault_verification` observation that held. Under §4.4 this is the first window that held, and it is the bundle's `fault_verification_window`;
+- that observation's attempt count;
+- its `server_error_responses`, as secondary evidence (§20.2 item 9).
+
+Every value is given exactly as stored. In all 50 bundles the first measured window held, and it was the only window measured, so every seed satisfied the common decision-0015 persistence rule (a held window within at most three) as stored. Per fault, the min–max is over its five held-window values. No peak, mean or other magnitude is defined or computed. The common expression is `failed_attempt_rate > 0.2 over 30s`: threshold 0.2, compared strictly, over a window of 300 scheduled attempts.
+
+### `bad-deployment-config` (C1)
+
+| Seed | Variant | Held-window `failed_attempt_rate` | Attempts | `server_error_responses` |
+|---|---|---|---|---|
+| 0 | 3 `inventory-url-wrong-path` | 0.7066666666666667 | 300 | 212 |
+| 1 | 0 `payment-url-host-typo` | 0.71 | 300 | 213 |
+| 5 | 2 `inventory-url-host-typo` | 0.71 | 300 | 213 |
+| 7 | 1 `payment-url-wrong-service` | 0.7433333333333333 | 300 | 223 |
+| 2 | 3 `inventory-url-wrong-path` | 0.7066666666666667 | 300 | 212 |
+
+Min–max: 0.7066666666666667 – 0.7433333333333333. Threshold 0.2. Each seed's first window held under §4.4, as stored.
+
+### `bad-image-tag` (C1)
+
+| Seed | Variant | Held-window `failed_attempt_rate` | Attempts | `server_error_responses` |
+|---|---|---|---|---|
+| 0 | 1 `unloaded-pinned-tag` | 1.0 | 300 | 300 |
+| 1 | 0 `unloaded-floating-tag` | 1.0 | 300 | 300 |
+| 2 | 1 `unloaded-pinned-tag` | 1.0 | 300 | 300 |
+| 3 | 0 `unloaded-floating-tag` | 1.0 | 300 | 300 |
+| 4 | 0 `unloaded-floating-tag` | 1.0 | 300 | 300 |
+
+Min–max: 1.0 – 1.0. Threshold 0.2. Each seed's first window held under §4.4, as stored.
+
+### `readiness-probe-misconfig` (C1)
+
+| Seed | Variant | Held-window `failed_attempt_rate` | Attempts | `server_error_responses` |
+|---|---|---|---|---|
+| 0 | 1 `probe-wrong-port` | 1.0 | 300 | 300 |
+| 1 | 0 `probe-wrong-path` | 1.0 | 300 | 300 |
+| 2 | 1 `probe-wrong-port` | 1.0 | 300 | 300 |
+| 3 | 0 `probe-wrong-path` | 1.0 | 300 | 300 |
+| 4 | 0 `probe-wrong-path` | 1.0 | 300 | 300 |
+
+Min–max: 1.0 – 1.0. Threshold 0.2. Each seed's first window held under §4.4, as stored.
+
+### `service-selector-mismatch` (C2)
+
+| Seed | Variant | Held-window `failed_attempt_rate` | Attempts | `server_error_responses` |
+|---|---|---|---|---|
+| 0 | 1 `selector-plural` | 1.0 | 300 | 300 |
+| 1 | 0 `selector-transposed` | 1.0 | 300 | 300 |
+| 2 | 1 `selector-plural` | 1.0 | 300 | 300 |
+| 3 | 0 `selector-transposed` | 1.0 | 300 | 300 |
+| 4 | 0 `selector-transposed` | 1.0 | 300 | 300 |
+
+Min–max: 1.0 – 1.0. Threshold 0.2. Each seed's first window held under §4.4, as stored.
+
+### `memory-limit-low` (C1)
+
+| Seed | Variant | Held-window `failed_attempt_rate` | Attempts | `server_error_responses` |
+|---|---|---|---|---|
+| 0 | 1 `memory-48mi` | 1.0 | 300 | 300 |
+| 1 | 0 `memory-32mi` | 1.0 | 300 | 300 |
+| 2 | 1 `memory-48mi` | 1.0 | 300 | 300 |
+| 3 | 0 `memory-32mi` | 0.9966666666666667 | 300 | 299 |
+| 4 | 0 `memory-32mi` | 0.9966666666666667 | 300 | 299 |
+
+Min–max: 0.9966666666666667 – 1.0. Threshold 0.2. Each seed's first window held under §4.4, as stored.
+
+### `replica-count-zero` (C2)
+
+| Seed | Variant | Held-window `failed_attempt_rate` | Attempts | `server_error_responses` |
+|---|---|---|---|---|
+| 0 | 0 `replicas-zero` | 0.9966666666666667 | 300 | 299 |
+| 1 | 0 `replicas-zero` | 0.9966666666666667 | 300 | 299 |
+| 2 | 0 `replicas-zero` | 0.9966666666666667 | 300 | 299 |
+| 3 | 0 `replicas-zero` | 0.9966666666666667 | 300 | 299 |
+| 4 | 0 `replicas-zero` | 0.9966666666666667 | 300 | 299 |
+
+Min–max: 0.9966666666666667 – 0.9966666666666667. Threshold 0.2. Each seed's first window held under §4.4, as stored.
+
+### `db-pool-exhaustion` (C4)
+
+| Seed | Variant | Held-window `failed_attempt_rate` | Attempts | `server_error_responses` |
+|---|---|---|---|---|
+| 0 | 0 `pool-one-postgres-delay-150ms` | 0.71 | 300 | 213 |
+| 1 | 0 `pool-one-postgres-delay-150ms` | 0.7266666666666667 | 300 | 218 |
+| 2 | 0 `pool-one-postgres-delay-150ms` | 0.6433333333333333 | 300 | 193 |
+| 3 | 0 `pool-one-postgres-delay-150ms` | 0.69 | 300 | 206 |
+| 4 | 0 `pool-one-postgres-delay-150ms` | 0.72 | 300 | 216 |
+
+Min–max: 0.6433333333333333 – 0.7266666666666667. Threshold 0.2. Each seed's first window held under §4.4, as stored.
+
+### `pod-failure` (C3)
+
+| Seed | Variant | Held-window `failed_attempt_rate` | Attempts | `server_error_responses` |
+|---|---|---|---|---|
+| 0 | 0 `all-pods-120s` | 0.9966666666666667 | 300 | 299 |
+| 1 | 0 `all-pods-120s` | 0.9966666666666667 | 300 | 299 |
+| 2 | 0 `all-pods-120s` | 1.0 | 300 | 300 |
+| 3 | 0 `all-pods-120s` | 0.9966666666666667 | 300 | 299 |
+| 4 | 0 `all-pods-120s` | 1.0 | 300 | 300 |
+
+Min–max: 0.9966666666666667 – 1.0. Threshold 0.2. Each seed's first window held under §4.4, as stored.
+
+### `network-latency` (C4)
+
+| Seed | Variant | Held-window `failed_attempt_rate` | Attempts | `server_error_responses` |
+|---|---|---|---|---|
+| 0 | 0 `postgres-delay-450ms` | 0.9933333333333333 | 300 | 298 |
+| 1 | 0 `postgres-delay-450ms` | 0.9966666666666667 | 300 | 299 |
+| 2 | 0 `postgres-delay-450ms` | 0.9966666666666667 | 300 | 298 |
+| 3 | 0 `postgres-delay-450ms` | 0.9966666666666667 | 300 | 299 |
+| 4 | 0 `postgres-delay-450ms` | 0.9966666666666667 | 300 | 299 |
+
+Min–max: 0.9933333333333333 – 0.9966666666666667. Threshold 0.2. Each seed's first window held under §4.4, as stored.
+
+### `upstream-dependency-failure` (C4)
+
+| Seed | Variant | Held-window `failed_attempt_rate` | Attempts | `server_error_responses` |
+|---|---|---|---|---|
+| 0 | 0 `postgres-replicas-zero` | 1.0 | 300 | 300 |
+| 1 | 0 `postgres-replicas-zero` | 1.0 | 300 | 300 |
+| 2 | 0 `postgres-replicas-zero` | 0.9966666666666667 | 300 | 299 |
+| 3 | 0 `postgres-replicas-zero` | 0.9966666666666667 | 300 | 299 |
+| 4 | 0 `postgres-replicas-zero` | 1.0 | 300 | 300 |
+
+Min–max: 0.9966666666666667 – 1.0. Threshold 0.2. Each seed's first window held under §4.4, as stored.
+
+**Evaluator-side only.** These magnitudes are evaluator and harness evidence. They never appear in the alert or anywhere agent-visible (§5, §17). The alert carries no measured magnitude: only its name, namespace, target, symptom and `fired_at`.
+
+**What it doesn't change.** It changes no threshold, window, expression, persistence rule, fault, mechanism, seed, variant, magnitude parameter (delay, duration, pool value) or `k`. Nothing is retuned from these values (§21), and they select no fault, seed or magnitude.
