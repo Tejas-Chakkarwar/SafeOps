@@ -13,14 +13,19 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >
 > **M13A (audit and owner decision): complete.** Decision 0045 was accepted by the owner (2026-12-07) and frozen at `87adde1a2f905189092a47f97909df9560faeda5` (exact-SHA CI 48014640660 green). M13A was docs-only.
 >
-> **M13B (implementation): committed** at `b783a030945e7545aa60e5fa120529ecc3b89eea` (exact-SHA CI 48129834237 green). Fixes from an adversarial review of `b783a03` are an uncommitted follow-up candidate, awaiting owner review:
-> - only the integrity phase can create the proof that scoring and the artifact need;
-> - the artifact is installed mode 0644 and its directory is synced;
-> - non-regular files and deeply nested JSON are refused cleanly, and any `data/runs/` output path is refused;
-> - each point records executed recovery times, with escalated ones censored;
-> - the historical script requires the libraries its commit's `uv.lock` pins.
+> **M13B (implementation): not yet closed.**
+> - Initial implementation committed at `b783a030945e7545aa60e5fa120529ecc3b89eea` (exact-SHA CI 48129834237 green).
+> - First adversarial hardening committed at `75020721ccf1f4fbc7fbea8c53f072e239606d35` (exact-SHA CI 48136542946 green):
+>   - artifact mode 0644 and a directory sync;
+>   - non-regular files and deeply nested JSON refused cleanly;
+>   - any `data/runs/` output refused;
+>   - executed recovery times recorded, escalated ones censored;
+>   - the historical script requires its commit's `uv.lock` library versions.
+> - Remaining review finding at `7502072`: a module-level `_PROOF` made `Integrity` directly constructible, so the artifact path could be handed an integrity result without the check running.
+> - The structural repair is uncommitted, pending owner review. The proof object is removed. `replay` runs `check_integrity` itself and keeps the verified scalars local. Scoring and artifact construction are private helpers only `replay` calls. The public API is pinned by a test.
+> - Threat model: this guards against accidental or convenient misuse of the normal module API. It does not claim to resist hostile code in the same Python process.
 >
-> M13B as committed:
+> M13B scope (unchanged by the hardening):
 > - Production `safeops replay --population <file> --runs <dir> --out <file>` is implemented in `safeops/experiment/replay.py` and `safeops/cli.py`, exactly to 0045, with no change to anything Gate v1, pricing, the record schema, the writer or the runner depends on.
 > - The fabricated Gate-v1 acceptance corpus passes in `make test` (`tests/test_m13b_replay.py`).
 > - The historical compatibility tool `scripts/check_m13_historical_replay.py` runs outside `make test` and passes on all seven retained records:

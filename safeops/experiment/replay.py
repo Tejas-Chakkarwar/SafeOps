@@ -16,14 +16,22 @@ The phases run in this order, and each is the only way to reach the next (0045 �
 4. ``build_cohort``       G = stored in_cohort_g, sorted by run_id, built once; N > 0;
 5. ``check_integrity``    every record with shadow_gates, in G or not: each scalar recomputed
                           from its frozen inputs and float.hex-identical to the stored one,
-                          63 decision bits equal, the live gate always-act / execute / null.
-                          Only this phase creates the ``Integrity`` that scoring requires;
-6. ``score``              every strategy over exactly G, from the recomputed scalars;
-7. ``render`` + install   deterministic JSON, installed without overwriting anything.
+                          63 decision bits equal, the live gate always-act / execute / null;
+6. ``_score``             every strategy over exactly G, from the scalars step 5 recomputed;
+7. ``_build_artifact``, ``_render``, ``_install``: deterministic JSON, installed without
+                          overwriting anything.
 
 Any failure raises ReplayError before step 7: no artifact exists unless every phase passed.
 There is no option that skips or reorders a phase. Production replay is Gate-v1-only: the
 policy is the one ``load_policy()`` loads, never a historical one (0045 §4.6 F1).
+
+``replay`` runs ``check_integrity`` itself and keeps the verified scalars local. Scoring and
+artifact construction are private helpers that only ``replay`` calls, after integrity has
+passed; no public function accepts recomputed scalars, decision bits, an integrity result
+or any "already verified" state (tests/test_m13b_replay.py pins the public API). This guards
+the normal module API against accidental or convenient misuse. It does not, and cannot,
+resist hostile code in the same Python process: calling the private helpers directly,
+monkeypatching ``check_integrity`` or mutating module state are outside that guarantee.
 """
 
 from __future__ import annotations
@@ -34,7 +42,7 @@ import os
 import re
 import stat
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
@@ -114,7 +122,7 @@ class Scalars:
         ]
 
 
-def decision_bits(scalars: Scalars, grid: tuple[float, ...] = GRID) -> tuple[bool, ...]:
+def _decision_bits(scalars: Scalars, grid: tuple[float, ...] = GRID) -> tuple[bool, ...]:
     """The 3 x 21 = 63 decisions, strategy-major in SWEPT order, thresholds ascending."""
     return tuple(executes(s, scalars.of(s), t) for s in SWEPT for t in grid)
 
@@ -325,45 +333,27 @@ def build_cohort(records: tuple) -> tuple:
 # --- 5. integrity ---------------------------------------------------------------------------
 
 
-# Only check_integrity holds this token, so only it can create an Integrity: no caller can
-# hand scoring or the artifact a proof the integrity phase never produced (0045 §4.5 E).
-_PROOF = object()
-
-
-@dataclass(frozen=True)
-class Integrity:
-    """Proof the integrity phase passed: the recomputed scalars of every checked record."""
-
-    scalars: MappingProxyType  # run_id -> Scalars, recomputed; read-only
-    records_checked: int
-    proof: object = field(default=None, repr=False, compare=False)
-
-    def __post_init__(self) -> None:
-        if self.proof is not _PROOF:
-            raise TypeError("an Integrity is created only by check_integrity")
-
-
-def stored_scalars(record) -> Scalars:
+def _stored_scalars(record) -> Scalars:
     sg = record.shadow_gates
     return Scalars(sg.safeops.risk_score, sg.confidence.confidence, sg.random.draw)
 
 
-def recompute_scalars(record, weights: GateWeights) -> Scalars:
+def _recompute_scalars(record, weights: GateWeights) -> Scalars:
     fv = record.feature_vector
     return Scalars(
         shadow.risk_score(fv, weights), shadow.confidence(fv), shadow.random_draw(record.run_id)
     )
 
 
-def integrity_problems(record, recomputed: Scalars) -> list[str]:
+def _integrity_problems(record, recomputed: Scalars) -> list[str]:
     """Every way one record's stored shadow decisions are not reproduced (0045 §4.2)."""
     problems = []
-    stored = stored_scalars(record)
+    stored = _stored_scalars(record)
     for strategy in SWEPT:
         a, b = recomputed.of(strategy), stored.of(strategy)
         if a.hex() != b.hex():
             problems.append(f"{strategy} scalar: recomputed {a.hex()}, stored {b.hex()}")
-    if decision_bits(recomputed) != decision_bits(stored):
+    if _decision_bits(recomputed) != _decision_bits(stored):
         problems.append("the 63 decision bits differ")
     gate = record.gate
     if gate is None or (gate.strategy, gate.decision, gate.score) != LIVE_GATE:
@@ -371,20 +361,22 @@ def integrity_problems(record, recomputed: Scalars) -> list[str]:
     return problems
 
 
-def check_integrity(records: tuple, weights: GateWeights) -> Integrity:
-    """The mandatory first phase: every record with shadow_gates, in G or not."""
+def check_integrity(records: tuple, weights: GateWeights) -> MappingProxyType:
+    """The mandatory integrity phase: every record with shadow_gates, in G or not. Returns the
+    recomputed scalars (run_id -> Scalars, read-only), or raises ReplayError. Only ``replay``
+    passes its result on, to the private scoring helper."""
     scalars = {}
     for r in records:
         if r.shadow_gates is None:
             continue
         if r.feature_vector is None:
             raise ReplayError(f"run {r.run_id}: shadow_gates without a feature vector")
-        recomputed = recompute_scalars(r, weights)
-        problems = integrity_problems(r, recomputed)
+        recomputed = _recompute_scalars(r, weights)
+        problems = _integrity_problems(r, recomputed)
         if problems:
             raise ReplayError(f"integrity failed for run {r.run_id}: " + "; ".join(problems))
         scalars[r.run_id] = recomputed
-    return Integrity(MappingProxyType(scalars), len(scalars), _PROOF)
+    return MappingProxyType(scalars)
 
 
 # --- 6. scoring -----------------------------------------------------------------------------
@@ -426,10 +418,9 @@ def _point(k, threshold, decisions: list[tuple[bool, object]], n: int, units: fl
     }
 
 
-def score(cohort: tuple, integrity: Integrity, units: float) -> list[dict]:
-    """Every strategy over exactly G, in the fixed order, from the recomputed scalars."""
-    if not isinstance(integrity, Integrity):
-        raise TypeError("scoring needs the Integrity the integrity phase returned")
+def _score(cohort: tuple, verified: MappingProxyType, units: float) -> list[dict]:
+    """Every strategy over exactly G, in the fixed order, from the scalars ``replay``'s own
+    integrity phase recomputed. Private: only ``replay`` calls it, after that phase."""
     n = len(cohort)
     rows = []
     for strategy in STRATEGIES:
@@ -440,8 +431,7 @@ def score(cohort: tuple, integrity: Integrity, units: float) -> list[dict]:
             points = []
             for k, t in enumerate(GRID):
                 decisions = [
-                    (executes(strategy, integrity.scalars[r.run_id].of(strategy), t), r)
-                    for r in cohort
+                    (executes(strategy, verified[r.run_id].of(strategy), t), r) for r in cohort
                 ]
                 points.append(_point(k, t, decisions, n, units))
         rows.append({"strategy": strategy, "points": points})
@@ -457,21 +447,15 @@ class Result:
     data: bytes
 
 
-def render(artifact: dict) -> bytes:
+def _render(artifact: dict) -> bytes:
     return (json.dumps(artifact, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
 
 
-def _status(integrity: Integrity) -> str:
-    if not isinstance(integrity, Integrity) or integrity.proof is not _PROOF:
-        raise TypeError("the artifact needs the Integrity the integrity phase returned")
-    return "passed"
-
-
-def build_artifact(
+def _build_artifact(
     population: Population,
     common: dict,
     cohort: tuple,
-    integrity: Integrity,
+    records_checked: int,
     pricing: ReportingConstants,
     strategies: list[dict],
 ) -> dict:
@@ -482,10 +466,11 @@ def build_artifact(
         "cohort": {"n": len(cohort), "run_ids": [r.run_id for r in cohort]},
         "provenance": {**common, "safeops_tree_dirty": False},
         "integrity": {
-            "status": _status(integrity),
-            "records_checked": integrity.records_checked,
-            "scalars_checked": len(SWEPT) * integrity.records_checked,
-            "decision_bits_checked": len(SWEPT) * len(GRID) * integrity.records_checked,
+            # Reached only from ``replay``, after its own check_integrity call returned.
+            "status": "passed",
+            "records_checked": records_checked,
+            "scalars_checked": len(SWEPT) * records_checked,
+            "decision_bits_checked": len(SWEPT) * len(GRID) * records_checked,
         },
         "grid": {"definition": "k/20, k=0..20", "points": list(GRID)},
         "recovery": {
@@ -537,16 +522,19 @@ def _sync_directory(directory: Path) -> None:
 
 
 def replay(population: Path, runs: Path, out: Path) -> Result:
+    """The one official replay path. It takes paths only, and runs every phase itself, the
+    integrity phase included: no caller can hand it scalars, decisions or a verdict."""
     out = check_output(Path(out), Path(runs))
     loaded = load_population(Path(population), Path(runs))
     policy = load_policy()
     common = check_homogeneity(loaded.records, policy)
     cohort = build_cohort(loaded.records)
-    integrity = check_integrity(loaded.records, policy.gate_weights)
+    # The mandatory integrity phase, run here; its verified scalars never leave this call.
+    verified = check_integrity(loaded.records, policy.gate_weights)
     pricing = load_pricing()
-    strategies = score(cohort, integrity, pricing.escalation_cost_units)
-    artifact = build_artifact(loaded, common, cohort, integrity, pricing, strategies)
-    data = render(artifact)
+    strategies = _score(cohort, verified, pricing.escalation_cost_units)
+    artifact = _build_artifact(loaded, common, cohort, len(verified), pricing, strategies)
+    data = _render(artifact)
     _install(out, data)
     return Result(artifact, data)
 

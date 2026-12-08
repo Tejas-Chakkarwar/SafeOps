@@ -13620,17 +13620,17 @@ new = '''
 id = "M13B-22"
 source = "0045 M13B"
 target = "safeops/experiment/replay.py"
-guard = "the integrity phase is mandatory before scoring"
+guard = "replay runs check_integrity itself before scoring and before any artifact"
 kills = [
     "tests/test_m13b_replay.py::test_a_scalar_one_ulp_off_is_refused",
     "tests/test_m13b_replay.py::test_no_record_is_scored_before_every_record_passes_integrity",
+    "tests/test_m13b_replay.py::test_every_successful_replay_runs_integrity_itself_first",
+    "tests/test_m13b_replay.py::test_a_late_integrity_failure_scores_nothing_and_writes_nothing",
 ]
 old = '''
-    integrity = check_integrity(loaded.records, policy.gate_weights)'''
+    verified = check_integrity(loaded.records, policy.gate_weights)'''
 new = '''
-    integrity = Integrity(
-        MappingProxyType({r.run_id: stored_scalars(r) for r in cohort}), len(cohort), _PROOF
-    )'''
+    verified = MappingProxyType({r.run_id: _stored_scalars(r) for r in cohort})'''
 
 [[mutant]]
 id = "M13B-23"
@@ -13658,9 +13658,9 @@ kills = [
     "tests/test_m13b_replay.py::test_a_stored_negative_zero_is_refused",
 ]
 old = '''
-        recomputed = recompute_scalars(r, weights)'''
+        recomputed = _recompute_scalars(r, weights)'''
 new = '''
-        recomputed = stored_scalars(r)'''
+        recomputed = _stored_scalars(r)'''
 
 [[mutant]]
 id = "M13B-25"
@@ -13689,7 +13689,7 @@ kills = [
 old = '''
     n = len(cohort)'''
 new = '''
-    n = len(integrity.scalars)'''
+    n = len(verified)'''
 
 [[mutant]]
 id = "M13B-27"
@@ -13793,7 +13793,7 @@ kills = [
     "tests/test_m13b_replay.py::test_a_decision_bit_mismatch_is_refused",
 ]
 old = '''
-    if decision_bits(recomputed) != decision_bits(stored):'''
+    if _decision_bits(recomputed) != _decision_bits(stored):'''
 new = '''
     if False:'''
 
@@ -13801,14 +13801,14 @@ new = '''
 id = "M13B-35"
 source = "0045 M13B"
 target = "safeops/experiment/replay.py"
-guard = "scoring uses the recomputed scalars the integrity phase returned"
+guard = "scoring uses the scalars replay's own integrity phase recomputed"
 kills = [
     "tests/test_m13b_replay.py::test_scoring_uses_the_recomputed_scalars",
 ]
 old = '''
-                    (executes(strategy, integrity.scalars[r.run_id].of(strategy), t), r)'''
+                    (executes(strategy, verified[r.run_id].of(strategy), t), r)'''
 new = '''
-                    (executes(strategy, stored_scalars(r).of(strategy), t), r)'''
+                    (executes(strategy, _stored_scalars(r).of(strategy), t), r)'''
 
 [[mutant]]
 id = "M13B-36"
@@ -13907,27 +13907,35 @@ new = '''
 id = "M13B-43"
 source = "0045 M13B"
 target = "safeops/experiment/replay.py"
-guard = "only check_integrity can create an Integrity"
+guard = "scoring stays private: no public callable scores caller-supplied scalars"
 kills = [
-    "tests/test_m13b_replay.py::test_only_the_integrity_phase_can_create_an_integrity",
+    "tests/test_m13b_replay.py::test_the_public_replay_api_is_pinned",
+    "tests/test_m13b_replay.py::test_no_public_callable_takes_precomputed_replay_inputs",
 ]
 old = '''
-        if self.proof is not _PROOF:'''
+def _render(artifact: dict) -> bytes:'''
 new = '''
-        if False:'''
+score = _score
+
+
+def _render(artifact: dict) -> bytes:'''
 
 [[mutant]]
 id = "M13B-44"
 source = "0045 M13B"
 target = "safeops/experiment/replay.py"
-guard = "the artifact's integrity status comes from the real proof"
+guard = "artifact construction stays private: no public callable builds an artifact"
 kills = [
-    "tests/test_m13b_replay.py::test_the_artifact_status_needs_the_real_integrity",
+    "tests/test_m13b_replay.py::test_the_public_replay_api_is_pinned",
+    "tests/test_m13b_replay.py::test_no_public_callable_takes_precomputed_replay_inputs",
 ]
 old = '''
-    if not isinstance(integrity, Integrity) or integrity.proof is not _PROOF:'''
+def _install(out: Path, data: bytes) -> None:'''
 new = '''
-    if False:'''
+build_artifact = _build_artifact
+
+
+def _install(out: Path, data: bytes) -> None:'''
 
 [[mutant]]
 id = "M13B-45"
@@ -14033,3 +14041,19 @@ old = '''
 new = '''
             escalated += 1
             recovery.append(o.time_to_recovery_s or 0.0)'''
+
+# M13B integrity repair (review of 7502072): the official path takes no caller state.
+
+[[mutant]]
+id = "M13B-53"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "replay takes paths only: no caller can tell it integrity already passed"
+kills = [
+    "tests/test_m13b_replay.py::test_no_integrity_type_or_credential_exists_at_module_level",
+    "tests/test_m13b_replay.py::test_the_public_replay_api_is_pinned",
+]
+old = '''
+def replay(population: Path, runs: Path, out: Path) -> Result:'''
+new = '''
+def replay(population: Path, runs: Path, out: Path, **verified) -> Result:'''

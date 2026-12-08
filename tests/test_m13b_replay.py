@@ -12,12 +12,15 @@ reaches the check the test claims. Offline: no provider, no cluster.
 from __future__ import annotations
 
 import builtins
+import copy
 import dataclasses
 import hashlib
+import inspect
 import json
 import math
 import os
 import pathlib
+import re
 import signal
 import stat
 import subprocess
@@ -329,7 +332,7 @@ def test_the_rules_are_le_ge_le_off_the_tie() -> None:
 
 def test_decision_bits_are_63_strategy_major_and_ascending() -> None:
     s = rp.Scalars(0.2, 0.85, 0.5)
-    bits = rp.decision_bits(s)
+    bits = rp._decision_bits(s)
     assert len(bits) == 63
     assert bits[:21] == tuple(k >= 4 for k in range(21))  # risk 0.2 <= t
     assert bits[21:42] == tuple(k <= 17 for k in range(21))  # confidence 0.85 >= t
@@ -356,7 +359,7 @@ def test_replay_reproduces_every_shadow_decision_and_always_escalate_lands_at_th
         stored = rp.Scalars(
             sg["safeops"]["risk_score"], sg["confidence"]["confidence"], sg["random"]["draw"]
         )
-        assert rp.decision_bits(rp.Scalars(*scalars)) == rp.decision_bits(stored)
+        assert rp._decision_bits(rp.Scalars(*scalars)) == rp._decision_bits(stored)
     (escalate,) = points(a, rp.ALWAYS_ESCALATE)
     assert (escalate["autonomous_resolution_rate"], escalate["harm_incidence"]) == (0.0, 0.0)
     assert escalate["automation_rate"] == 0.0
@@ -365,13 +368,13 @@ def test_replay_reproduces_every_shadow_decision_and_always_escalate_lands_at_th
 
 def test_integrity_recomputes_each_scalar_exactly(corpus, monkeypatch) -> None:
     seen = {}
-    real = rp.integrity_problems
+    real = rp._integrity_problems
 
     def spy(record, recomputed):
         seen[record.run_id] = recomputed
         return real(record, recomputed)
 
-    monkeypatch.setattr(rp, "integrity_problems", spy)
+    monkeypatch.setattr(rp, "_integrity_problems", spy)
     corpus.replay()
     assert set(seen) == set(SCALARS)  # every record with shadow gates, in G or not
     for rid, (risk, conf, draw) in SCALARS.items():
@@ -384,12 +387,12 @@ def test_integrity_recomputes_each_scalar_exactly(corpus, monkeypatch) -> None:
 def test_the_confidence_scalar_comes_from_the_vector_not_the_proposal(corpus) -> None:
     (record,) = [r for r in rp.load_population(corpus.population(), corpus.runs).records
                  if r.run_id == G3]  # fmt: skip
-    got = rp.recompute_scalars(record, POLICY.gate_weights)
+    got = rp._recompute_scalars(record, POLICY.gate_weights)
     assert got.confidence.hex() == (1.0 - record.feature_vector.confidence_deficit).hex()
     changed = record.model_copy(
         update={"proposal": record.proposal.model_copy(update={"confidence": 0.123})}
     )
-    assert rp.recompute_scalars(changed, POLICY.gate_weights) == got
+    assert rp._recompute_scalars(changed, POLICY.gate_weights) == got
 
 
 def test_the_artifact_shape_is_pinned(corpus) -> None:
@@ -477,7 +480,7 @@ def test_g_is_the_stored_cohort_sorted_by_run_id_and_n_is_fixed(corpus) -> None:
 
 def test_g_is_built_once_before_any_strategy(corpus, monkeypatch) -> None:
     calls = []
-    for name in ("build_cohort", "check_integrity", "score"):
+    for name in ("build_cohort", "check_integrity", "_score"):
         real = getattr(rp, name)
 
         def spy(*a, _name=name, _real=real, **k):
@@ -486,7 +489,7 @@ def test_g_is_built_once_before_any_strategy(corpus, monkeypatch) -> None:
 
         monkeypatch.setattr(rp, name, spy)
     corpus.replay()
-    assert calls == ["build_cohort", "check_integrity", "score"]
+    assert calls == ["build_cohort", "check_integrity", "_score"]
 
 
 def test_the_cohort_is_a_tuple_no_strategy_can_change(corpus) -> None:
@@ -634,17 +637,14 @@ def test_outside_g_records_are_never_scored(corpus, monkeypatch) -> None:
 def test_scoring_uses_the_recomputed_scalars(corpus) -> None:
     records = rp.load_population(corpus.population(), corpus.runs).records
     cohort = rp.build_cohort(records)
-    integrity = rp.check_integrity(records, POLICY.gate_weights)
-    # test-local only: the real proof, carried over with different scalars by replace()
-    forged = dataclasses.replace(
-        integrity,
-        scalars=MappingProxyType({rid: rp.Scalars(1.0, 0.0, 1.0) for rid in integrity.scalars}),
-    )
-    rows = rp.score(cohort, forged, 1.0)
+    verified = rp.check_integrity(records, POLICY.gate_weights)
+    # Test-local, through the private helper only replay calls: scoring reads exactly the
+    # mapping it is given (replay's own verified scalars), never the stored ones.
+    other = MappingProxyType({rid: rp.Scalars(1.0, 0.0, 1.0) for rid in verified})
+    rows = rp._score(cohort, other, 1.0)
     for row in rows[2:]:
         assert all(p["executed"] in (0, 6) for p in row["points"])
-    with pytest.raises(TypeError):
-        rp.score(cohort, integrity.scalars, 1.0)
+    assert rp._score(cohort, verified, 1.0) == corpus.replay().artifact["strategies"]
 
 
 # --- escalation cost (0045 §4.5 D) --------------------------------------------------------------
@@ -1029,9 +1029,9 @@ def test_the_integrity_check_requires_the_exact_live_gate(corpus, gate) -> None:
 
     r = _record(corpus, G1)
     forged = r.model_copy(update={"gate": None if gate is None else SimpleNamespace(**gate)})
-    recomputed = rp.recompute_scalars(r, POLICY.gate_weights)
-    assert rp.integrity_problems(r, recomputed) == []
-    assert rp.integrity_problems(forged, recomputed) == [
+    recomputed = rp._recompute_scalars(r, POLICY.gate_weights)
+    assert rp._integrity_problems(r, recomputed) == []
+    assert rp._integrity_problems(forged, recomputed) == [
         "the stored live gate is not always-act / execute / null"
     ]
 
@@ -1040,8 +1040,8 @@ def test_a_decision_bit_mismatch_is_refused(corpus, monkeypatch) -> None:
     """Hex-identical scalars cannot give different bits, so this is a test-local fault in the
     bit derivation (0045 §5.2)."""
     r = _record(corpus, G1)
-    recomputed = rp.recompute_scalars(r, POLICY.gate_weights)
-    real = rp.decision_bits
+    recomputed = rp._recompute_scalars(r, POLICY.gate_weights)
+    real = rp._decision_bits
     calls = []
 
     def faulty(scalars, grid=rp.GRID):
@@ -1049,8 +1049,8 @@ def test_a_decision_bit_mismatch_is_refused(corpus, monkeypatch) -> None:
         bits = real(scalars, grid)
         return bits if len(calls) % 2 else (not bits[0], *bits[1:])
 
-    monkeypatch.setattr(rp, "decision_bits", faulty)
-    assert rp.integrity_problems(r, recomputed) == ["the 63 decision bits differ"]
+    monkeypatch.setattr(rp, "_decision_bits", faulty)
+    assert rp._integrity_problems(r, recomputed) == ["the 63 decision bits differ"]
     population = corpus.population()
     calls.clear()
     refused(corpus, "the 63 decision bits differ", population)
@@ -1059,7 +1059,7 @@ def test_a_decision_bit_mismatch_is_refused(corpus, monkeypatch) -> None:
 def test_no_record_is_scored_before_every_record_passes_integrity(corpus, monkeypatch) -> None:
     corpus.edit(O1, _shadow("random", "draw", up))  # listed after every G record
     checked, scored = [], []
-    real_problems, real_score = rp.integrity_problems, rp.score
+    real_problems, real_score = rp._integrity_problems, rp._score
 
     def problems(record, recomputed):
         checked.append(record.run_id)
@@ -1069,8 +1069,8 @@ def test_no_record_is_scored_before_every_record_passes_integrity(corpus, monkey
         scored.append(a)
         return real_score(*a, **k)
 
-    monkeypatch.setattr(rp, "integrity_problems", problems)
-    monkeypatch.setattr(rp, "score", score)
+    monkeypatch.setattr(rp, "_integrity_problems", problems)
+    monkeypatch.setattr(rp, "_score", score)
     monkeypatch.setattr(rp, "_point", lambda *a, **k: scored.append(a))
     refused(corpus, f"integrity failed for run {O1}", corpus.population((G1, G2, G3, O1)))
     assert checked == [G1, G2, G3, O1]
@@ -1082,7 +1082,7 @@ def test_there_is_no_way_to_skip_integrity() -> None:
 
     assert list(inspect.signature(rp.replay).parameters) == ["population", "runs", "out"]
     source = inspect.getsource(rp.replay)
-    assert source.index("check_integrity(") < source.index("score(")
+    assert source.index("check_integrity(") < source.index("_score(")
 
 
 # --- the output (0045 §4.6 F3) ------------------------------------------------------------------
@@ -1116,13 +1116,13 @@ def test_an_output_symlink_is_never_followed(corpus) -> None:
 
 
 def test_an_output_created_during_replay_is_never_overwritten(corpus, monkeypatch) -> None:
-    real = rp.render
+    real = rp._render
 
     def render(artifact):
         corpus.out.write_bytes(b"arrived meanwhile")
         return real(artifact)
 
-    monkeypatch.setattr(rp, "render", render)
+    monkeypatch.setattr(rp, "_render", render)
     with pytest.raises(rp.ReplayError, match="already exists"):
         corpus.replay()
     assert corpus.out.read_bytes() == b"arrived meanwhile"
@@ -1156,7 +1156,7 @@ def test_a_failure_writes_nothing_and_leaves_no_temporary_file(corpus, monkeypat
     def broken(artifact):
         raise rp.ReplayError("serialization failed")
 
-    monkeypatch.setattr(rp, "render", broken)
+    monkeypatch.setattr(rp, "_render", broken)
     refused(corpus, "serialization failed")
 
 
@@ -1299,30 +1299,232 @@ def test_a_policy_that_cannot_load_is_one_line_exit_9(corpus, monkeypatch) -> No
 # --- adversarial review of b783a03 ---------------------------------------------------------------
 
 
-def test_only_the_integrity_phase_can_create_an_integrity(corpus) -> None:
-    with pytest.raises(TypeError, match="only by check_integrity"):
-        rp.Integrity(MappingProxyType({}), 0)
-    with pytest.raises(TypeError, match="only by check_integrity"):
-        rp.Integrity(MappingProxyType({}), 0, object())
-    records = rp.load_population(corpus.population(), corpus.runs).records
-    integrity = rp.check_integrity(records, POLICY.gate_weights)
+# --- the integrity phase is structural (review of 7502072) ----------------------------------
+#
+# Threat model: accidental or convenient misuse through the replay module's normal API. These
+# tests do not claim that a Python object can't be manufactured, and they don't cover hostile
+# code in the same process: calling private helpers directly, monkeypatching check_integrity
+# to lie, or mutating module state. The spies below only observe; they are not the guarantee.
+
+# Every public (non-underscore) callable defined in safeops.experiment.replay, with its
+# parameters: the intended normal API, pinned on purpose. None takes recomputed scalars,
+# decision bits, an integrity result or an "already verified" flag (see the test below).
+PUBLIC_API = {
+    "Entry": ["run_id", "sha256"],  # one population-file entry
+    "Population": ["sha256", "entries", "records"],  # load_population's validated result
+    "ReplayError": None,  # the refusal
+    "Result": ["artifact", "data"],  # replay's return value
+    "Scalars": ["risk_score", "confidence", "draw"],  # the value check_integrity returns
+    "build_cohort": ["records"],
+    "check_homogeneity": ["records", "policy"],
+    "check_integrity": ["records", "weights"],
+    "check_output": ["out", "runs"],
+    "executes": ["strategy", "scalar", "threshold"],  # the frozen rule for one scalar -> bool
+    "load_population": ["population", "runs"],
+    "parse_population": ["raw"],
+    "record_path": ["runs", "run_id"],
+    "replay": ["population", "runs", "out"],  # the one official path: paths only
+    "summary": ["result"],  # text only
+}
+# The names the module imports: none scores a population or builds a replay artifact.
+IMPORTED = {
+    "GateWeights",
+    "MappingProxyType",
+    "Path",
+    "PolicyBundle",
+    "RecordValidationError",
+    "ReportingConstants",
+    "dataclass",
+    "load_policy",
+    "load_pricing",
+    "validate_record_json",
+}
+
+
+def _public_callables() -> dict:
+    return {
+        n: v
+        for n, v in vars(rp).items()
+        if not n.startswith("_") and callable(v) and not inspect.ismodule(v)
+    }
+
+
+def test_the_public_replay_api_is_pinned() -> None:
+    public = _public_callables()
+    own = {n: v for n, v in public.items() if getattr(v, "__module__", None) == rp.__name__}
+    assert set(own) == set(PUBLIC_API)
+    assert set(public) - set(own) == IMPORTED
+    for name, params in PUBLIC_API.items():
+        if params is None:
+            assert issubclass(own[name], Exception)
+        else:
+            assert list(inspect.signature(own[name]).parameters) == params, name
+
+
+PRECOMPUTED = re.compile(r"scalar|bits|decision|integrity|proof|verified|skip|force", re.I)
+
+
+def test_no_public_callable_takes_precomputed_replay_inputs() -> None:
+    """F: no public route takes recomputed scalars, decision bits, an integrity result or an
+    'already verified' assertion. The two named exceptions produce no replay result:
+    `executes` maps one scalar to one bool, and `Scalars` is check_integrity's value type."""
+    for name, params in PUBLIC_API.items():
+        if params is None or name in ("executes", "Scalars"):
+            continue
+        for p in inspect.signature(getattr(rp, name)).parameters.values():
+            assert not PRECOMPUTED.search(p.name), (name, p.name)
+            assert not PRECOMPUTED.search(str(p.annotation)), (name, p.annotation)
+            assert "Scalars" not in str(p.annotation) and "Mapping" not in str(p.annotation)
+    returns = {
+        n: str(inspect.signature(getattr(rp, n)).return_annotation)
+        for n, params in PUBLIC_API.items()
+        if params is not None and inspect.isfunction(getattr(rp, n))
+    }
+    assert [n for n, r in returns.items() if "Result" in r] == ["replay"]
+    assert returns["executes"] == "bool" and returns["summary"] == "str"
+    # the only functions that write are private, and only replay calls them
+    for private in ("_score", "_build_artifact", "_render", "_install"):
+        assert private.startswith("_") and not hasattr(rp, private.lstrip("_"))
+
+
+def test_no_integrity_type_or_credential_exists_at_module_level(corpus) -> None:
+    """A: the 7502072 route (rp.Integrity(scalars, n, rp._PROOF)) has nothing to build with."""
+    assert not hasattr(rp, "Integrity") and not hasattr(rp, "_PROOF")
+    credentials = [
+        n
+        for n in vars(rp)
+        if re.search(r"proof|token|credential|integrity", n, re.I)
+        and n not in ("check_integrity", "_integrity_problems")
+    ]
+    assert credentials == []
+    assert [n for n, v in vars(rp).items() if type(v) is object] == []  # no sentinel
+    population = corpus.population()
+    for kw in ("integrity", "proof", "verified", "scalars", "skip_integrity", "force"):
+        with pytest.raises(TypeError):
+            rp.replay(population, corpus.runs, corpus.out, **{kw: True})
+    assert not corpus.out.exists()
+
+
+def _corrupt_late(corpus) -> Path:
+    corpus.edit(O1, _shadow("random", "draw", up))  # O1 is listed last
+    return corpus.population((G1, G2, G3, G4, G5, G6, O1))
+
+
+def test_a_lookalike_integrity_result_cannot_stand_in_for_the_check(corpus) -> None:
+    """B: a look-alike of a passed integrity result has no way into the official path, which
+    re-runs the check itself and refuses the corrupted population."""
+    clean = rp.load_population(corpus.population(), corpus.runs).records
+    real = rp.check_integrity(clean, POLICY.gate_weights)
+    lookalike = SimpleNamespace(
+        scalars=real, records_checked=len(real), proof=object(), status="passed"
+    )
+    population = _corrupt_late(corpus)
     with pytest.raises(TypeError):
-        integrity.scalars[G1] = rp.Scalars(0.0, 0.0, 0.0)  # read-only
+        rp.replay(population, corpus.runs, corpus.out, lookalike)
+    refused(corpus, f"integrity failed for run {O1}", population)
 
 
-def test_the_artifact_status_needs_the_real_integrity(corpus) -> None:
-    records = rp.load_population(corpus.population(), corpus.runs).records
-    cohort = rp.build_cohort(records)
-    integrity = rp.check_integrity(records, POLICY.gate_weights)
-    strategies = rp.score(cohort, integrity, 1.0)
-    population = rp.load_population(corpus.population(), corpus.runs)
-    common = rp.check_homogeneity(records, POLICY)
-    pricing = load_pricing()
-    lookalike = SimpleNamespace(scalars=integrity.scalars, records_checked=7, proof=None)
-    with pytest.raises(TypeError, match="the Integrity the integrity phase returned"):
-        rp.build_artifact(population, common, cohort, lookalike, pricing, strategies)
-    a = rp.build_artifact(population, common, cohort, integrity, pricing, strategies)
-    assert a["integrity"]["status"] == "passed"
+def test_objects_made_with_object_new_are_never_accepted(corpus) -> None:
+    """C: Python can manufacture any of the module's objects; the official path never accepts
+    one in place of running check_integrity itself."""
+    population = _corrupt_late(corpus)
+    forged = {}
+    for name in ("Population", "Scalars", "Result", "Entry"):
+        obj = object.__new__(getattr(rp, name))
+        for f in dataclasses.fields(getattr(rp, name)):
+            object.__setattr__(obj, f.name, "forged")
+        forged[name] = obj
+    for obj in forged.values():
+        with pytest.raises(TypeError):
+            rp.replay(population, corpus.runs, corpus.out, obj)
+    refused(corpus, f"integrity failed for run {O1}", population)
+    assert isinstance(rp.summary(_fake_result()), str) and not corpus.out.exists()
+
+
+def _fake_result() -> rp.Result:
+    point = {"autonomous_resolution_rate": 0.0, "harm_incidence": 0.0}
+    artifact = {
+        "population": {"records": 1, "sha256": "x"},
+        "cohort": {"n": 1},
+        "integrity": {"records_checked": 1, "decision_bits_checked": 63},
+        "strategies": [
+            {"strategy": rp.ALWAYS_ACT, "points": [point]},
+            {"strategy": rp.ALWAYS_ESCALATE, "points": [point]},
+        ],
+    }
+    return rp.Result(artifact, b"")
+
+
+def test_copied_or_replaced_results_cannot_skip_the_check(corpus) -> None:
+    """D: the integrity result type is gone, so replacing or copying one no longer applies;
+    no public dataclass carries integrity state. A real verified mapping, or a copy of a
+    real Result, from one population is no use against another: each replay re-checks."""
+    for name in ("Entry", "Population", "Scalars", "Result"):
+        fields = {f.name for f in dataclasses.fields(getattr(rp, name))}
+        assert not fields & {"proof", "records_checked", "verified", "integrity", "status"}
+    good = corpus.replay(corpus.population(), corpus.root / "good.json")
+    for clone in (
+        copy.copy(good),
+        copy.deepcopy(good),
+        dataclasses.replace(good, data=b"forged"),
+    ):
+        assert isinstance(rp.summary(clone), str)  # text only: nothing written
+    verified = rp.check_integrity(
+        rp.load_population(corpus.population(name="p.json"), corpus.runs).records,
+        POLICY.gate_weights,
+    )
+    copied = dict(verified)
+    with pytest.raises(TypeError):
+        rp.replay(corpus.population(), corpus.runs, corpus.out, copied)
+    refused(corpus, f"integrity failed for run {O1}", _corrupt_late(corpus))
+
+
+def _spy(monkeypatch, calls: list, *names: str) -> None:
+    for name in names:
+        real = getattr(rp, name)
+
+        def spy(*a, _name=name, _real=real, **k):
+            calls.append(_name)
+            return _real(*a, **k)
+
+        monkeypatch.setattr(rp, name, spy)
+
+
+PHASES = ("check_integrity", "_score", "_build_artifact", "_render", "_install")
+
+
+def test_every_successful_replay_runs_integrity_itself_first(corpus, monkeypatch) -> None:
+    """E (success): observed only, never relied on. Each replay call runs check_integrity
+    itself, on the whole population, before scoring and before any artifact exists."""
+    seen = []
+    real = rp.check_integrity
+
+    def observe(records, weights):
+        seen.append(([r.run_id for r in records], corpus.out.exists()))
+        return real(records, weights)
+
+    calls: list = []
+    _spy(monkeypatch, calls, *PHASES[1:])
+
+    def check_integrity(records, weights):
+        calls.append("check_integrity")
+        return observe(records, weights)
+
+    monkeypatch.setattr(rp, "check_integrity", check_integrity)
+    corpus.replay()
+    assert calls == list(PHASES)
+    assert seen == [(list(ALL), False)]
+    corpus.replay(out=corpus.root / "again.json")  # no verdict is cached between calls
+    assert calls == list(PHASES) * 2 and len(seen) == 2
+
+
+def test_a_late_integrity_failure_scores_nothing_and_writes_nothing(corpus, monkeypatch) -> None:
+    """E (failure): the last-listed record fails integrity; nothing after the check runs."""
+    population = _corrupt_late(corpus)
+    calls: list = []
+    _spy(monkeypatch, calls, *PHASES)
+    refused(corpus, f"integrity failed for run {O1}", population)
+    assert calls == ["check_integrity"]
 
 
 def test_the_artifact_is_installed_readable_whatever_the_umask(corpus) -> None:
