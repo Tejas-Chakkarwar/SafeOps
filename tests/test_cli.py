@@ -122,10 +122,10 @@ def test_dry_run_takes_no_experiment_arguments(extra: list[str]) -> None:
     assert "--dry-run takes no experiment arguments" in result.stderr
 
 
+# `safeops replay` is implemented at Milestone 13B (tests/test_m13b_replay.py).
 @pytest.mark.parametrize(
     ("command", "stage", "milestone"),
     [
-        ("replay", "replay_cohort", 13),
         ("analyze", "analyze", 15),
     ],
 )

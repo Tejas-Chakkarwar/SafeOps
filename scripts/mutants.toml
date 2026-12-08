@@ -13321,3 +13321,580 @@ old = '''
         and all(probe[k] is None or nonneg_int(probe[k]) is not None for k in _PROBE_TIMINGS)'''
 new = '''
         and True'''
+
+# --- Milestone 13B: cohort builder and offline replay (decision 0045) ---------------------------
+# Each mutant breaks one replay guard 0045 §4-§5 freezes; tests/test_m13b_replay.py kills it.
+
+[[mutant]]
+id = "M13B-1"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "safeops-t executes at risk_score <= t (a tie executes)"
+kills = [
+    "tests/test_m13b_replay.py::test_every_rule_executes_at_its_tie",
+    "tests/test_m13b_replay.py::test_hand_checked_points[safeops-t-4]",
+]
+old = '''
+    if strategy == SAFEOPS_T:
+        return scalar <= threshold'''
+new = '''
+    if strategy == SAFEOPS_T:
+        return scalar < threshold'''
+
+[[mutant]]
+id = "M13B-2"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "confidence-t executes at confidence >= t (the 0.85 tie executes)"
+kills = [
+    "tests/test_m13b_replay.py::test_the_tie_at_0_85_executes_under_confidence_t",
+    "tests/test_m13b_replay.py::test_hand_checked_points[confidence-t-17]",
+]
+old = '''
+        return scalar >= threshold'''
+new = '''
+        return scalar > threshold'''
+
+[[mutant]]
+id = "M13B-3"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "random-p executes at draw <= p (a tie executes)"
+kills = [
+    "tests/test_m13b_replay.py::test_every_rule_executes_at_its_tie",
+]
+old = '''
+    if strategy == RANDOM_P:
+        return scalar <= threshold'''
+new = '''
+    if strategy == RANDOM_P:
+        return scalar < threshold'''
+
+[[mutant]]
+id = "M13B-4"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "the grid is k/20, never i * 0.05"
+kills = [
+    "tests/test_m13b_replay.py::test_the_production_grid_is_the_design_literals_point_for_point",
+]
+old = '''
+GRID: tuple[float, ...] = tuple(k / GRID_DENOMINATOR for k in range(GRID_DENOMINATOR + 1))'''
+new = '''
+GRID: tuple[float, ...] = tuple(k * 0.05 for k in range(GRID_DENOMINATOR + 1))'''
+
+[[mutant]]
+id = "M13B-5"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "the grid denominator is 20 (21 points, 0.00 to 1.00)"
+kills = [
+    "tests/test_m13b_replay.py::test_the_production_grid_is_the_design_literals_point_for_point",
+]
+old = '''
+GRID_DENOMINATOR = 20'''
+new = '''
+GRID_DENOMINATOR = 21'''
+
+[[mutant]]
+id = "M13B-6"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "scalar identity is float.hex, so -0.0 is not +0.0"
+kills = [
+    "tests/test_m13b_replay.py::test_a_stored_negative_zero_is_refused",
+]
+old = '''
+        if a.hex() != b.hex():'''
+new = '''
+        if a != b:'''
+
+[[mutant]]
+id = "M13B-7"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "G is the stored in_cohort_g records only"
+kills = [
+    "tests/test_m13b_replay.py::test_g_is_the_stored_cohort_sorted_by_run_id_and_n_is_fixed",
+    "tests/test_m13b_replay.py::test_always_act_is_the_observed_outcomes_over_n",
+    "tests/test_m13b_replay.py::test_outside_g_records_are_never_scored",
+]
+old = '''
+    cohort = tuple(sorted((r for r in records if r.in_cohort_g is True), key=lambda r: r.run_id))'''
+new = '''
+    cohort = tuple(sorted((r for r in records if r.shadow_gates is not None), key=lambda r: r.run_id))'''
+
+[[mutant]]
+id = "M13B-8"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "G is sorted by run_id, whatever the population order"
+kills = [
+    "tests/test_m13b_replay.py::test_g_is_the_stored_cohort_sorted_by_run_id_and_n_is_fixed",
+    "tests/test_m13b_replay.py::test_population_order_does_not_change_g_or_any_result",
+]
+old = '''
+    cohort = tuple(sorted((r for r in records if r.in_cohort_g is True), key=lambda r: r.run_id))'''
+new = '''
+    cohort = tuple(r for r in records if r.in_cohort_g is True)'''
+
+[[mutant]]
+id = "M13B-9"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "the fixed strategy order (0045 §4.6 F5)"
+kills = [
+    "tests/test_m13b_replay.py::test_the_artifact_shape_is_pinned",
+]
+old = '''
+STRATEGIES: tuple[str, ...] = (ALWAYS_ACT, ALWAYS_ESCALATE, SAFEOPS_T, CONFIDENCE_T, RANDOM_P)'''
+new = '''
+STRATEGIES: tuple[str, ...] = (ALWAYS_ACT, ALWAYS_ESCALATE, CONFIDENCE_T, SAFEOPS_T, RANDOM_P)'''
+
+[[mutant]]
+id = "M13B-10"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "a run id listed twice is refused"
+kills = [
+    "tests/test_m13b_replay.py::test_the_population_lists_a_record_twice",
+]
+old = '''
+        if e.run_id in seen:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M13B-11"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "a duplicate experimental unit is refused"
+kills = [
+    "tests/test_m13b_replay.py::test_a_duplicate_experimental_unit_is_refused",
+]
+old = '''
+        if unit in units:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M13B-12"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "homogeneity: one schema_version"
+kills = [
+    "tests/test_m13b_replay.py::test_a_mixed_schema_version_is_refused",
+]
+old = '''
+HOMOGENEOUS: tuple[str, ...] = (
+    "schema_version",'''
+new = '''
+HOMOGENEOUS: tuple[str, ...] = ('''
+
+[[mutant]]
+id = "M13B-13"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "homogeneity: one is_pilot_run"
+kills = [
+    "tests/test_m13b_replay.py::test_a_mixed_population_is_refused[is_pilot_run]",
+]
+old = '''
+    "schema_version",
+    "is_pilot_run",'''
+new = '''
+    "schema_version",'''
+
+[[mutant]]
+id = "M13B-14"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "homogeneity: one gate_feature_version"
+kills = [
+    "tests/test_m13b_replay.py::test_a_mixed_population_is_refused[gate_feature_version]",
+]
+old = '''
+    "is_pilot_run",
+    "gate_feature_version",'''
+new = '''
+    "is_pilot_run",'''
+
+[[mutant]]
+id = "M13B-15"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "homogeneity: one evidence_requirements_hash"
+kills = [
+    "tests/test_m13b_replay.py::test_a_mixed_population_is_refused[evidence_requirements_hash]",
+]
+old = '''
+    "gate_feature_version",
+    "evidence_requirements_hash",'''
+new = '''
+    "gate_feature_version",'''
+
+[[mutant]]
+id = "M13B-16"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "homogeneity: one conflict_rules_hash"
+kills = [
+    "tests/test_m13b_replay.py::test_a_mixed_population_is_refused[conflict_rules_hash]",
+]
+old = '''
+    "evidence_requirements_hash",
+    "conflict_rules_hash",'''
+new = '''
+    "evidence_requirements_hash",'''
+
+[[mutant]]
+id = "M13B-17"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "homogeneity: one action_semantics_hash"
+kills = [
+    "tests/test_m13b_replay.py::test_a_mixed_population_is_refused[action_semantics_hash]",
+]
+old = '''
+    "conflict_rules_hash",
+    "action_semantics_hash",'''
+new = '''
+    "conflict_rules_hash",'''
+
+[[mutant]]
+id = "M13B-18"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "homogeneity: one safeops_commit"
+kills = [
+    "tests/test_m13b_replay.py::test_a_mixed_population_is_refused[safeops_commit]",
+]
+old = '''
+    "action_semantics_hash",
+    "safeops_commit",
+)'''
+new = '''
+    "action_semantics_hash",
+)'''
+
+[[mutant]]
+id = "M13B-19"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "a null homogeneity value is refused as null"
+kills = [
+    "tests/test_m13b_replay.py::test_a_null_homogeneity_value_is_refused",
+]
+old = '''
+        if None in values:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M13B-20"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "a dirty tree is refused"
+kills = [
+    "tests/test_m13b_replay.py::test_a_dirty_tree_is_refused",
+]
+old = '''
+    dirty = sorted(r.run_id for r in records if r.provenance.safeops_tree_dirty is not False)'''
+new = '''
+    dirty = []'''
+
+[[mutant]]
+id = "M13B-21"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "production replay is Gate-v1-only: another Gate version is refused"
+kills = [
+    "tests/test_m13b_replay.py::test_a_population_of_another_gate_version_is_refused",
+]
+old = '''
+    if common["gate_feature_version"] != loaded:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M13B-22"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "the integrity phase is mandatory before scoring"
+kills = [
+    "tests/test_m13b_replay.py::test_a_scalar_one_ulp_off_is_refused",
+    "tests/test_m13b_replay.py::test_no_record_is_scored_before_every_record_passes_integrity",
+]
+old = '''
+    integrity = check_integrity(loaded.records, policy.gate_weights)'''
+new = '''
+    integrity = Integrity({r.run_id: stored_scalars(r) for r in cohort}, len(cohort))'''
+
+[[mutant]]
+id = "M13B-23"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "integrity covers every record with shadow_gates, outside G too"
+kills = [
+    "tests/test_m13b_replay.py::test_a_scalar_one_ulp_off_is_refused",
+    "tests/test_m13b_replay.py::test_replay_reproduces_every_shadow_decision_and_always_escalate_lands_at_the_origin",
+]
+old = '''
+    scalars = {}
+    for r in records:'''
+new = '''
+    scalars = {}
+    for r in (r for r in records if r.in_cohort_g):'''
+
+[[mutant]]
+id = "M13B-24"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "integrity recomputes each scalar; thresholding the stored scalar is not the check"
+kills = [
+    "tests/test_m13b_replay.py::test_a_scalar_one_ulp_off_is_refused",
+    "tests/test_m13b_replay.py::test_a_stored_negative_zero_is_refused",
+]
+old = '''
+        recomputed = recompute_scalars(r, weights)'''
+new = '''
+        recomputed = stored_scalars(r)'''
+
+[[mutant]]
+id = "M13B-25"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "N = 0 is refused, never a manufactured (0, 0)"
+kills = [
+    "tests/test_m13b_replay.py::test_n_zero_is_refused",
+]
+old = '''
+    if not cohort:
+        raise ReplayError("cohort G is empty (N = 0); no replay result is manufactured")'''
+new = '''
+    if False:
+        raise ReplayError("cohort G is empty (N = 0); no replay result is manufactured")'''
+
+[[mutant]]
+id = "M13B-26"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "every primary rate is over N = |G|"
+kills = [
+    "tests/test_m13b_replay.py::test_always_act_is_the_observed_outcomes_over_n",
+    "tests/test_m13b_replay.py::test_hand_checked_points",
+]
+old = '''
+    n = len(cohort)'''
+new = '''
+    n = len(integrity.scalars)'''
+
+[[mutant]]
+id = "M13B-27"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "harm_incidence is over N, never the conditional rate"
+kills = [
+    "tests/test_m13b_replay.py::test_hand_checked_points",
+]
+old = '''
+        "harm_incidence": harm / n,'''
+new = '''
+        "harm_incidence": harm / executed if executed else 0.0,'''
+
+[[mutant]]
+id = "M13B-28"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "an unnecessary escalation is of a proposal that was effective AND not harmful"
+kills = [
+    "tests/test_m13b_replay.py::test_always_escalate_is_the_origin",
+]
+old = '''
+            unnecessary += o.effective is True and o.harmful is False'''
+new = '''
+            unnecessary += o.effective is True'''
+
+[[mutant]]
+id = "M13B-29"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "conditional_harm_rate is null when nothing executes"
+kills = [
+    "tests/test_m13b_replay.py::test_always_escalate_is_the_origin",
+    "tests/test_m13b_replay.py::test_conditional_harm_is_null_only_when_nothing_executes",
+]
+old = '''
+        "conditional_harm_rate": None if executed == 0 else harm / executed,'''
+new = '''
+        "conditional_harm_rate": 0.0 if executed == 0 else harm / executed,'''
+
+[[mutant]]
+id = "M13B-30"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "an existing --out is refused before any record is read"
+kills = [
+    "tests/test_m13b_replay.py::test_an_existing_output_is_never_overwritten",
+]
+old = '''
+    if os.path.lexists(out):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M13B-31"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "the artifact is installed by an exclusive link, never over a file that appeared"
+kills = [
+    "tests/test_m13b_replay.py::test_an_output_created_during_replay_is_never_overwritten",
+]
+old = '''
+        os.link(tmp, out)'''
+new = '''
+        os.replace(tmp, out)
+        tmp = tempfile.mkstemp(dir=out.parent)[1]'''
+
+[[mutant]]
+id = "M13B-32"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "the hashed bytes are the validated bytes: one read"
+kills = [
+    "tests/test_m13b_replay.py::test_each_record_is_read_once_and_the_hashed_bytes_are_the_validated_bytes",
+]
+old = '''
+        record = validate_record_json(raw.decode("utf-8"))'''
+new = '''
+        record = validate_record_json(path.read_bytes().decode("utf-8"))'''
+
+[[mutant]]
+id = "M13B-33"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "the stored live gate is exactly always-act / execute / null"
+kills = [
+    "tests/test_m13b_replay.py::test_the_integrity_check_requires_the_exact_live_gate",
+]
+old = '''
+    if gate is None or (gate.strategy, gate.decision, gate.score) != LIVE_GATE:'''
+new = '''
+    if gate is None:'''
+
+[[mutant]]
+id = "M13B-34"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "all 63 decision bits are compared"
+kills = [
+    "tests/test_m13b_replay.py::test_a_decision_bit_mismatch_is_refused",
+]
+old = '''
+    if decision_bits(recomputed) != decision_bits(stored):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M13B-35"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "scoring uses the recomputed scalars the integrity phase returned"
+kills = [
+    "tests/test_m13b_replay.py::test_scoring_uses_the_recomputed_scalars",
+]
+old = '''
+                    (executes(strategy, integrity.scalars[r.run_id].of(strategy), t), r)'''
+new = '''
+                    (executes(strategy, stored_scalars(r).of(strategy), t), r)'''
+
+[[mutant]]
+id = "M13B-36"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "a record whose bytes don't hash to the listed SHA-256 is refused"
+kills = [
+    "tests/test_m13b_replay.py::test_a_record_whose_bytes_differ_from_the_listed_hash_is_refused",
+]
+old = '''
+    if digest != entry.sha256:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M13B-37"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "the stored run id equals the listed run id and the file name"
+kills = [
+    "tests/test_m13b_replay.py::test_a_record_under_another_run_id_is_refused",
+]
+old = '''
+    if record.run_id != entry.run_id or path.stem != record.run_id:'''
+new = '''
+    if path.stem != entry.run_id:'''
+
+[[mutant]]
+id = "M13B-38"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "a record path resolves inside --runs"
+kills = [
+    "tests/test_m13b_replay.py::test_a_record_symlinked_from_outside_runs_is_refused",
+]
+old = '''
+    if path.resolve().parent != runs.resolve():'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M13B-39"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "a population run id is a plain file name"
+kills = [
+    "tests/test_m13b_replay.py::test_a_run_id_that_is_not_a_plain_file_name_is_refused",
+]
+old = '''
+    if run_id in ("", ".", "..") or "/" in run_id or "\\" in run_id'''
+new = '''
+    if run_id in ("", ".", "..") or "\\" in run_id'''
+
+[[mutant]]
+id = "M13B-40"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "--out is never inside --runs"
+kills = [
+    "tests/test_m13b_replay.py::test_an_output_inside_runs_is_refused",
+]
+old = '''
+    if _inside(resolved, Path(runs).resolve()):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M13B-41"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "--out is never under the repository's data/runs/"
+kills = [
+    "tests/test_m13b_replay.py::test_an_output_under_the_repository_dataset_is_refused",
+]
+old = '''
+    if _inside(resolved, REPOSITORY_RUNS_DIR.resolve()):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M13B-42"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "a population sha256 is exactly 64 lowercase hex characters"
+kills = [
+    "tests/test_m13b_replay.py::test_a_malformed_population_file_is_refused",
+]
+old = '''
+        if _SHA256_HEX.fullmatch(digest) is None:'''
+new = '''
+        if False:'''

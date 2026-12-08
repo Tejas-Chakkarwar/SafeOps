@@ -16,7 +16,7 @@ It's an MS Computer Science project at San José State University (CS297, Fall 2
 >
 > **Pilot results exist; final results do not.** Milestone 10's measurement pilot was one fault, one seed and five completed runs plus a qualification run. It chose the repeat count `k = 5` and measured cost, tokens and runtime. Those numbers exist to plan the campaign. They are not study conclusions.
 >
-> Gate v1 is frozen (decisions 0043 and 0044). Offline replay, the final campaign, the final analysis and the risk-automation curve are still to come; decision 0045 fixes the replay semantics, and the replay itself is not implemented yet. A post-pilot audit (decision 0032) records the methodology corrections made before Milestone 11. See [Roadmap](#roadmap).
+> Gate v1 is frozen (decisions 0043 and 0044). Offline replay is implemented to decision 0045 and awaits its Milestone 13 closure review; it has replayed only fabricated acceptance records and the retained pilot records, never a campaign. The final campaign, the final analysis and the risk-automation curve are still to come. A post-pilot audit (decision 0032) records the methodology corrections made before Milestone 11. See [Roadmap](#roadmap).
 
 ---
 
@@ -93,7 +93,16 @@ make cluster-down
 - effectiveness and harm verification;
 - the post-run reset, then the immutable run record.
 
-It needs a provider API key in the environment and makes real, billed model requests. Today the live gate is always-act (Phase A). `safeops run --dry-run` prints the stages and runs nothing. `safeops replay` (Milestone 13) and `safeops analyze` (Milestone 15) are still loud stubs.
+It needs a provider API key in the environment and makes real, billed model requests. Today the live gate is always-act (Phase A). `safeops run --dry-run` prints the stages and runs nothing.
+
+`safeops replay --population <file> --runs <dir> --out <file>` is the offline gate replay (decision 0045):
+- it is offline: no provider, no cluster;
+- the population is explicit: a file listing each record's `run_id` and the SHA-256 of its bytes. Replay reads exactly those records and never scans the runs directory;
+- a mandatory integrity phase runs before any scoring. It recomputes every stored shadow scalar and its 63 threshold decisions, which must match bit for bit;
+- it then scores every strategy over one cohort G;
+- it refuses to overwrite an existing output, and writes nothing if any check fails.
+
+`safeops analyze` (Milestone 15) is still a loud stub.
 
 ## Repository layout
 

@@ -199,11 +199,34 @@ def workload_stop() -> None:
 
 
 @app.command()
-def replay() -> None:
-    """Offline gate replay over cohort G."""
-    from safeops.experiment.replay import replay_cohort
+def replay(
+    population: Annotated[
+        str,
+        typer.Option(
+            "--population", help="Population file: each record's run_id and byte SHA-256."
+        ),
+    ],
+    runs: Annotated[
+        str, typer.Option("--runs", help="Directory holding <run_id>.json; never scanned.")
+    ],
+    out: Annotated[
+        str, typer.Option("--out", help="New file for the replay artifact; never overwritten.")
+    ],
+) -> None:
+    """Offline gate replay over cohort G (decision 0045). The integrity phase always runs
+    first; any failure writes nothing. Offline: no provider, no cluster."""
+    from pathlib import Path
 
-    _run_stage("replay", replay_cohort)
+    from safeops.experiment.replay import ReplayError, summary
+    from safeops.experiment.replay import replay as run_replay
+    from safeops.policy import PolicyError
+
+    try:
+        result = run_replay(Path(population), Path(runs), Path(out))
+    except (ReplayError, PolicyError) as exc:
+        kind = "policy configuration: " if isinstance(exc, PolicyError) else ""
+        _fail("replay", f"{kind}{exc}. Nothing was written.", EXIT_RECORD)
+    typer.echo(f"safeops replay: wrote {out}: {summary(result)}")
 
 
 @app.command()

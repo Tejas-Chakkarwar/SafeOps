@@ -215,8 +215,11 @@ def test_code_m11c_never_exercised_invalidates_nothing(path):
 
 def test_the_qualification_cli_is_exercised_but_the_rest_of_the_cli_isn_t():
     old = (ROOT / "safeops/cli.py").read_text()
-    phase_a = old.replace("def replay() -> None:\n", "def replay() -> None:\n    _ = 0\n", 1)
+    # Phase-A and Phase-B commands M11C never runs: `analyze`, and M13B's `replay`.
+    phase_a = old.replace("def analyze() -> None:\n", "def analyze() -> None:\n    _ = 0\n", 1)
     assert phase_a != old and fams("safeops/cli.py", old, phase_a) == NONE
+    phase_b = old.replace('"""Offline gate replay over cohort G', '"""Offline replay over G', 1)
+    assert phase_b != old and fams("safeops/cli.py", old, phase_b) == NONE
     qualify = old.replace(
         "def qualify_status() -> None:\n", "def qualify_status() -> None:\n    _ = 0\n", 1
     )

@@ -11,7 +11,21 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > **Milestone 13 — Cohort builder + offline replay.**
 > Done when: "Offline replay reproduces every Phase A **shadow decision** bit for bit; `always-escalate` lands at (0, 0)" (design §14, verbatim).
 >
-> **M13A (audit and owner decision): complete as the Decision 0045 candidate** (owner decisions of 2026-12-07). **M13B (implementation) has NOT started.** M13C, the independent closure review, follows M13B. The M13 done-when above is unchanged. Milestone 12 is complete (see Completed below): M12 closure `bce41a4` (exact-SHA CI 48002498822 green); final Gate-v1 implementation `90c6e9d` (exact-SHA CI 47999642149 green). M13A was docs-only: no provider call, cluster contact, qualification or smoke occurred.
+> **M13A (audit and owner decision): complete.** Decision 0045 was accepted by the owner (2026-12-07) and frozen at `87adde1a2f905189092a47f97909df9560faeda5` (exact-SHA CI 48014640660 green). M13A was docs-only.
+>
+> **M13B (implementation): candidate complete; uncommitted and unpushed, awaiting owner review.**
+> - Production `safeops replay --population <file> --runs <dir> --out <file>` is implemented in `safeops/experiment/replay.py` and `safeops/cli.py`, exactly to 0045, with no change to anything Gate v1, pricing, the record schema, the writer or the runner depends on.
+> - The fabricated Gate-v1 acceptance corpus passes in `make test` (`tests/test_m13b_replay.py`).
+> - The historical compatibility tool `scripts/check_m13_historical_replay.py` runs outside `make test` and passes on all seven retained records:
+>   - six M10 records, historical Gate-v0 compatibility evidence;
+>   - the M11D smoke, V4 structural compatibility evidence only.
+>
+>   Neither class is Gate-v1 evidence.
+> - The M13 done-when is demonstrated on the pre-M14 acceptance corpus only. The real M14 campaign population must still pass the same replay-integrity check before M15 consumes it (0045 §7).
+>
+> **M13C, the independent closure review, has NOT started and is required before M13 closes. M13 is not complete.**
+>
+> The M13 done-when above is unchanged. Milestone 12 is complete (see Completed below): M12 closure `bce41a4` (exact-SHA CI 48002498822 green); final Gate-v1 implementation `90c6e9d` (exact-SHA CI 47999642149 green). M13A and M13B made no provider call, cluster contact, qualification or smoke.
 >
 > BEFORE ANY M14 MEASUREMENT UNIT: one separate successful qualification runs on the exact frozen M14 surface, whose Gate-v1 code must be unchanged from `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`. M13 must not change anything Gate v1 depends on; if it would, STOP.
 >
@@ -333,7 +347,7 @@ safeops verify       # clean-state check: desired state + inventory + chaos obje
 safeops quarantine-clear # lift a quarantine after fixing its cause; only if verify is clean
 make desired-state   # regenerate config/desired_state.yaml after changing manifests/topology
 safeops run --fault <id> --seed <n> --trial <i>
-safeops replay       # offline gate replay over cohort G
+safeops replay --population <file> --runs <dir> --out <file>  # offline gate replay over cohort G (decision 0045)
 safeops analyze      # metrics, funnel, curves
 safeops snapshot     # capture/inspect a canonical snapshot
 ```
