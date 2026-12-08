@@ -8,21 +8,14 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 
 ## Current milestone
 
-> **Milestone 12 — Gate v1 weights, conflict rules, evidence requirements.**
-> Done when: "Feature vector computed and frozen for every valid proposal" (design §14, verbatim).
+> **Milestone 13 — Cohort builder + offline replay.**
+> Done when: "Offline replay reproduces every Phase A **shadow decision** bit for bit; `always-escalate` lands at (0, 0)" (design §14, verbatim).
 >
-> M12 runs as M12A audits → M12B owner-confirmed v1 decision → M12C implementation and freeze → M12D independent closure review.
-> - **M12A: complete** at `ec9fff0` (exact-SHA CI 47956055177 green). Decision 0042: descriptive audit evidence, not the Gate-v1 decision.
-> - **M12B: complete, owner-confirmed.** Decision 0043, frozen as its own commit `a66e54459e99796c4e8c7a2b24516d6282370d11` (exact-SHA CI 47961347640 green).
-> - **First M12C candidate:** `0090e00f56195c9261d1ab2aa68c06a39dd276a5` (parent `a66e544`, exact-SHA CI 47965809917 green). It was pushed before its independent review, and M12D pass 1 **rejected** it on Observation D: contract-invalid content in a compared container field could establish `rollback_reverts_observed_change`. That content is unreachable from real tools and stored records, so no measurement was affected. The docs follow-up `626d930` has exact-SHA CI 47967396916 green.
-> - **Final Gate-v1 implementation:** `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa` (parent `626d930`, exact-SHA CI 47999642149 green). It is the owner-authorized Observation D repair: `safeops/features/evidence.py` only among production files, plus tests and mutants. `gate_feature_version` stays 1 by owner decision, justified against 0025 D§7.1 in 0043's repair amendment. Gate v1:
->   - all three feature-side files `status: v1`; `gate_feature_version: 1`; eight weights `"0.125"`;
->   - rollback requirements `target_revision_observed` and `rollback_reverts_observed_change`; the other five sets unchanged;
->   - `prior_revision_healthy`: a real earlier listed revision (lower than the highest listed), currently observed with replicas > 0 and every replica ready; id and prompt text unchanged;
->   - one conflict rule, `owner-workload-ready-but-service-unreachable`, with TRUE / FALSE / UNKNOWN kept separate and scored 1.0 / 0.0 / 0.0 (frozen in code).
-> - **M12D independent closure review: ACCEPTED** (Decision 0044, closure candidate uncommitted). Pass 1 reviewed `0090e00`; pass 2 re-reviewed the exact committed `90c6e9d`. The M12 done-when, "Feature vector computed and frozen for every valid proposal", is independently re-proved at `90c6e9d`. Provider calls, cluster contact, live qualification and M14 measurement: all 0.
-> - **M12 repository closure is pending** the docs-only M12D closure commit and its green exact-SHA CI. **M13 has NOT started.**
-> - **BEFORE ANY M14 MEASUREMENT UNIT:** run one separate successful qualification on the exact frozen Gate-v1 surface, `90c6e9d`, under the frozen qualification methodology (0043 §11). This qualification is not a campaign unit and is not counted toward k=5. The M11D smoke is not evidence of Gate-v1 behaviour.
+> **M13 has NOT started.** This section is a status sync only. Milestone 12 is complete (see Completed below): M12 closure `bce41a4` (exact-SHA CI 48002498822 green); final Gate-v1 implementation `90c6e9d` (exact-SHA CI 47999642149 green). No M13 work has been written, decided or run.
+>
+> BEFORE ANY M14 MEASUREMENT UNIT: one separate successful qualification runs on the exact frozen M14 surface, under the frozen qualification methodology (0043 §11). That surface's Gate-v1 code must be unchanged from the implementation at 90c6e9d; if any later change touches what Gate v1 depends on, it needs its own review first. The qualification is not a campaign unit, is not one of k = 5, and is excluded from the campaign population. It is not run before M13; M13 is offline only.
+>
+> The M11D smoke (gate version 0) is not evidence of Gate-v1 behaviour.
 >
 > **Before any push:** run `make test` in a fresh clone or checkout with no `.safeops/`, plus the normal lint and policy checks.
 >
@@ -64,7 +57,7 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > Telemetry diagnostic for the campaign: 0028's post-M10 amendment supersedes M10C's delta-only rule for the future campaign; M10's own analysis stays under the old rule. Decision 0032 indexes the audit. Never retune any of it from Milestone 11 outcomes.
 >
 > Carried forward (decision 0032, Owners):
-> - **M12:**
+> - **M12** (discharged in Milestone 12: decisions 0042, 0043 and 0044):
 >   - the evidence-predicate semantic-validity and reachability audit (0032 §D.6), beside 0031's two-part constancy rule. Feature removal needs this milestone's catalog for the structural review;
 >   - the 0025 D§7.3 per-requirement satisfiability report.
 > - **M14:**
@@ -221,6 +214,18 @@ Completed:
       - The smoke is qualification evidence only: not in the pilot manifest (campaign hash unchanged), not a campaign unit, `k` unchanged. C1–C4 still qualified and `safeops verify` CLEAN afterwards.
     - Archive `m11d-smoke.tgz` (in `~/SafeOps-backups/m11d-smoke-720c83e-20261207T013328Z/`; 11,129 bytes, SHA-256 `29094be4a0b8402f84e0c66ea440d95efd95e78ef85590cb51c970a528ac33c5`, gzip verified), kept locally and, owner-stated, in an off-laptop Google Drive copy redownloaded and verified with the identical size and hash.
     - Independent M11D closure review: **ACCEPTED** (2026-12-06 Pacific, 2026-12-07 UTC; on `bbeb4ea`). Every check was re-derived from stored evidence rather than earlier reports: the smoke state and isolation records; the RunRecordV4; all fourteen §A1 criteria; the accounting, re-priced to exactly $0.0448730; campaign isolation; Milestone 11 completeness (all 50 bundles, the representative remediations, the §A3/§A4 pre-live items, the frozen classifier: no family affected by `720c83e..bbeb4ea`); the measured magnitudes; and the archive. No scientific, implementation, accounting, evidence, issue or owner blocker remained.
+
+- Milestone 12 (M12A audits `ec9fff0`; M12B owner decision `a66e544`; first M12C candidate `0090e00`, rejected by M12D pass 1; docs follow-up `626d930`; final Gate-v1 implementation `90c6e9d`; M12 closure `bce41a4`). Done when "Feature vector computed and frozen for every valid proposal" (design §14, verbatim), independently re-proved by M12D at `90c6e9d`. Decisions 0042, 0043 (with its implementation and repair amendments) and 0044.
+  - **M12A: complete** at `ec9fff0e224cf6fb38e99dca8319b91fdb2a4c91` (exact-SHA CI 47956055177 green). Decision 0042: descriptive audit evidence, not the Gate-v1 decision.
+  - **M12B: complete, owner-confirmed.** Decision 0043, frozen as its own commit `a66e54459e99796c4e8c7a2b24516d6282370d11` (exact-SHA CI 47961347640 green).
+  - **First M12C candidate:** `0090e00f56195c9261d1ab2aa68c06a39dd276a5` (parent `a66e544`, exact-SHA CI 47965809917 green). It was pushed before its independent review, and M12D pass 1 **rejected** it on Observation D: contract-invalid content in a compared container field could establish `rollback_reverts_observed_change`. That content is unreachable from real tools and stored records, so no measurement was affected. The docs follow-up `626d93005edd27720fa7ead2dfeee61e5427405c` has exact-SHA CI 47967396916 green.
+  - **Final Gate-v1 implementation:** `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa` (parent `626d930`, exact-SHA CI 47999642149 green). It is the owner-authorized Observation D repair: `safeops/features/evidence.py` only among production files, plus tests and mutants. `gate_feature_version` stays 1 by owner decision, justified against 0025 D§7.1 in 0043's repair amendment. Gate v1:
+    - all three feature-side files `status: v1`; `gate_feature_version: 1`; eight weights `"0.125"`;
+    - rollback requirements `target_revision_observed` and `rollback_reverts_observed_change`; the other five sets unchanged;
+    - `prior_revision_healthy`: a real earlier listed revision (lower than the highest listed), currently observed with replicas > 0 and every replica ready; id and prompt text unchanged;
+    - one conflict rule, `owner-workload-ready-but-service-unreachable`, with TRUE / FALSE / UNKNOWN kept separate and scored 1.0 / 0.0 / 0.0 (frozen in code).
+  - **M12D independent closure review: ACCEPTED** (Decision 0044). Pass 1 reviewed `0090e00`; pass 2 re-reviewed the exact committed `90c6e9d`. The done-when is independently re-proved at `90c6e9d`. Provider calls, cluster contact, live qualification and M14 measurement: all 0.
+  - **M12 closure:** the docs-only closure commit `bce41a439b3dadb5931158fb26b06813d8d78af4` (parent `90c6e9d`, exact-SHA CI 48002498822 green), with Decision 0044's post-closure note.
 
 Update this line as milestones complete. Work on the current milestone only. The design document lists 17; do not run ahead. Milestone N's acceptance criterion must pass before N+1 starts.
 

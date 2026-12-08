@@ -268,3 +268,15 @@ This was done only after the independent results were complete.
 | `m12d-review-2/outputs/cohort_recompute.json` | 8109 | `f728366beea59a2a6bc039179f3abff1c5b1c4d5bd741cd314cf4f6c83c0eb44` | pass 2 seven-record results (byte-identical to pass 1) | — |
 | `m12d-review-2/outputs/invalidation_and_wall.json` | 3435 | `644223f730d06a1ffb0239e84eb1657a36e1530471c81d1452161a33d3448e0b` | pass 2 classifier and wall results | — |
 | `m12d-review-2/outputs/mutate_44.log` | 20345 | `d54e86530d138c9b73e0b1d85a34d5075fd6745d73429f6546be600cedb21ee5` | pass 2 mutation run | — |
+
+## Post-closure note, 2026-12-07
+
+The reviewed M12D closure candidate above was committed unchanged as `bce41a439b3dadb5931158fb26b06813d8d78af4` (parent `90c6e9d`), and its exact-SHA CI run 48002498822 passed. Milestone 12's repository closure is therefore complete. The "closure candidate, uncommitted" wording above is historical, as written before that commit.
+
+| Role | SHA |
+|---|---|
+| M12 closure | `bce41a439b3dadb5931158fb26b06813d8d78af4` |
+| Final Gate-v1 implementation | `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa` |
+| Rejected first candidate (M12D pass 1) | `0090e00f56195c9261d1ab2aa68c06a39dd276a5` |
+
+BEFORE ANY M14 MEASUREMENT UNIT: one separate successful qualification runs on the exact frozen M14 surface, under the frozen qualification methodology (0043 §11). That surface's Gate-v1 code must be unchanged from the implementation at 90c6e9d; if any later change touches what Gate v1 depends on, it needs its own review first. The qualification is not a campaign unit, is not one of k = 5, and is excluded from the campaign population. It is not run before M13; M13 is offline only.
