@@ -13,7 +13,7 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >
 > **M13A (audit and owner decision): complete.** Decision 0045 was accepted by the owner (2026-12-07) and frozen at `87adde1a2f905189092a47f97909df9560faeda5` (exact-SHA CI 48014640660 green). M13A was docs-only.
 >
-> **M13B (implementation): not yet closed.**
+> **M13B (implementation): complete** (final reviewed surface `0a9158c`).
 > - Initial implementation committed at `b783a030945e7545aa60e5fa120529ecc3b89eea` (exact-SHA CI 48129834237 green).
 > - First adversarial hardening committed at `75020721ccf1f4fbc7fbea8c53f072e239606d35` (exact-SHA CI 48136542946 green):
 >   - artifact mode 0644 and a directory sync;
@@ -36,11 +36,18 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > - The M13 done-when is demonstrated on the pre-M14 acceptance corpus only. The real M14 campaign population must still pass the same replay-integrity check before M15 consumes it (0045 §7).
 >
 > - **M13C independent review of `2e1ad34`: BLOCKED** (2026-12-08). On a case-insensitive filesystem the replay output guard compared path spelling, not directory identity, so a changed-case spelling (`<repo>/Data/Runs/x.json`, or a changed-case `--runs`) wrote an artifact into `data/runs/` or the `--runs` directory, against decision 0045. Every other check in that review passed, but it closes nothing. It wrote no closure documentation, and the real checkout was clean at `2e1ad34` when it stopped.
-> - The M13B case-guard repair addresses only that blocker and is uncommitted, pending owner review: `check_output` also decides containment by filesystem identity (device and inode) over the output directory and its ancestors, for `--runs`, the repository `data/runs` and any `data/runs` (case-folded names only nominate a candidate; identity decides). Never case-folded text, which would merge distinct `data/runs` and `Data/Runs` on a case-sensitive filesystem.
+> - The M13B case-guard repair, which addresses only that blocker, is committed at `0a9158cf86077e3ad8af0ba2b8c9e7742ed70e45` (parent `2e1ad34`; exact-SHA CI 48185380745 green, independently verified from its logs by the M13C rerun). `check_output` also decides containment by filesystem identity (device and inode) over the output directory and its ancestors, for `--runs`, the repository `data/runs` and any `data/runs` (case-folded names only nominate a candidate; identity decides). Never case-folded text, which would merge distinct `data/runs` and `Data/Runs` on a case-sensitive filesystem.
 >
-> **M13C must run again, as a completely new independent session, on the repaired SHA after it is committed and its exact-SHA CI is green. It is required before M13 closes. M13 is not complete. M14 has not started.**
+> **M13C independent rerun on `0a9158c`: ACCEPTED** (2026-12-08; decision 0046, a closure candidate, **uncommitted and pending owner closure approval**). A completely new independent session reviewed the whole range `87adde1..0a9158c` from scratch. Neither the M13B reports nor the first M13C review were used as evidence.
+> - Done-when independently reproduced on fabricated Gate-v1 corpora: 12 records, 36 scalar and 756 bit comparisons, 0 mismatches; `always-escalate` at exactly (0, 0) over a fixed N.
+> - The case-guard is rechecked on a real case-insensitive filesystem (every `Data/Runs`, `DATA/RUNS`, nested and case-variant `--runs` route refused) and on a throwaway case-sensitive APFS image (distinct directories not merged). The defect still reproduces at `2e1ad34`.
+> - Historical script: all seven PASS, with record bytes identical before and after.
+> - The full-range invalidation classifier gives `affected() = []`.
+> - Affected mutants: 71, all killed on the Mac. Non-blocking observation: on a case-sensitive filesystem `make mutate` reports 5 harness errors (M13B-54/55/56/57/60 declare real-alias kill tests that skip there); each is killed by a portable node on both filesystem classes (0046 §10).
 >
-> The M13 done-when above is unchanged. Milestone 12 is complete (see Completed below): M12 closure `bce41a4` (exact-SHA CI 48002498822 green); final Gate-v1 implementation `90c6e9d` (exact-SHA CI 47999642149 green). M13A and M13B made no provider call, cluster contact, qualification or smoke.
+> **M13 is not owner-closed until decision 0046 is approved and committed. M14 has not started.**
+>
+> The M13 done-when above is unchanged. Milestone 12 is complete (see Completed below): M12 closure `bce41a4` (exact-SHA CI 48002498822 green); final Gate-v1 implementation `90c6e9d` (exact-SHA CI 47999642149 green). M13A, M13B and M13C made no provider call, cluster contact, qualification or smoke.
 >
 > BEFORE ANY M14 MEASUREMENT UNIT: one separate successful qualification runs on the exact frozen M14 surface, whose Gate-v1 code must be unchanged from `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`. M13 must not change anything Gate v1 depends on; if it would, STOP.
 >
