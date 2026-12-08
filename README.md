@@ -16,7 +16,7 @@ It's an MS Computer Science project at San José State University (CS297, Fall 2
 >
 > **Pilot results exist; final results do not.** Milestone 10's measurement pilot was one fault, one seed and five completed runs plus a qualification run. It chose the repeat count `k = 5` and measured cost, tokens and runtime. Those numbers exist to plan the campaign. They are not study conclusions.
 >
-> Gate v1 is frozen (decisions 0043 and 0044). Offline replay is implemented to decision 0045 and awaits its Milestone 13 closure review; it has replayed only fabricated acceptance records and the retained pilot records, never a campaign. The final campaign, the final analysis and the risk-automation curve are still to come. A post-pilot audit (decision 0032) records the methodology corrections made before Milestone 11. See [Roadmap](#roadmap).
+> Gate v1 is frozen (decisions 0043 and 0044). Offline replay is implemented to decision 0045 and awaits its Milestone 13 closure review. Production replay is Gate-v1-only and has run only on fabricated Gate-v1 acceptance records, never on a campaign. The retained pilot and smoke records are Gate version 0, so production replay refuses them; a separate script checks them as historical compatibility evidence only. The final campaign, the final analysis and the risk-automation curve are still to come. A post-pilot audit (decision 0032) records the methodology corrections made before Milestone 11. See [Roadmap](#roadmap).
 
 ---
 

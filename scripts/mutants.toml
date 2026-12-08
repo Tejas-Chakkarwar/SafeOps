@@ -13628,7 +13628,9 @@ kills = [
 old = '''
     integrity = check_integrity(loaded.records, policy.gate_weights)'''
 new = '''
-    integrity = Integrity({r.run_id: stored_scalars(r) for r in cohort}, len(cohort))'''
+    integrity = Integrity(
+        MappingProxyType({r.run_id: stored_scalars(r) for r in cohort}), len(cohort), _PROOF
+    )'''
 
 [[mutant]]
 id = "M13B-23"
@@ -13898,3 +13900,136 @@ old = '''
         if _SHA256_HEX.fullmatch(digest) is None:'''
 new = '''
         if False:'''
+
+# M13B adversarial-review fixes (review of b783a03).
+
+[[mutant]]
+id = "M13B-43"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "only check_integrity can create an Integrity"
+kills = [
+    "tests/test_m13b_replay.py::test_only_the_integrity_phase_can_create_an_integrity",
+]
+old = '''
+        if self.proof is not _PROOF:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M13B-44"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "the artifact's integrity status comes from the real proof"
+kills = [
+    "tests/test_m13b_replay.py::test_the_artifact_status_needs_the_real_integrity",
+]
+old = '''
+    if not isinstance(integrity, Integrity) or integrity.proof is not _PROOF:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M13B-45"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "only a regular file is read, so a read never blocks"
+kills = [
+    "tests/test_m13b_replay.py::test_a_record_that_is_a_directory_is_refused",
+]
+old = '''
+        if not stat.S_ISREG(os.stat(path).st_mode):'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M13B-46"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "a deeply nested population file is one ReplayError"
+kills = [
+    "tests/test_m13b_replay.py::test_a_deeply_nested_population_is_one_replay_error",
+]
+old = '''
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:'''
+new = '''
+    except (UnicodeDecodeError, ValueError) as exc:'''
+
+[[mutant]]
+id = "M13B-47"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "a deeply nested record is one ReplayError"
+kills = [
+    "tests/test_m13b_replay.py::test_a_deeply_nested_record_is_one_replay_error",
+]
+old = '''
+    except (UnicodeDecodeError, RecordValidationError, RecursionError) as exc:'''
+new = '''
+    except (UnicodeDecodeError, RecordValidationError) as exc:'''
+
+[[mutant]]
+id = "M13B-48"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "--out is never under any data/runs/ directory"
+kills = [
+    "tests/test_m13b_replay.py::test_an_output_under_any_data_runs_directory_is_refused",
+]
+old = '''
+    if _under_a_dataset(resolved.parent):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M13B-49"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "the artifact is installed mode 0644, not mkstemp's 0600"
+kills = [
+    "tests/test_m13b_replay.py::test_the_artifact_is_installed_readable_whatever_the_umask",
+]
+old = '''
+            os.fchmod(f.fileno(), ARTIFACT_MODE)'''
+new = '''
+            pass'''
+
+[[mutant]]
+id = "M13B-50"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "the output directory is synced after the artifact appears"
+kills = [
+    "tests/test_m13b_replay.py::test_the_output_directory_is_synced_after_the_artifact_appears",
+]
+old = '''
+        _sync_directory(out.parent)  # the new name, and the removed temporary, are durable'''
+new = '''
+        pass  # the new name, and the removed temporary, are durable'''
+
+[[mutant]]
+id = "M13B-51"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "a failed directory sync leaves no artifact"
+kills = [
+    "tests/test_m13b_replay.py::test_a_directory_sync_failure_leaves_no_artifact",
+]
+old = '''
+        os.unlink(out)  # ours: created by the link above; a failed replay leaves no artifact'''
+new = '''
+        pass  # ours: created by the link above; a failed replay leaves no artifact'''
+
+[[mutant]]
+id = "M13B-52"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "an escalated decision's recovery time is censored, never imputed"
+kills = [
+    "tests/test_m13b_replay.py::test_executed_recovery_times_are_observed_and_escalated_ones_censored",
+]
+old = '''
+            escalated += 1'''
+new = '''
+            escalated += 1
+            recovery.append(o.time_to_recovery_s or 0.0)'''

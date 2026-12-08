@@ -21,7 +21,8 @@ For each pinned record, fail-closed at every step:
    be byte-identical);
 3. the record's recorded `safeops_commit` is the pinned commit, and that commit's tree is
    extracted mechanically with `git archive` into a fresh temporary directory outside the
-   repository;
+   repository. The interpreter's pydantic, pydantic-core and PyYAML must be exactly the
+   versions that commit's own uv.lock pins;
 4. a child interpreter (`python -I -B`, an empty environment, cwd in the temporary directory)
    puts that tree first on sys.path, asserts every imported `safeops` module resolves inside
    it, and calls that commit's own `validate_record_json`, `load_policy()` (with its own
@@ -48,6 +49,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 from pathlib import Path
 
 DEFAULT_REPO = Path(__file__).resolve().parent.parent
@@ -62,6 +64,11 @@ GRID = tuple(k / 20 for k in range(21))
 M10_COMMIT = "b05af075f3f07ec40e462e2c13cdba2fe6145b1d"
 SMOKE_COMMIT = "720c83ec0a5fb607a9f6007cab099861e49d2745"
 GATE_V0_WEIGHTS_SHA256 = "d4fd3f8bd22dd45415ee4ac56a4c47fa625cb35828be57afee3a8826920cb5d1"
+
+# The libraries the historical validator and loader run on. Each installed version must be
+# exactly the one the historical commit's uv.lock pins, so the evidence is the historical
+# code on its own locked dependencies, never on a later upgrade.
+LOCKED_LIBRARIES = ("pydantic", "pydantic-core", "pyyaml")
 
 M10_CLASS = "historical Gate-v0 compatibility evidence (M10 V3 record)"
 SMOKE_CLASS = "V4 structural compatibility evidence only (M11D smoke record)"
@@ -133,8 +140,10 @@ CHILD = r"""
 import hashlib, json, sys
 from pathlib import Path
 
+import importlib.metadata
 tree = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(tree))
+LIBRARIES = ("pydantic", "pydantic-core", "pyyaml")
 from safeops.experiment.schema import validate_record_json
 from safeops.features.policy import GATE_WEIGHTS_FILE, STATUS, load_policy
 from safeops.gate.shadow import ShadowGateScorer
@@ -175,6 +184,7 @@ for p in sys.argv[2:]:
 mods = {n: getattr(m, "__file__", None) for n, m in sys.modules.items()
         if n.split(".")[0] == "safeops"}
 print(json.dumps({
+    "libraries": {n: importlib.metadata.version(n) for n in LIBRARIES},
     "status": STATUS,
     "policy_provenance": policy.provenance(),
     "gate_weights_sha256": hashlib.sha256(weights_path.read_bytes()).hexdigest(),
@@ -209,6 +219,22 @@ def require_full_clone(repo: Path, commits: list[str]) -> str:
     if head.returncode != 0:
         raise CheckError("cannot resolve HEAD")
     return head.stdout.strip()
+
+
+def locked_versions(repo: Path, commit: str) -> dict[str, str]:
+    """The versions the commit's own uv.lock pins for LOCKED_LIBRARIES."""
+    lock = git(repo, "show", f"{commit}:uv.lock")
+    if lock.returncode != 0:
+        raise CheckError(f"{commit} has no uv.lock")
+    try:
+        packages = tomllib.loads(lock.stdout)["package"]
+    except (tomllib.TOMLDecodeError, KeyError) as exc:
+        raise CheckError(f"{commit}:uv.lock is unreadable: {exc}") from exc
+    pinned = {p["name"]: p["version"] for p in packages if p.get("name") in LOCKED_LIBRARIES}
+    missing = sorted(set(LOCKED_LIBRARIES) - set(pinned))
+    if missing:
+        raise CheckError(f"{commit}:uv.lock pins no {', '.join(missing)}")
+    return pinned
 
 
 def decision_bits(scalars: tuple[float, float, float]) -> tuple[bool, ...]:
@@ -271,6 +297,12 @@ def check(repo: Path, data_root: Path) -> dict:
     for commit in commits:
         members = [p for p in PINNED if p[3] == commit]
         out, archive_sha = run_historical(repo, commit, [paths[p[0]] for p in members])
+        locked = locked_versions(repo, commit)
+        if out["libraries"] != locked:
+            failures.append(
+                f"the interpreter's libraries {out['libraries']} are not {commit}'s"
+                f" uv.lock pins {locked}"
+            )
         ok = (
             out["status"] == "pre-v1"
             and out["gate_weights_sha256"] == GATE_V0_WEIGHTS_SHA256
@@ -285,6 +317,9 @@ def check(repo: Path, data_root: Path) -> dict:
                 "commit": commit,
                 "archive_sha256": archive_sha,
                 "historical_status": out["status"],
+                "libraries_installed": out["libraries"],
+                "libraries_locked_by_commit": locked,
+                "libraries_match_lock": out["libraries"] == locked,
                 "gate_weights_sha256": out["gate_weights_sha256"],
                 "gate_weights_sha256_matches_pin": out["gate_weights_sha256"]
                 == GATE_V0_WEIGHTS_SHA256,
@@ -372,7 +407,8 @@ def summary(report: dict) -> str:
             f" {c['policy_provenance']['gate_feature_version']}, weights sha256"
             f" {c['gate_weights_sha256']} (pin match {c['gate_weights_sha256_matches_pin']}),"
             f" {c['safeops_modules_loaded']} safeops modules, all inside the extracted tree:"
-            f" {not c['modules_outside_tree']}"
+            f" {not c['modules_outside_tree']}; libraries match its uv.lock:"
+            f" {c['libraries_match_lock']}"
         )
     for r in report["records"]:
         hexes = sum(s["hex_equal"] for s in r["scalars"].values())

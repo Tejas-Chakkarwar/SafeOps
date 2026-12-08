@@ -32,9 +32,11 @@ import hashlib
 import json
 import os
 import re
+import stat
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 
 from safeops.analysis.pricing_config import ReportingConstants, load_pricing
 from safeops.experiment.records import REPO_ROOT
@@ -47,6 +49,7 @@ REPOSITORY_RUNS_DIR = REPO_ROOT / "data" / "runs"
 
 ARTIFACT_KIND = "safeops-replay"
 ARTIFACT_VERSION = 1
+ARTIFACT_MODE = 0o644  # readable like any analysis output, never the mkstemp default 0600
 
 # The canonical threshold grid (0045 §4.3): t_k = k / 20 for k = 0..20, each the correctly
 # rounded double of the design's two-decimal literal (§11.8). Never i * 0.05 or a running sum.
@@ -123,6 +126,12 @@ def _inside(path: Path, directory: Path) -> bool:
     return path == directory or path.is_relative_to(directory)
 
 
+def _under_a_dataset(path: Path) -> bool:
+    """Any data/runs/ directory, wherever the package itself is installed."""
+    parts = path.parts
+    return any(parts[i : i + 2] == ("data", "runs") for i in range(len(parts) - 1))
+
+
 def check_output(out: Path, runs: Path) -> Path:
     out = Path(out)
     if os.path.lexists(out):
@@ -132,6 +141,8 @@ def check_output(out: Path, runs: Path) -> Path:
         raise ReplayError(f"--out {out} is inside the --runs directory")
     if _inside(resolved, REPOSITORY_RUNS_DIR.resolve()):
         raise ReplayError(f"--out {out} is under the repository's data/runs/")
+    if _under_a_dataset(resolved.parent):
+        raise ReplayError(f"--out {out} is under a data/runs/ directory")
     if not resolved.parent.is_dir():
         raise ReplayError(f"--out {out}: its directory does not exist")
     return out
@@ -168,8 +179,8 @@ def parse_population(raw: bytes) -> tuple[Entry, ...]:
     try:
         text = raw.decode("utf-8")
         data = json.loads(text, object_pairs_hook=no_duplicate_keys, parse_constant=no_constant)
-    except (UnicodeDecodeError, ValueError) as exc:
-        raise ReplayError(f"population file is not valid JSON: {exc}") from exc
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise ReplayError(f"population file is not valid JSON: {exc!s:.200}") from exc
     if type(data) is not dict or set(data) != {"records"}:
         raise ReplayError('population file must be an object with exactly the key "records"')
     listed = data["records"]
@@ -209,13 +220,21 @@ def record_path(runs: Path, run_id: str) -> Path:
     return path
 
 
+def _read_regular_file(path: Path, what: str) -> bytes:
+    """The file's bytes, read once; anything but a regular file (a FIFO, a device, a
+    directory) is refused before it is opened, so a read can never block."""
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            raise ReplayError(f"{what} is not a regular file")
+        return path.read_bytes()
+    except OSError as exc:
+        raise ReplayError(f"{what} missing or unreadable: {exc}") from exc
+
+
 def _read_and_validate(runs: Path, entry: Entry):
     path = record_path(runs, entry.run_id)
     # One read: the hashed bytes are the validated bytes (0045 §4.1 items 1-3).
-    try:
-        raw = path.read_bytes()
-    except OSError as exc:
-        raise ReplayError(f"run {entry.run_id}: record missing or unreadable: {exc}") from exc
+    raw = _read_regular_file(path, f"run {entry.run_id}: record")
     digest = hashlib.sha256(raw).hexdigest()
     if digest != entry.sha256:
         raise ReplayError(
@@ -224,7 +243,7 @@ def _read_and_validate(runs: Path, entry: Entry):
         )
     try:
         record = validate_record_json(raw.decode("utf-8"))
-    except (UnicodeDecodeError, RecordValidationError) as exc:
+    except (UnicodeDecodeError, RecordValidationError, RecursionError) as exc:
         raise ReplayError(f"run {entry.run_id}: record fails strict validation: {exc}") from exc
     if record.run_id != entry.run_id or path.stem != record.run_id:
         raise ReplayError(
@@ -236,10 +255,7 @@ def _read_and_validate(runs: Path, entry: Entry):
 
 def load_population(population: Path, runs: Path) -> Population:
     """Validate the complete population before G exists (0045 §4.1)."""
-    try:
-        raw = Path(population).read_bytes()
-    except OSError as exc:
-        raise ReplayError(f"population file unreadable: {exc}") from exc
+    raw = _read_regular_file(Path(population), "population file")
     entries = parse_population(raw)
     records = tuple(_read_and_validate(Path(runs), e) for e in entries)
     units: dict[tuple, str] = {}
@@ -309,12 +325,22 @@ def build_cohort(records: tuple) -> tuple:
 # --- 5. integrity ---------------------------------------------------------------------------
 
 
+# Only check_integrity holds this token, so only it can create an Integrity: no caller can
+# hand scoring or the artifact a proof the integrity phase never produced (0045 §4.5 E).
+_PROOF = object()
+
+
 @dataclass(frozen=True)
 class Integrity:
     """Proof the integrity phase passed: the recomputed scalars of every checked record."""
 
-    scalars: dict  # run_id -> Scalars, recomputed
+    scalars: MappingProxyType  # run_id -> Scalars, recomputed; read-only
     records_checked: int
+    proof: object = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self.proof is not _PROOF:
+            raise TypeError("an Integrity is created only by check_integrity")
 
 
 def stored_scalars(record) -> Scalars:
@@ -358,7 +384,7 @@ def check_integrity(records: tuple, weights: GateWeights) -> Integrity:
         if problems:
             raise ReplayError(f"integrity failed for run {r.run_id}: " + "; ".join(problems))
         scalars[r.run_id] = recomputed
-    return Integrity(scalars, len(scalars))
+    return Integrity(MappingProxyType(scalars), len(scalars), _PROOF)
 
 
 # --- 6. scoring -----------------------------------------------------------------------------
@@ -366,12 +392,17 @@ def check_integrity(records: tuple, weights: GateWeights) -> Integrity:
 
 def _point(k, threshold, decisions: list[tuple[bool, object]], n: int, units: float) -> dict:
     executed = escalated = eff = harm = unnecessary = 0
+    # Design §10.4: an execute keeps Phase A's observed recovery time; an escalate's is
+    # censored, so it is excluded here and never imputed.
+    recovery = []
     for execute, r in decisions:
         o = r.outcome
         if execute:
             executed += 1
             eff += o.effective is True
             harm += o.harmful is True
+            if o.time_to_recovery_s is not None:
+                recovery.append(o.time_to_recovery_s)
         else:
             escalated += 1
             unnecessary += o.effective is True and o.harmful is False
@@ -390,6 +421,8 @@ def _point(k, threshold, decisions: list[tuple[bool, object]], n: int, units: fl
         "unnecessary_escalation_rate": unnecessary / n,
         "conditional_harm_rate": None if executed == 0 else harm / executed,
         "escalation_cost_units_total": escalated * units,
+        "executed_time_to_recovery_s": sorted(recovery),
+        "executed_without_recovery_time": executed - len(recovery),
     }
 
 
@@ -428,6 +461,12 @@ def render(artifact: dict) -> bytes:
     return (json.dumps(artifact, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
 
 
+def _status(integrity: Integrity) -> str:
+    if not isinstance(integrity, Integrity) or integrity.proof is not _PROOF:
+        raise TypeError("the artifact needs the Integrity the integrity phase returned")
+    return "passed"
+
+
 def build_artifact(
     population: Population,
     common: dict,
@@ -443,12 +482,16 @@ def build_artifact(
         "cohort": {"n": len(cohort), "run_ids": [r.run_id for r in cohort]},
         "provenance": {**common, "safeops_tree_dirty": False},
         "integrity": {
-            "status": "passed",
+            "status": _status(integrity),
             "records_checked": integrity.records_checked,
             "scalars_checked": len(SWEPT) * integrity.records_checked,
             "decision_bits_checked": len(SWEPT) * len(GRID) * integrity.records_checked,
         },
         "grid": {"definition": "k/20, k=0..20", "points": list(GRID)},
+        "recovery": {
+            "executed": "Phase A's observed time_to_recovery_s of each executed G record",
+            "escalated": "censored: excluded from recovery statistics, never imputed",
+        },
         "pricing": {
             "sha256": pricing.sha256,
             "escalation_cost_units": pricing.escalation_cost_units,
@@ -467,6 +510,7 @@ def _install(out: Path, data: bytes) -> None:
         raise ReplayError(f"--out {out}: cannot write in its directory: {exc}") from exc
     try:
         with os.fdopen(fd, "wb") as f:
+            os.fchmod(f.fileno(), ARTIFACT_MODE)
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
@@ -477,6 +521,19 @@ def _install(out: Path, data: bytes) -> None:
         raise ReplayError(f"--out {out}: could not be written: {exc}") from exc
     finally:
         os.unlink(tmp)
+    try:
+        _sync_directory(out.parent)  # the new name, and the removed temporary, are durable
+    except OSError as exc:
+        os.unlink(out)  # ours: created by the link above; a failed replay leaves no artifact
+        raise ReplayError(f"--out {out}: its directory could not be synced: {exc}") from exc
+
+
+def _sync_directory(directory: Path) -> None:
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def replay(population: Path, runs: Path, out: Path) -> Result:

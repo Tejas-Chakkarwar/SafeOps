@@ -12,16 +12,20 @@ reaches the check the test claims. Offline: no provider, no cluster.
 from __future__ import annotations
 
 import builtins
+import dataclasses
 import hashlib
 import json
 import math
 import os
 import pathlib
+import signal
+import stat
 import subprocess
 import sys
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
@@ -398,6 +402,7 @@ def test_the_artifact_shape_is_pinned(corpus) -> None:
         "provenance",
         "integrity",
         "grid",
+        "recovery",
         "pricing",
         "strategies",
     }
@@ -438,6 +443,8 @@ def test_the_artifact_shape_is_pinned(corpus) -> None:
         "unnecessary_escalation_rate",
         "conditional_harm_rate",
         "escalation_cost_units_total",
+        "executed_time_to_recovery_s",
+        "executed_without_recovery_time",
     }
     for row in a["strategies"]:
         assert set(row) == {"strategy", "points"}
@@ -628,9 +635,10 @@ def test_scoring_uses_the_recomputed_scalars(corpus) -> None:
     records = rp.load_population(corpus.population(), corpus.runs).records
     cohort = rp.build_cohort(records)
     integrity = rp.check_integrity(records, POLICY.gate_weights)
-    # a forged Integrity is the only way to disagree with the stored scalars
-    forged = rp.Integrity(
-        {rid: rp.Scalars(1.0, 0.0, 1.0) for rid in integrity.scalars}, integrity.records_checked
+    # test-local only: the real proof, carried over with different scalars by replace()
+    forged = dataclasses.replace(
+        integrity,
+        scalars=MappingProxyType({rid: rp.Scalars(1.0, 0.0, 1.0) for rid in integrity.scalars}),
     )
     rows = rp.score(cohort, forged, 1.0)
     for row in rows[2:]:
@@ -1286,3 +1294,143 @@ def test_a_policy_that_cannot_load_is_one_line_exit_9(corpus, monkeypatch) -> No
         "safeops replay: policy configuration: gate_weights.yaml: unreadable. Nothing was written."
     )
     assert not corpus.out.exists()
+
+
+# --- adversarial review of b783a03 ---------------------------------------------------------------
+
+
+def test_only_the_integrity_phase_can_create_an_integrity(corpus) -> None:
+    with pytest.raises(TypeError, match="only by check_integrity"):
+        rp.Integrity(MappingProxyType({}), 0)
+    with pytest.raises(TypeError, match="only by check_integrity"):
+        rp.Integrity(MappingProxyType({}), 0, object())
+    records = rp.load_population(corpus.population(), corpus.runs).records
+    integrity = rp.check_integrity(records, POLICY.gate_weights)
+    with pytest.raises(TypeError):
+        integrity.scalars[G1] = rp.Scalars(0.0, 0.0, 0.0)  # read-only
+
+
+def test_the_artifact_status_needs_the_real_integrity(corpus) -> None:
+    records = rp.load_population(corpus.population(), corpus.runs).records
+    cohort = rp.build_cohort(records)
+    integrity = rp.check_integrity(records, POLICY.gate_weights)
+    strategies = rp.score(cohort, integrity, 1.0)
+    population = rp.load_population(corpus.population(), corpus.runs)
+    common = rp.check_homogeneity(records, POLICY)
+    pricing = load_pricing()
+    lookalike = SimpleNamespace(scalars=integrity.scalars, records_checked=7, proof=None)
+    with pytest.raises(TypeError, match="the Integrity the integrity phase returned"):
+        rp.build_artifact(population, common, cohort, lookalike, pricing, strategies)
+    a = rp.build_artifact(population, common, cohort, integrity, pricing, strategies)
+    assert a["integrity"]["status"] == "passed"
+
+
+def test_the_artifact_is_installed_readable_whatever_the_umask(corpus) -> None:
+    old = os.umask(0o077)
+    try:
+        corpus.replay()
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(corpus.out.stat().st_mode) == rp.ARTIFACT_MODE == 0o644
+
+
+def test_the_output_directory_is_synced_after_the_artifact_appears(corpus, monkeypatch) -> None:
+    synced = []
+    real = rp._sync_directory
+
+    def spy(directory):
+        synced.append((Path(directory), corpus.out.exists()))
+        return real(directory)
+
+    monkeypatch.setattr(rp, "_sync_directory", spy)
+    corpus.replay()
+    assert synced == [(corpus.out.parent, True)]
+
+
+def test_a_directory_sync_failure_leaves_no_artifact(corpus, monkeypatch) -> None:
+    def broken(directory):
+        raise OSError("fsync failed")
+
+    monkeypatch.setattr(rp, "_sync_directory", broken)
+    refused(corpus, "its directory could not be synced")
+
+
+def test_a_record_that_is_a_directory_is_refused(corpus) -> None:
+    population = corpus.population()
+    corpus.path(G3).unlink()
+    corpus.path(G3).mkdir()
+    refused(corpus, f"run {G3}: record is not a regular file", population, hashes=False)
+
+
+def _no_hang(seconds: int = 5):
+    def alarm(signum, frame):
+        raise AssertionError("replay blocked on a non-regular file")
+
+    signal.signal(signal.SIGALRM, alarm)
+    signal.alarm(seconds)
+
+
+def test_a_record_that_is_a_fifo_is_refused_without_blocking(corpus) -> None:
+    population = corpus.population()
+    corpus.path(G3).unlink()
+    os.mkfifo(corpus.path(G3))
+    _no_hang()
+    try:
+        refused(corpus, f"run {G3}: record is not a regular file", population, hashes=False)
+    finally:
+        signal.alarm(0)
+
+
+def test_a_population_file_that_is_a_fifo_is_refused_without_blocking(corpus) -> None:
+    fifo = corpus.root / "population.fifo"
+    os.mkfifo(fifo)
+    _no_hang()
+    try:
+        refused(corpus, "population file is not a regular file", fifo)
+    finally:
+        signal.alarm(0)
+
+
+def test_a_deeply_nested_population_is_one_replay_error(corpus) -> None:
+    p = corpus.root / "deep.json"
+    p.write_bytes(b"[" * 200_000 + b"]" * 200_000)
+    refused(corpus, "^population file is not valid JSON", p)
+
+
+def test_a_deeply_nested_record_is_one_replay_error(corpus) -> None:
+    deep = b"[" * 200_000 + b"]" * 200_000
+    corpus.path(G1).write_bytes(deep)
+    entries = [{"run_id": G1, "sha256": sha(deep)}]
+    refused(corpus, "fails strict validation", corpus.population(entries=entries))
+
+
+def test_an_output_under_any_data_runs_directory_is_refused(corpus) -> None:
+    """The repository's own data/runs/ is found from the installed package, which a
+    non-editable install puts elsewhere; any data/runs/ is refused as well."""
+    elsewhere = corpus.root / "checkout" / "data" / "runs"
+    elsewhere.mkdir(parents=True)
+    assert not elsewhere.resolve().is_relative_to(rp.REPOSITORY_RUNS_DIR.resolve())
+    refused(corpus, "under a data/runs/ directory", out=elsewhere / "replay.json")
+    (elsewhere / "nested").mkdir()
+    refused(corpus, "under a data/runs/ directory", out=elsewhere / "nested" / "replay.json")
+    beside = corpus.root / "checkout" / "data" / "replay.json"  # data/, not data/runs/
+    corpus.replay(out=beside)
+    assert beside.exists()
+
+
+def test_executed_recovery_times_are_observed_and_escalated_ones_censored(corpus) -> None:
+    a = corpus.replay().artifact
+    (act,) = points(a, rp.ALWAYS_ACT)
+    assert act["executed_time_to_recovery_s"] == [32.5, 32.5, 32.5, 32.5]  # G1, G2, G4, G6
+    assert act["executed_without_recovery_time"] == 2  # G3, G5 never recovered
+    (esc,) = points(a, rp.ALWAYS_ESCALATE)
+    assert esc["executed_time_to_recovery_s"] == [] and esc["executed_without_recovery_time"] == 0
+    p = points(a, rp.SAFEOPS_T)[4]  # G3, G5, G6 execute
+    assert p["executed_time_to_recovery_s"] == [32.5] and p["executed_without_recovery_time"] == 2
+    for row in a["strategies"]:
+        for q in row["points"]:
+            assert (
+                len(q["executed_time_to_recovery_s"]) + q["executed_without_recovery_time"]
+                == (q["executed"])
+            )
+    assert a["recovery"]["escalated"].startswith("censored")
