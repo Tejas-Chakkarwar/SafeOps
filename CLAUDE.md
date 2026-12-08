@@ -14,7 +14,7 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > M12 runs as M12A audits → M12B owner-confirmed v1 decision → M12C implementation and freeze → M12D independent closure review.
 > - **M12A: complete** at `ec9fff0` (exact-SHA CI 47956055177 green). Decision 0042: descriptive audit evidence, not the Gate-v1 decision.
 > - **M12B: complete, owner-confirmed.** Decision 0043, frozen as its own commit `a66e54459e99796c4e8c7a2b24516d6282370d11` (exact-SHA CI 47961347640 green).
-> - **M12C: implementation candidate complete, ready for review** (uncommitted on `a66e544`; 0043's 2026-12-07 implementation amendment). Gate v1:
+> - **M12C: implementation committed** as `0090e00f56195c9261d1ab2aa68c06a39dd276a5` (parent `a66e544`, exact-SHA CI 47965809917 green; 0043's 2026-12-07 implementation amendment and its commit note). Gate v1:
 >   - all three feature-side files `status: v1`; `gate_feature_version: 1`; eight weights `"0.125"`;
 >   - rollback requirements `target_revision_observed` and `rollback_reverts_observed_change`; the other five sets unchanged;
 >   - `prior_revision_healthy`: a real earlier listed revision (lower than the highest listed), currently observed with replicas > 0 and every replica ready; id and prompt text unchanged;

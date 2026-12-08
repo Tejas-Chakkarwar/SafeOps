@@ -346,3 +346,7 @@ The seven records of 0042 §10 were recomputed from `run_id`, `in_cohort_g`, `pr
 - **Invalidation classifier** on the actual candidate diff, with `FileChange(path, old=<content at a66e544>, new=<candidate>)` per path: `affected() = []`. Every path is "code M11C never exercised" (§A1): the Phase-A features and gate, offline tests, repository tooling or documentation. C1–C4 stay mechanically qualified.
 
 **Still required, unchanged by this amendment (§11):** after Gate v1 is frozen and before any M14 measurement unit, one separate successful qualification on the exact frozen v1 surface. It is not a campaign unit and not one of `k = 5`.
+
+## Note, 2026-12-07: the M12C commit
+
+Where the amendment above calls M12C "uncommitted" or a "candidate", that described the tree under review. The reviewed candidate, unchanged, was committed as `0090e00f56195c9261d1ab2aa68c06a39dd276a5` (parent `a66e54459e99796c4e8c7a2b24516d6282370d11`) and pushed to `main`; exact-SHA CI 47965809917 is green. Gate v1 is frozen at `gate_feature_version: 1` from that commit. Nothing else changes: M12D, the independent closure review, remains, and the separate qualification on the exact frozen v1 surface is still required before any M14 measurement unit (§11).
