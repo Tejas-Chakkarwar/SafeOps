@@ -134,10 +134,48 @@ def _inside(path: Path, directory: Path) -> bool:
     return path == directory or path.is_relative_to(directory)
 
 
+# Path text is not directory identity. resolve() follows symlinks but keeps the caller's
+# letter case, so on a case-insensitive filesystem <repo>/Data/Runs is <repo>/data/runs while
+# comparing unequal as text. Containment is therefore also decided by filesystem identity
+# (device and inode): never by case-folding the text, which would wrongly merge two distinct
+# directories data/runs and Data/Runs on a case-sensitive filesystem.
+
+
+def _identity(path: Path) -> tuple[int, int] | None:
+    """The (device, inode) of an existing ``path``; None when nothing exists there."""
+    try:
+        st = os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:  # unknown identity: refuse rather than guess "elsewhere"
+        raise ReplayError(f"cannot establish the filesystem identity of {path}: {exc}") from exc
+    return (st.st_dev, st.st_ino)
+
+
+def _within(path: Path, root: Path) -> bool:
+    """``path`` is ``root`` or below it: by its text, or because the directory that would
+    hold it, or any ancestor of that directory, is the same filesystem object as ``root``."""
+    if _inside(path, root):
+        return True
+    target = _identity(root)
+    if target is None:
+        return False
+    return any(_identity(d) == target for d in (path.parent, *path.parent.parents))
+
+
 def _under_a_dataset(path: Path) -> bool:
-    """Any data/runs/ directory, wherever the package itself is installed."""
+    """Any data/runs/ directory, wherever the package itself is installed: spelled data/runs,
+    or spelled otherwise (Data/Runs) and the same filesystem object as the data/runs at that
+    location. Case-folded names only nominate a candidate; identity decides."""
     parts = path.parts
-    return any(parts[i : i + 2] == ("data", "runs") for i in range(len(parts) - 1))
+    if any(parts[i : i + 2] == ("data", "runs") for i in range(len(parts) - 1)):
+        return True
+    for d in (path, *path.parents):
+        if d.name.casefold() == "runs" and d.parent.name.casefold() == "data":
+            here = _identity(d)
+            if here is not None and here == _identity(d.parent.parent / "data" / "runs"):
+                return True
+    return False
 
 
 def check_output(out: Path, runs: Path) -> Path:
@@ -145,9 +183,9 @@ def check_output(out: Path, runs: Path) -> Path:
     if os.path.lexists(out):
         raise ReplayError(f"--out {out} already exists; replay never overwrites")
     resolved = out.resolve()
-    if _inside(resolved, Path(runs).resolve()):
+    if _within(resolved, Path(runs).resolve()):
         raise ReplayError(f"--out {out} is inside the --runs directory")
-    if _inside(resolved, REPOSITORY_RUNS_DIR.resolve()):
+    if _within(resolved, REPOSITORY_RUNS_DIR.resolve()):
         raise ReplayError(f"--out {out} is under the repository's data/runs/")
     if _under_a_dataset(resolved.parent):
         raise ReplayError(f"--out {out} is under a data/runs/ directory")

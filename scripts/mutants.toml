@@ -13871,7 +13871,7 @@ kills = [
     "tests/test_m13b_replay.py::test_an_output_inside_runs_is_refused",
 ]
 old = '''
-    if _inside(resolved, Path(runs).resolve()):'''
+    if _within(resolved, Path(runs).resolve()):'''
 new = '''
     if False:'''
 
@@ -13884,7 +13884,7 @@ kills = [
     "tests/test_m13b_replay.py::test_an_output_under_the_repository_dataset_is_refused",
 ]
 old = '''
-    if _inside(resolved, REPOSITORY_RUNS_DIR.resolve()):'''
+    if _within(resolved, REPOSITORY_RUNS_DIR.resolve()):'''
 new = '''
     if False:'''
 
@@ -14057,3 +14057,124 @@ old = '''
 def replay(population: Path, runs: Path, out: Path) -> Result:'''
 new = '''
 def replay(population: Path, runs: Path, out: Path, **verified) -> Result:'''
+
+# M13B case-guard repair (M13C finding on 2e1ad34): --out containment is decided by filesystem
+# identity, not path text. The real changed-case nodes run only where the temporary filesystem
+# aliases changed-case spellings (the tests probe it); where it doesn't, those nodes skip and
+# the harness reports an error for that mutant, never a kill. The simulated nodes run anywhere.
+
+[[mutant]]
+id = "M13B-54"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "--out is never inside --runs, whatever spelling names that directory"
+kills = [
+    "tests/test_m13b_replay.py::test_a_changed_case_alias_of_runs_is_refused",
+    "tests/test_m13b_replay.py::test_an_output_several_levels_below_a_changed_case_alias_is_refused[runs]",
+    "tests/test_m13b_replay.py::test_identity_decides_containment_on_a_simulated_case_insensitive_filesystem[runs-nested0]",
+]
+old = '''
+    if _within(resolved, Path(runs).resolve()):'''
+new = '''
+    if _inside(resolved, Path(runs).resolve()):'''
+
+[[mutant]]
+id = "M13B-55"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "--out is never under the repository's data/runs/, whatever spelling names it"
+kills = [
+    "tests/test_m13b_replay.py::test_a_changed_case_alias_of_the_repository_dataset_is_refused",
+    "tests/test_m13b_replay.py::test_an_output_several_levels_below_a_changed_case_alias_is_refused[repository]",
+    "tests/test_m13b_replay.py::test_identity_decides_containment_on_a_simulated_case_insensitive_filesystem[repository-nested0]",
+]
+old = '''
+    if _within(resolved, REPOSITORY_RUNS_DIR.resolve()):'''
+new = '''
+    if _inside(resolved, REPOSITORY_RUNS_DIR.resolve()):'''
+
+[[mutant]]
+id = "M13B-56"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "identity containment walks every ancestor, not only the output's own directory"
+kills = [
+    "tests/test_m13b_replay.py::test_an_output_several_levels_below_a_changed_case_alias_is_refused[runs]",
+    "tests/test_m13b_replay.py::test_an_output_several_levels_below_a_changed_case_alias_is_refused[repository]",
+    "tests/test_m13b_replay.py::test_identity_decides_containment_on_a_simulated_case_insensitive_filesystem[runs-nested1]",
+    "tests/test_m13b_replay.py::test_identity_decides_containment_on_a_simulated_case_insensitive_filesystem[repository-nested1]",
+]
+old = '''
+    return any(_identity(d) == target for d in (path.parent, *path.parent.parents))'''
+new = '''
+    return _identity(path.parent) == target'''
+
+[[mutant]]
+id = "M13B-57"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "a changed-case spelling of any data/runs/ is that data/runs/ when identity says so"
+kills = [
+    "tests/test_m13b_replay.py::test_a_changed_case_alias_of_any_data_runs_directory_is_refused",
+    "tests/test_m13b_replay.py::test_an_output_several_levels_below_a_changed_case_alias_is_refused[dataset]",
+    "tests/test_m13b_replay.py::test_identity_decides_containment_on_a_simulated_case_insensitive_filesystem[dataset-nested0]",
+]
+old = '''
+            if here is not None and here == _identity(d.parent.parent / "data" / "runs"):'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M13B-58"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "containment is never case-folded text: distinct runs and RUNS stay distinct"
+kills = [
+    "tests/test_m13b_replay.py::test_identity_keeps_distinct_spellings_apart_on_a_simulated_case_sensitive_filesystem[runs]",
+    "tests/test_m13b_replay.py::test_identity_keeps_distinct_spellings_apart_on_a_simulated_case_sensitive_filesystem[repository]",
+]
+old = '''
+    if _inside(path, root):'''
+new = '''
+    if _inside(Path(str(path).casefold()), Path(str(root).casefold())):'''
+
+[[mutant]]
+id = "M13B-59"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "a case-folded data/runs name only nominates a candidate; identity decides"
+kills = [
+    "tests/test_m13b_replay.py::test_identity_keeps_distinct_spellings_apart_on_a_simulated_case_sensitive_filesystem[dataset]",
+]
+old = '''
+            if here is not None and here == _identity(d.parent.parent / "data" / "runs"):'''
+new = '''
+            if True:'''
+
+[[mutant]]
+id = "M13B-60"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "the guard's identity is the real (device, inode) of the directory"
+kills = [
+    "tests/test_m13b_replay.py::test_a_changed_case_alias_of_runs_is_refused",
+    "tests/test_m13b_replay.py::test_a_changed_case_alias_of_the_repository_dataset_is_refused",
+    "tests/test_m13b_replay.py::test_identity_decides_containment_on_a_simulated_case_insensitive_filesystem[runs-nested0]",
+]
+old = '''
+    return (st.st_dev, st.st_ino)'''
+new = '''
+    return None'''
+
+[[mutant]]
+id = "M13B-61"
+source = "0045 M13B"
+target = "safeops/experiment/replay.py"
+guard = "an identity that can't be established is refused, never assumed to be elsewhere"
+kills = [
+    "tests/test_m13b_replay.py::test_an_unknown_filesystem_identity_is_refused",
+]
+old = '''
+        raise ReplayError(f"cannot establish the filesystem identity of {path}: {exc}") from exc'''
+new = '''
+        return None'''

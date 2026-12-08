@@ -22,7 +22,7 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >   - executed recovery times recorded, escalated ones censored;
 >   - the historical script requires its commit's `uv.lock` library versions.
 > - Remaining review finding at `7502072`: a module-level `_PROOF` made `Integrity` directly constructible, so the artifact path could be handed an integrity result without the check running.
-> - The structural repair is uncommitted, pending owner review. The proof object is removed. `replay` runs `check_integrity` itself and keeps the verified scalars local. Scoring and artifact construction are private helpers only `replay` calls. The public API is pinned by a test.
+> - The structural repair is committed at `2e1ad3426ee72a9078ed07264b5c86651d042cc1` (exact-SHA CI 48145523081 green). The proof object is removed. `replay` runs `check_integrity` itself and keeps the verified scalars local. Scoring and artifact construction are private helpers only `replay` calls. The public API is pinned by a test.
 > - Threat model: this guards against accidental or convenient misuse of the normal module API. It does not claim to resist hostile code in the same Python process.
 >
 > M13B scope (unchanged by the hardening):
@@ -35,7 +35,10 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >   Neither class is Gate-v1 evidence.
 > - The M13 done-when is demonstrated on the pre-M14 acceptance corpus only. The real M14 campaign population must still pass the same replay-integrity check before M15 consumes it (0045 §7).
 >
-> **M13C, the independent closure review, has NOT started and is required before M13 closes. M13 is not complete.**
+> - **M13C independent review of `2e1ad34`: BLOCKED** (2026-12-08). On a case-insensitive filesystem the replay output guard compared path spelling, not directory identity, so a changed-case spelling (`<repo>/Data/Runs/x.json`, or a changed-case `--runs`) wrote an artifact into `data/runs/` or the `--runs` directory, against decision 0045. Every other check in that review passed, but it closes nothing. It wrote no closure documentation, and the real checkout was clean at `2e1ad34` when it stopped.
+> - The M13B case-guard repair addresses only that blocker and is uncommitted, pending owner review: `check_output` also decides containment by filesystem identity (device and inode) over the output directory and its ancestors, for `--runs`, the repository `data/runs` and any `data/runs` (case-folded names only nominate a candidate; identity decides). Never case-folded text, which would merge distinct `data/runs` and `Data/Runs` on a case-sensitive filesystem.
+>
+> **M13C must run again, as a completely new independent session, on the repaired SHA after it is committed and its exact-SHA CI is green. It is required before M13 closes. M13 is not complete. M14 has not started.**
 >
 > The M13 done-when above is unchanged. Milestone 12 is complete (see Completed below): M12 closure `bce41a4` (exact-SHA CI 48002498822 green); final Gate-v1 implementation `90c6e9d` (exact-SHA CI 47999642149 green). M13A and M13B made no provider call, cluster contact, qualification or smoke.
 >

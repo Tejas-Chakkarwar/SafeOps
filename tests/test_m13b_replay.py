@@ -1636,3 +1636,217 @@ def test_executed_recovery_times_are_observed_and_escalated_ones_censored(corpus
                 == (q["executed"])
             )
     assert a["recovery"]["escalated"].startswith("censored")
+
+
+# --- the output guard decides containment by filesystem identity (M13C finding) ----------------
+#
+# resolve() follows symlinks but keeps the caller's letter case, so on a case-insensitive
+# filesystem <root>/Data/Runs is <root>/data/runs while the two compare unequal as text.
+# Layer 1 creates real changed-case spellings and runs only where this temporary filesystem
+# itself aliases them to one directory (probed here, never inferred from the platform name).
+# Layer 2 substitutes the identity function, so the identity and ancestor logic is exercised
+# on any host, case-sensitive or not.
+
+
+def _aliases_case(base: Path) -> bool:
+    """Whether a changed-case spelling of a new directory under ``base`` names that same
+    directory on this filesystem."""
+    probe = base / "case-probe"
+    probe.mkdir()
+    try:
+        variant = base / "CASE-PROBE"
+        return variant.exists() and os.path.samefile(probe, variant)
+    finally:
+        probe.rmdir()
+
+
+@pytest.fixture
+def aliased(corpus) -> Corpus:
+    if not _aliases_case(corpus.root):
+        pytest.skip("this temporary filesystem keeps changed-case spellings distinct")
+    return corpus
+
+
+@pytest.fixture
+def distinct(corpus) -> Corpus:
+    if _aliases_case(corpus.root):
+        pytest.skip("this temporary filesystem aliases changed-case spellings to one directory")
+    return corpus
+
+
+def _listing(directory: Path) -> list[str]:
+    return sorted(p.relative_to(directory).as_posix() for p in directory.rglob("*"))
+
+
+def test_a_changed_case_alias_of_the_repository_dataset_is_refused(aliased, monkeypatch) -> None:
+    """--runs is elsewhere; the repository's data/runs/ (a stand-in, as above) reached as
+    Data/Runs or DATA/RUNS is still the repository's data/runs/."""
+    c = aliased
+    dataset = c.root / "repo" / "data" / "runs"
+    dataset.mkdir(parents=True)
+    monkeypatch.setattr(rp, "REPOSITORY_RUNS_DIR", dataset)
+    for alias in (c.root / "repo" / "Data" / "Runs", c.root / "repo" / "DATA" / "RUNS"):
+        assert alias.resolve().parts[-2:] != ("data", "runs")
+        assert os.path.samefile(alias, dataset)
+        refused(c, "under the repository's data/runs/", out=alias / "replay.json")
+    assert _listing(dataset) == []
+
+
+def test_a_changed_case_alias_of_runs_is_refused(aliased) -> None:
+    c = aliased
+    canonical, alias = c.runs, c.root / "RUNS"
+    assert os.path.samefile(alias, canonical)
+    before = _listing(canonical)
+    refused(c, "inside the --runs directory", out=alias / "replay.json")
+    c.runs = alias  # --runs itself spelled otherwise than --out
+    refused(c, "inside the --runs directory", out=canonical / "replay.json")
+    assert _listing(canonical) == before
+
+
+@pytest.mark.parametrize("protected", ["runs", "repository", "dataset"])
+def test_an_output_several_levels_below_a_changed_case_alias_is_refused(
+    aliased, monkeypatch, protected
+) -> None:
+    c = aliased
+    if protected == "runs":
+        canonical, alias, match = c.runs, c.root / "Runs", "inside the --runs directory"
+    elif protected == "repository":
+        canonical = c.root / "repo" / "data" / "runs"
+        canonical.mkdir(parents=True)
+        monkeypatch.setattr(rp, "REPOSITORY_RUNS_DIR", canonical)
+        alias, match = c.root / "repo" / "Data" / "Runs", "under the repository's data/runs/"
+    else:
+        canonical = c.root / "checkout" / "data" / "runs"
+        canonical.mkdir(parents=True)
+        alias, match = c.root / "checkout" / "dAtA" / "rUnS", "under a data/runs/ directory"
+    (canonical / "a" / "b" / "c").mkdir(parents=True)
+    before = _listing(canonical)
+    out = alias / "A" / "B" / "C" / "replay.json"
+    assert os.path.samefile(out.parent, canonical / "a" / "b" / "c")
+    refused(c, match, out=out)
+    assert _listing(canonical) == before
+
+
+def test_a_changed_case_alias_of_any_data_runs_directory_is_refused(aliased) -> None:
+    c = aliased
+    dataset = c.root / "checkout" / "data" / "runs"
+    dataset.mkdir(parents=True)
+    assert not dataset.resolve().is_relative_to(rp.REPOSITORY_RUNS_DIR.resolve())
+    for alias in ("Data/Runs", "DATA/runs", "data/RUNS"):
+        out = c.root / "checkout" / alias / "replay.json"
+        assert os.path.samefile(out.parent, dataset)
+        refused(c, "under a data/runs/ directory", out=out)
+    assert _listing(dataset) == []
+    beside = c.root / "checkout" / "Data" / "replay.json"  # data/, not data/runs/
+    c.replay(out=beside)
+    assert (c.root / "checkout" / "data" / "replay.json").is_file()
+
+
+def test_distinct_data_runs_and_Data_Runs_are_never_merged_by_their_text(  # noqa: N802
+    distinct, monkeypatch
+) -> None:
+    """On a filesystem that keeps them apart, Data/Runs is another directory than data/runs:
+    identity decides, never case-folded text."""
+    c = distinct
+    dataset = c.root / "repo" / "data" / "runs"
+    dataset.mkdir(parents=True)
+    monkeypatch.setattr(rp, "REPOSITORY_RUNS_DIR", dataset)
+    for other in (c.root / "repo" / "Data" / "Runs", c.root / "RUNS"):
+        other.mkdir(parents=True)
+        assert not os.path.samefile(other, dataset) and not os.path.samefile(other, c.runs)
+        c.replay(out=other / "replay.json")
+        assert (other / "replay.json").is_file()
+    assert _listing(dataset) == []
+
+
+class _SimulatedOs:
+    """The replay module's view of ``os``, whose ``stat`` answers for a simulated filesystem
+    below ``base``; every other name is the real ``os``. With ``aliasing`` a changed-case
+    spelling stats as the lowercase directory (case-insensitive); without it a path exists
+    only if every component is spelled exactly as listed on disk (case-sensitive). The real
+    ``_identity`` runs on top of it, so this exercises the guard's own identity code."""
+
+    def __init__(self, base: Path, *, aliasing: bool) -> None:
+        self.base, self.aliasing = base, aliasing
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+    def stat(self, path, *args, **kwargs):
+        p = Path(path)
+        if not p.is_relative_to(self.base):
+            return os.stat(path, *args, **kwargs)
+        rel = p.relative_to(self.base)
+        if self.aliasing:
+            return os.stat(self.base / rel.as_posix().lower(), *args, **kwargs)
+        here = self.base
+        for part in rel.parts:
+            if not here.is_dir() or part not in os.listdir(here):
+                raise FileNotFoundError(2, "no such spelling on the simulated filesystem", path)
+            here = here / part
+        return os.stat(path, *args, **kwargs)
+
+
+def _simulated(monkeypatch, base: Path, *, aliasing: bool) -> None:
+    monkeypatch.setattr(rp, "os", _SimulatedOs(base, aliasing=aliasing))
+
+
+@pytest.mark.parametrize("nested", [(), ("x", "Y", "z")])
+@pytest.mark.parametrize("protected", ["runs", "repository", "dataset"])
+def test_identity_decides_containment_on_a_simulated_case_insensitive_filesystem(
+    corpus, monkeypatch, protected, nested
+) -> None:
+    c = corpus
+    elsewhere = c.root / "elsewhere"
+    if protected == "runs":
+        runs, alias, match = c.runs, c.root / "RUNS", "inside the --runs directory"
+    elif protected == "repository":
+        dataset = c.root / "repo" / "data" / "runs"
+        dataset.mkdir(parents=True)
+        monkeypatch.setattr(rp, "REPOSITORY_RUNS_DIR", dataset)
+        runs, alias = elsewhere, c.root / "repo" / "Data" / "Runs"
+        match = "under the repository's data/runs/"
+    else:
+        (c.root / "checkout" / "data" / "runs").mkdir(parents=True)
+        runs, alias = elsewhere, c.root / "checkout" / "Data" / "Runs"
+        match = "under a data/runs/ directory"
+    _simulated(monkeypatch, c.root, aliasing=True)
+    with pytest.raises(rp.ReplayError, match=match):
+        rp.check_output(alias.joinpath(*nested, "replay.json"), runs)
+
+
+@pytest.mark.parametrize("protected", ["runs", "repository", "dataset"])
+def test_identity_keeps_distinct_spellings_apart_on_a_simulated_case_sensitive_filesystem(
+    corpus, monkeypatch, protected
+) -> None:
+    c = corpus
+    elsewhere = c.root / "elsewhere"
+    if protected == "runs":
+        runs, other = c.runs, c.root / "RUNS"
+    elif protected == "repository":
+        dataset = c.root / "repo" / "data" / "runs"
+        dataset.mkdir(parents=True)
+        monkeypatch.setattr(rp, "REPOSITORY_RUNS_DIR", dataset)
+        runs, other = elsewhere, c.root / "repo" / "Data" / "Runs"
+    else:
+        (c.root / "checkout" / "data" / "runs").mkdir(parents=True)
+        runs, other = elsewhere, c.root / "checkout" / "Data" / "Runs"
+    other.mkdir(parents=True, exist_ok=True)  # already there where the real filesystem aliases
+    _simulated(monkeypatch, c.root, aliasing=False)
+    out = other / "replay.json"
+    assert rp.check_output(out, runs) == out
+
+
+def test_an_unknown_filesystem_identity_is_refused(corpus) -> None:
+    """Containment that can't be established is refused, never assumed to be elsewhere."""
+    if os.geteuid() == 0:
+        pytest.skip("root stats anywhere")
+    locked = corpus.root / "locked"
+    locked.mkdir()
+    locked.chmod(0o000)
+    try:
+        with pytest.raises(rp.ReplayError, match="cannot establish the filesystem identity"):
+            rp.check_output(corpus.out, locked / "runs")
+    finally:
+        locked.chmod(0o755)
+    assert not corpus.out.exists()
