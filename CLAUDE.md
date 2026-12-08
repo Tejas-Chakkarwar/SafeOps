@@ -11,7 +11,20 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > **Milestone 12 — Gate v1 weights, conflict rules, evidence requirements.**
 > Done when: "Feature vector computed and frozen for every valid proposal" (design §14, verbatim).
 >
-> **Milestone 12 has not started.** This is a handoff only: Milestone 11 is complete (see Completed below). No Milestone 12 gate weights, conflict rules, evidence requirements, methodology or measurements have been written, decided or run.
+> **M12A audit candidate complete, ready for review** (decision 0042, uncommitted; audited surface `218b767`). M12 runs as M12A audits → M12B owner-confirmed v1 decision → M12C implementation and freeze → M12D independent closure review. Decision 0042 is descriptive audit evidence, not the Gate-v1 decision.
+> - **Findings (facts only):**
+>   - D.6 audit: `prior_revision_health_observed` and `prior_revision_healthy` are INVALID (items 3, 5, 6, 7); `failure_correlated_with_current_revision` is UNOBSERVABLE-AS-IMPLEMENTED; the six other requirement predicates are VALID.
+>   - Rollback's minimum `evidence_insufficiency` is 1/3 in general and 2/3 for the correct target in the frozen catalog; every other type can reach 0.
+>   - `restart_deployment` is in no catalog `valid_remediations`.
+>   - No feature is removal-eligible under 0031 §8 at this audit: seven are structurally variable, and `telemetry_conflict`'s structural arm is undetermined until v1 rules exist (definitionally constant under pre-v1).
+>   - The conflict DSL cannot express any design §11.5 example (recorded as M12B design gaps).
+> - **No Gate-v1 decision has been made.** No feature has been finally kept, fixed or dropped. No config has changed (`gate_feature_version` 0, all three feature-side files `pre-v1`). M12B is next and requires owner confirmation before M12C.
+> - **Carried to M12B:**
+>   - Decision 0031's §7/§8 cohort ambiguity requires owner resolution: Reading A, the M10C population, versus Reading B, which adds the M11D smoke. The readings agree on every empirical verdict today.
+>   - M12B must read the relevant HolmesGPT runbooks and k8sgpt analyzers under `reference/` before the final evidence and conflict decisions.
+>   - M12B must resolve the exact post-Gate-v1 fresh qualification and validation requirement before later live measurement.
+>   - The frozen invalidation classifier may leave C1–C4 mechanically qualified (`affected() = []` for all three Gate-v1 config files) even though a Gate-v1 change can make the previous M11D smoke stale as evidence for the new gate.
+>   - The full owner queue is 0042 §18.
 >
 > **Before any push:** run `make test` in a fresh clone or checkout with no `.safeops/`, plus the normal lint and policy checks.
 >
