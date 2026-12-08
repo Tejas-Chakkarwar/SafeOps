@@ -11,7 +11,34 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > **Milestone 13 — Cohort builder + offline replay.**
 > Done when: "Offline replay reproduces every Phase A **shadow decision** bit for bit; `always-escalate` lands at (0, 0)" (design §14, verbatim).
 >
-> **M13 has NOT started.** This section is a status sync only. Milestone 12 is complete (see Completed below): M12 closure `bce41a4` (exact-SHA CI 48002498822 green); final Gate-v1 implementation `90c6e9d` (exact-SHA CI 47999642149 green). No M13 work has been written, decided or run.
+> **M13A (audit and owner decision): complete as the Decision 0045 candidate** (owner decisions of 2026-12-07). **M13B (implementation) has NOT started.** M13C, the independent closure review, follows M13B. The M13 done-when above is unchanged. Milestone 12 is complete (see Completed below): M12 closure `bce41a4` (exact-SHA CI 48002498822 green); final Gate-v1 implementation `90c6e9d` (exact-SHA CI 47999642149 green). M13A was docs-only: no provider call, cluster contact, qualification or smoke occurred.
+>
+> BEFORE ANY M14 MEASUREMENT UNIT: one separate successful qualification runs on the exact frozen M14 surface, whose Gate-v1 code must be unchanged from `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`. M13 must not change anything Gate v1 depends on; if it would, STOP.
+>
+> Milestone 13 contract (decision 0045 is authoritative; this is a pointer, not a copy):
+> - **Population.** Production `safeops replay` reads an explicit population file listing each record's `run_id` and byte SHA-256. It never scans a directory.
+>   - The whole population is validated before G is built. Any missing record, hash mismatch, strict-validation failure, duplicate `run_id` or duplicate experimental unit aborts with no artifact.
+>   - **Homogeneity.** Exactly one `schema_version`, `is_pilot_run`, `gate_feature_version`, each of the three policy hashes, and `safeops_commit`; every record has `safeops_tree_dirty == false`; the Gate version must be v1.
+> - **Cohort.** G = the stored `in_cohort_g` records, sorted by `run_id`. `N = |G|` is fixed before any strategy runs, and every strategy is evaluated over that same G. `N = 0` is a hard failure.
+> - **Bit for bit.** The mandatory, non-skippable first phase of every replay:
+>   - each stored scalar is independently recomputed (SafeOps from the stored vector and the Gate-v1 weights; `shadow.confidence`; `shadow.random_draw`) and must match by `float.hex`, with no tolerance;
+>   - all 63 decision bits must match;
+>   - the stored gate must be `always-act` / `execute` / `null`;
+>   - any mismatch aborts with no artifact.
+>
+>   Thresholding a stored scalar alone is not the check.
+> - **Grid.** `t_k = k/20`, `k = 0…20`, as Python floats, for `t` and random-p's `p`. Never `i * 0.05` or repeated addition. M13B pins all 21 points against the design's two-decimal literals by `float.hex`.
+> - **Output.** Deterministic JSON at an explicit `--out` path. It refuses to overwrite and never writes under `data/runs/`. It records:
+>   - the population SHA-256, `N` and the ordered G;
+>   - `safeops_commit`, `is_pilot_run`, the policy provenance and the grid;
+>   - the pricing SHA-256, the integrity result and the per-strategy, per-threshold counts and rates;
+>   - escalations × `escalation_cost_units` (human-intervention units, never USD, never a decision input).
+> - **Evidence classes, never conflated:**
+>   - fabricated V4 Gate-v1 records in `make test` are the Gate-v1 acceptance evidence;
+>   - the six M10 V3 records (Gate v0) are historical compatibility evidence only, checked by a durable `scripts/` tool outside `make test` that runs each record's own historical loader and scorer from its pinned commit;
+>   - the M11D smoke is V4 structural compatibility evidence only, never Gate-v1 evidence.
+>
+>   Production replay is Gate-v1-only: no `git show`, historical-policy loading or hand-copied weights.
 >
 > BEFORE ANY M14 MEASUREMENT UNIT: one separate successful qualification runs on the exact frozen M14 surface, under the frozen qualification methodology (0043 §11). That surface's Gate-v1 code must be unchanged from the implementation at 90c6e9d; if any later change touches what Gate v1 depends on, it needs its own review first. The qualification is not a campaign unit, is not one of k = 5, and is excluded from the campaign population. It is not run before M13; M13 is offline only.
 >
@@ -67,6 +94,25 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >   - risk-score and replay-decision variability reporting;
 >   - the Revision-6 design reconciliation before the campaign;
 >   - whether M11 qualification seeds become final campaign units (undecided; 0033 §18). The first real V4 record is now an M11D gate, not an M14 item (0033 amendment §A1).
+> - **M14** (decision 0045 §6):
+>   - campaign records are written with `is_pilot_run = false`, through an explicit campaign path or configuration M14 provides; today the writer defaults to `true` and no path writes `false`;
+>   - the checkout that produces campaign records stays pinned to the exact qualified campaign SHA for the whole campaign: never advanced, switched or amended mid-campaign;
+>   - M14 produces the replay population file from its campaign manifest: exactly the final campaign population, with each record's byte SHA-256. No pilot, qualification, smoke or do-nothing record is in it;
+>   - the replay population contains at most one canonical record per experimental unit `(fault_id, fault_seed, trial_index)`. A duplicate experimental unit is invalid: a hard replay-population error;
+>   - discarded, aborted or otherwise non-population attempt evidence stays retained and accounted for through the M14 campaign manifest;
+>   - any retry or replacement question is answered by M14's separately frozen campaign methodology. Decision 0045 does not authorize, prohibit or define retry or replacement behavior.
+> - **M15** (decision 0045 §7) refuses a replay artifact as final campaign evidence unless:
+>   - its population is the frozen final M14 campaign population;
+>   - its integrity phase passed;
+>   - `is_pilot_run == false`;
+>   - its `safeops_commit` and Gate and policy provenance match the frozen campaign surface;
+>   - its grid equals exactly the canonical grid frozen by 0045;
+>   - its pricing provenance and SHA-256 are consistent with the pricing source frozen for the final evaluation surface. 0045 freezes the source and semantics (`config/pricing.yaml`); the exact expected SHA-256 is not pinned yet and may be pinned when the final M14 surface is frozen.
+>
+>   M15 still reports discards and harness reliability from the campaign manifest.
+>
+>   No M15 analysis may consume replay results from the real M14 campaign until the complete real Phase-A population has passed the same bit-for-bit replay-integrity check M13 establishes on its pre-campaign acceptance corpus.
+> - **Revision 6** folds in Milestone 13's replay decisions (decision 0045 §8). Decision 0032 §I's "calibration decisions" are interpreted by 0045 as the threshold-grid representation and tie semantics; that interpretation is 0045's, and Revision 6 must record or confirm it.
 > - **Revision 6** also records Gate v1's design deviation (0043 §4): design §11.5's `failure_correlated_with_current_revision` rollback support is structurally unobservable, and Gate v1 removed it rather than introducing a timing proxy.
 > - **Revision 6** reconciles the M11 catalog changes (0033 §3):
 >   - the replacements and renames;

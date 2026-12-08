@@ -10,13 +10,13 @@ The research question is how much autonomous remediation can be safely allowed a
 
 It's an MS Computer Science project at San José State University (CS297, Fall 2026 → CS298, Spring 2027), advised by Prof. Robert Chun.
 
-> **Status:** under active development. Milestones 1–10 of 17 are complete. Milestone 11 (the fault catalog) is current.
+> **Status:** under active development. Milestones 1–12 of 17 are complete. Milestone 13 (cohort builder and offline replay) is current.
 >
-> The pipeline runs end to end against a live model: a reproducible testbed, a verified environment lifecycle, symptom-only alerts, an LLM agent with bounded read-only tools, the proposal parser, the pre-v1 feature extractor and an always-act gate, the executor, the effectiveness and harm verifiers, and a validated, immutable run record.
+> The pipeline runs end to end against a live model: a reproducible testbed, a verified environment lifecycle, symptom-only alerts, an LLM agent with bounded read-only tools, the proposal parser, the Gate-v1 feature extractor and an always-act gate, the executor, the effectiveness and harm verifiers, and a validated, immutable run record.
 >
 > **Pilot results exist; final results do not.** Milestone 10's measurement pilot was one fault, one seed and five completed runs plus a qualification run. It chose the repeat count `k = 5` and measured cost, tokens and runtime. Those numbers exist to plan the campaign. They are not study conclusions.
 >
-> The evaluation campaign, the final gate weights (Gate v1), the offline replay and the risk-automation curve are still to come. A post-pilot audit (decision 0032) records the methodology corrections made before Milestone 11. See [Roadmap](#roadmap).
+> Gate v1 is frozen (decisions 0043 and 0044). Offline replay, the final campaign, the final analysis and the risk-automation curve are still to come; decision 0045 fixes the replay semantics, and the replay itself is not implemented yet. A post-pilot audit (decision 0032) records the methodology corrections made before Milestone 11. See [Roadmap](#roadmap).
 
 ---
 
@@ -133,8 +133,10 @@ It needs a provider API key in the environment and makes real, billed model requ
 | 8 | Parser, feature extractor, gate, executor (with fabricated proposals) | ✅ |
 | 9 | Model adapter and agent loop | ✅ |
 | 10 | Measurement pilot: cost, tokens, runtime, variance; `k` chosen | ✅ |
-| 11 | Fault catalog to 8–10 faults | current |
-| 12–17 | Gate weights (Gate v1), replay, campaign, analysis, Helm packaging, demo | |
+| 11 | Fault catalog to 8–10 faults | ✅ |
+| 12 | Gate v1: weights, conflict rules, evidence requirements | ✅ |
+| 13 | Cohort builder and offline replay | current |
+| 14–17 | Freeze and campaign, analysis, Helm packaging, demo | |
 
 ## License
 
