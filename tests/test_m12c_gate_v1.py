@@ -526,6 +526,63 @@ def test_rollback_reverts_observed_change(case, expected) -> None:
     assert holds("rollback_reverts_observed_change", act, trajectory) is expected
 
 
+# M12D Observation D: a compared field that is not of its frozen contract shape (contract-
+# INVALID stored JSON, which no tool can emit and no record can store) establishes nothing.
+CFM = {"source": "configMapRef", "name": "a", "prefix": None}
+MALFORMED_COMPARED = {
+    "env-from-entry-not-an-object": (c(env_from=[CFM]), c(env_from=["garbage"])),
+    "env-from-entry-extra-key": (c(env_from=[CFM]), c(env_from=[{**CFM, "name": "b", "x": 1}])),
+    "env-from-unknown-source": (c(env_from=[CFM]), c(env_from=[{**CFM, "source": "volume"}])),
+    "env-value-wrong-type": (
+        c(env=[env("N", "5")], env_count=1),
+        c(env=[env("N", 5)], env_count=1),
+    ),
+    "env-value-from-malformed": (
+        c(
+            env=[env("N", value_from={"source": "configMapKeyRef", "name": "a", "key": "k"})],
+            env_count=1,
+        ),
+        c(
+            env=[env("N", value_from={"source": "configMapKeyRef", "name": 7, "key": "k"})],
+            env_count=1,
+        ),
+    ),
+    "env-var-extra-key": (
+        c(env=[env("N", "a")], env_count=1),
+        c(env=[{**env("N", "b"), "x": 1}], env_count=1),
+    ),
+    "env-var-added-but-malformed": (
+        c(env=[], env_count=0),
+        c(env=[{"name": "N", "value": 1}], env_count=1),
+    ),
+    "probe-garbage-object": (c(readiness_probe=probe()), c(readiness_probe={"bogus": 1})),
+    "probe-port-bool": (c(readiness_probe=probe()), c(readiness_probe=probe(port=True))),
+    "probe-timing-negative": (
+        c(liveness_probe=probe()),
+        c(liveness_probe=probe(period_seconds=-1)),
+    ),
+    "probe-command-non-string": (
+        c(readiness_probe=probe(handler="exec", path=None, port=None, command=["a"])),
+        c(readiness_probe=probe(handler="exec", path=None, port=None, command=[1])),
+    ),
+    "probe-unknown-handler": (
+        c(readiness_probe=probe()),
+        c(readiness_probe=probe(handler="script")),
+    ),
+}
+
+
+@pytest.mark.parametrize(("old", "new"), MALFORMED_COMPARED.values(), ids=MALFORMED_COMPARED.keys())
+def test_a_malformed_compared_field_establishes_no_change(old, new) -> None:
+    act, trajectory = pair(old, new)
+    (s,) = trajectory
+    assert contracts.step_problems(s.tool, s.args, s.result, s.result_digest) != []
+    assert holds("rollback_reverts_observed_change", act, trajectory) is False
+    # a separate, fully visible, well-formed difference still establishes the change
+    changed = {**new, "image": NEW}
+    assert holds("rollback_reverts_observed_change", *pair(old, changed)) is True
+
+
 @pytest.mark.parametrize(
     ("trajectory", "expected"),
     [

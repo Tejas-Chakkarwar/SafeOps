@@ -164,7 +164,10 @@ def earlier_listed(data: dict | None, revision: object) -> tuple[dict, dict] | N
 # established on fully visible content: a redacted or value_truncated env value, a probe whose
 # text or command list may have been cut (safeops/tools/kube.py caps them without a flag), or
 # an env or env_from list that may be bounded, establishes nothing by itself. Anything else
-# that cannot be read faithfully establishes nothing either (fail closed).
+# that cannot be read faithfully establishes nothing either (fail closed): a compared env
+# variable, env_from entry or probe counts only when it has exactly the shape and types of its
+# frozen contract model (safeops/tools/contracts.py EnvVar/EnvRef, EnvFrom, Probe), so a wrong
+# type can never establish a difference (M12D Observation D).
 
 _MAX_TEXT = 1024  # contracts.MAX_TEXT: a probe path or command element of this length may be cut
 _MAX_COMMAND = 10  # contracts.MAX_COMMAND
@@ -185,6 +188,72 @@ def _containers_by_name(entry: dict) -> dict[str, dict] | None:
     return out
 
 
+_ENV_REF_SOURCES = frozenset(
+    {"configMapKeyRef", "secretKeyRef", "fieldRef", "resourceFieldRef", "other"}
+)  # contracts.EnvRef.source
+_ENV_FROM_SOURCES = frozenset({"configMapRef", "secretRef", "other"})  # contracts.EnvFrom.source
+_PROBE_HANDLERS = frozenset({"httpGet", "tcpSocket", "exec", "grpc", "none"})  # contracts.Probe
+_PROBE_TIMINGS = (
+    "initial_delay_seconds",
+    "period_seconds",
+    "timeout_seconds",
+    "failure_threshold",
+    "success_threshold",
+)
+
+
+def _optional_str(value: object) -> bool:
+    return value is None or type(value) is str
+
+
+def _env_ref_ok(ref: object) -> bool:
+    ref = as_dict(ref)
+    return (
+        ref is not None
+        and set(ref) == {"source", "name", "key"}
+        and ref["source"] in _ENV_REF_SOURCES
+        and _optional_str(ref["name"])
+        and _optional_str(ref["key"])
+    )
+
+
+def _env_var_ok(var: dict) -> bool:
+    """The contract's EnvVar shape, types only: anything else establishes nothing."""
+    return (
+        set(var) == {"name", "value", "value_truncated", "redacted", "value_from"}
+        and type(var["name"]) is str
+        and _optional_str(var["value"])
+        and type(var["value_truncated"]) is bool
+        and type(var["redacted"]) is bool
+        and (var["value_from"] is None or _env_ref_ok(var["value_from"]))
+    )
+
+
+def _env_from_ok(entry: object) -> bool:
+    entry = as_dict(entry)
+    return (
+        entry is not None
+        and set(entry) == {"source", "name", "prefix"}
+        and entry["source"] in _ENV_FROM_SOURCES
+        and _optional_str(entry["name"])
+        and _optional_str(entry["prefix"])
+    )
+
+
+def _probe_ok(probe: dict) -> bool:
+    """The contract's Probe shape, types only (bounds are _probe_visible's)."""
+    if set(probe) != {"handler", "path", "port", "command", *_PROBE_TIMINGS}:
+        return False
+    port, command = probe["port"], probe["command"]
+    return (
+        probe["handler"] in _PROBE_HANDLERS
+        and _optional_str(probe["path"])
+        and (port is None or type(port) in (int, str))
+        and (command is None or (type(command) is list and all(type(x) is str for x in command)))
+        and all(probe[k] is None or nonneg_int(probe[k]) is not None for k in _PROBE_TIMINGS)
+    )
+
+
 def _string_map(value: object) -> dict | None:
     value = as_dict(value)
     if value is None or any(type(k) is not str or type(v) is not str for k, v in value.items()):
@@ -200,7 +269,7 @@ def _env_differs(a: dict, b: dict) -> bool:
         out = {}
         for var in env:
             var = as_dict(var)
-            if var is None or type(var.get("name")) is not str or var["name"] in out:
+            if var is None or not _env_var_ok(var) or var["name"] in out:
                 return None
             out[var["name"]] = var
         return out, len(env) == count and count <= _MAX_ENV
@@ -228,6 +297,8 @@ def _env_from_differs(a: dict, b: dict) -> bool:
     x, y = a.get("env_from"), b.get("env_from")
     if type(x) is not list or type(y) is not list:
         return False
+    if not all(_env_from_ok(e) for e in (*x, *y)):
+        return False  # a malformed entry establishes nothing
     if len(x) >= _MAX_ENV_FROM or len(y) >= _MAX_ENV_FROM:
         return False  # possibly bounded: not fully visible
     return x != y
@@ -237,7 +308,7 @@ def _probe_visible(probe: object) -> bool:
     if probe is None:
         return True
     probe = as_dict(probe)
-    if probe is None:
+    if probe is None or not _probe_ok(probe):
         return False
     path, command = probe.get("path"), probe.get("command")
     if path is not None and (type(path) is not str or len(path) >= _MAX_TEXT):

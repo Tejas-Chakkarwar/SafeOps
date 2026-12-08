@@ -21,7 +21,9 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >   - one conflict rule, `owner-workload-ready-but-service-unreachable`, with TRUE / FALSE / UNKNOWN kept separate and scored 1.0 / 0.0 / 0.0 (frozen in code).
 >   - The D.6 re-audit passed. Every `ActionType` can reach `evidence_insufficiency` 0. The done-when is proved offline, through to a strict RunRecordV4.
 >   - Provider calls 0, cluster contact 0, live qualification 0, M14 measurement 0. The invalidation classifier on the actual diff: `affected() = []`.
-> - **M12 is not complete:** M12D, the independent closure review, remains.
+> - **M12D (first pass, on `0090e00`): BLOCKED** on one implementation defect (Observation D): contract-invalid content in a compared container field could establish `rollback_reverts_observed_change`. It is unreachable from real tools and stored records, so no measurement is affected; every other gate passed.
+> - **M12C repair candidate (uncommitted, on `626d930`):** owner-authorized, `safeops/features/evidence.py` only, plus tests and mutants (0043's repair amendment). Contract-valid behaviour is unchanged. `gate_feature_version` stays 1, owner-confirmed; the justification against 0025 D§7.1 is in 0043's repair amendment. `0090e00` stays the first candidate M12D rejected; the repaired commit becomes the final Gate-v1 implementation SHA.
+> - **M12 is not complete:** the repair is committed only on the owner's word, and M12D re-reviews it before closure.
 > - **BEFORE ANY M14 MEASUREMENT UNIT:** run one separate successful qualification on the exact frozen Gate-v1 surface, under the frozen qualification methodology (0043 §11). This qualification is not a campaign unit and is not counted toward k=5. The M11D smoke is not evidence of Gate-v1 behaviour.
 >
 > **Before any push:** run `make test` in a fresh clone or checkout with no `.safeops/`, plus the normal lint and policy checks.

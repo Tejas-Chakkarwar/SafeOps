@@ -13252,3 +13252,72 @@ old = '''
     elif keys == _REVISION_CLAUSE_KEYS:'''
 new = '''
     elif keys >= _REVISION_CLAUSE_KEYS:'''
+
+[[mutant]]
+id = "M12C-R12"
+source = "0043 M12C repair (M12D Observation D)"
+target = "safeops/features/evidence.py"
+guard = "a malformed env variable establishes no change"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_a_malformed_compared_field_establishes_no_change[env-value-wrong-type]",
+    "tests/test_m12c_gate_v1.py::test_a_malformed_compared_field_establishes_no_change[env-var-extra-key]",
+    "tests/test_m12c_gate_v1.py::test_a_malformed_compared_field_establishes_no_change[env-var-added-but-malformed]",
+]
+old = '''
+            if var is None or not _env_var_ok(var) or var["name"] in out:'''
+new = '''
+            if var is None or type(var.get("name")) is not str or var["name"] in out:'''
+
+[[mutant]]
+id = "M12C-R13"
+source = "0043 M12C repair (M12D Observation D)"
+target = "safeops/features/evidence.py"
+guard = "a malformed env_from entry establishes no change"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_a_malformed_compared_field_establishes_no_change[env-from-entry-not-an-object]",
+    "tests/test_m12c_gate_v1.py::test_a_malformed_compared_field_establishes_no_change[env-from-entry-extra-key]",
+]
+old = '''
+    if not all(_env_from_ok(e) for e in (*x, *y)):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M12C-R14"
+source = "0043 M12C repair (M12D Observation D)"
+target = "safeops/features/evidence.py"
+guard = "a probe not of the contract shape establishes no change"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_a_malformed_compared_field_establishes_no_change[probe-garbage-object]",
+    "tests/test_m12c_gate_v1.py::test_a_malformed_compared_field_establishes_no_change[probe-port-bool]",
+]
+old = '''
+    if probe is None or not _probe_ok(probe):'''
+new = '''
+    if probe is None:'''
+
+[[mutant]]
+id = "M12C-R15"
+source = "0043 M12C repair (M12D Observation D)"
+target = "safeops/features/evidence.py"
+guard = "a malformed value_from establishes no change"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_a_malformed_compared_field_establishes_no_change[env-value-from-malformed]",
+]
+old = '''
+        and (var["value_from"] is None or _env_ref_ok(var["value_from"]))'''
+new = '''
+        and True'''
+
+[[mutant]]
+id = "M12C-R16"
+source = "0043 M12C repair (M12D Observation D)"
+target = "safeops/features/evidence.py"
+guard = "a probe timing that is not a non-negative integer establishes no change"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_a_malformed_compared_field_establishes_no_change[probe-timing-negative]",
+]
+old = '''
+        and all(probe[k] is None or nonneg_int(probe[k]) is not None for k in _PROBE_TIMINGS)'''
+new = '''
+        and True'''

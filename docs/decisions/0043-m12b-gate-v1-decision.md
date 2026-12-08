@@ -350,3 +350,54 @@ The seven records of 0042 §10 were recomputed from `run_id`, `in_cohort_g`, `pr
 ## Note, 2026-12-07: the M12C commit
 
 Where the amendment above calls M12C "uncommitted" or a "candidate", that described the tree under review. The reviewed candidate, unchanged, was committed as `0090e00f56195c9261d1ab2aa68c06a39dd276a5` (parent `a66e54459e99796c4e8c7a2b24516d6282370d11`) and pushed to `main`; exact-SHA CI 47965809917 is green. Gate v1 is frozen at `gate_feature_version: 1` from that commit. Nothing else changes: M12D, the independent closure review, remains, and the separate qualification on the exact frozen v1 surface is still required before any M14 measurement unit (§11).
+
+## Amendment, 2026-12-07: M12C repair after the M12D review (candidate, for independent review)
+
+**Why.** The independent M12D closure review of `0090e00` was BLOCKED on one implementation defect (its Observation D):
+- `rollback_reverts_observed_change` compared some container fields without checking their types;
+- so contract-invalid content in a compared field could establish a template change: an `env_from` entry that is not an object, an env value of the wrong type (`5` vs `"5"`), or a probe that is not a probe object;
+- that contradicts `safeops/features/evidence.py`'s guarded-read rule ("a wrong type … establishes nothing") and this amendment's own "Anything else that cannot be read faithfully establishes nothing either (fail closed)".
+
+No real tool can emit that content: `safeops/tools/kube.py` `_result` builds the contract model first. No record can store it: the schema checks every step with `step_problems`. So no measured value was affected. The owner authorized a narrow repair.
+
+**The repair** is in `safeops/features/evidence.py` only, among production files. A compared env variable, `env_from` entry or probe establishes a difference only when it has exactly the keys and value types of its frozen contract model:
+- **env variable:** `EnvVar` with `EnvRef`;
+- **`env_from` entry:** `EnvFrom`, including the source literals;
+- **probe:** `Probe`, including the handler literal, the port types and non-negative integer timings.
+
+Anything else establishes nothing; a separate well-formed difference still does. No other predicate, no configuration file, no test of contract-valid behaviour and no decided semantics change.
+
+**Behaviour on contract-valid inputs is unchanged:**
+- every pre-existing test passes unmodified;
+- the seven pre-M12 cohort-G records recompute to identical v1 vectors and conflict states;
+- the policy hashes and the provider-visible surface (`prompt_hash`, `tool_schema_hash`) are unchanged.
+
+**Tests and mutants:**
+- 12 new cases in `tests/test_m12c_gate_v1.py`. Each feeds a contract-invalid compared field, shows the step fails the real contract validator, shows the predicate is false, and shows a separate well-formed difference is still established.
+- Five new mutants, `M12C-R12`–`R16`; the table holds 930.
+- The 44 mutants that target `evidence.py` or are killed by the changed test file ran on a clean copy: 44 killed, 0 survived, 0 harness errors.
+- The full offline suite: 6094 passed, 104 skipped.
+
+**Versioning: `gate_feature_version` stays 1 (owner decision, 2026-12-07).** Decision 0025 D§7.1 says: "Any change to a feature definition, a fail-closed rule, an evidence category or a weight bumps `gate_feature_version`." This repair changes none of them, for four reasons:
+
+1. **The normative fail-closed rule did not change.** The repair makes the code conform to a rule Gate v1 already had; it is an implementation fix, not a new rule.
+   - The rule is 0025's guarded-read rule for stored evidence: "A missing key, a wrong type, a non-ok envelope or a malformed element establishes nothing and never raises" (0025, M8A-2 amendment), with D§7.3's "A predicate that can't be evaluated … is **not satisfied**".
+   - Decision 0043 left that rule unchanged and carried it into Gate v1. For this predicate, §5 requires "the difference established on content that is neither `redacted` nor `value_truncated`".
+   - `evidence.py`'s module docstring at `0090e00` states the same rule ("a wrong type … establishes nothing"). The defect was that `template_changed` did not enforce it for three compared sub-fields.
+2. **Behaviour is identical for every contract-valid input.**
+   - Each new guard checks only keys, types and literals that the frozen contract model (`EnvVar`/`EnvRef`, `EnvFrom`, `Probe` in `safeops/tools/contracts.py`) already enforces. On any contract-valid value every guard holds, so the guards are no-ops there.
+   - Outputs can change only for content the frozen tool contract rejects (`_result` builds the model before a tool returns) and the record validator rejects (`step_problems` on every stored step).
+   - Tested:
+     - every pre-existing test passes unmodified, including every contract-valid witness of each compared field;
+     - the seven stored pre-M12 cohort-G records (Reading B) recompute to identical v1 feature vectors and identical conflict-rule states before and after the repair;
+     - the policy hashes and the provider-visible surface are unchanged.
+3. **No retained experimental record has ever been produced with `gate_feature_version: 1`.** No qualification, smoke, campaign, or other durable measurement record can refer ambiguously to the defective implementation. Temporary offline test records do not constitute experimental evidence. This is a supporting fact, not the justification: the justification is (1) and (2).
+4. **Gate v1 has not passed independent closure or been used for measurement.** Milestone 12 has not passed M12D. The first M12D pass rejected `0090e00` as a non-conforming implementation of the already-decided v1 semantics and returned it for repair. This repair supplies the implementation that conforms to Gate v1 before M12 closes and before any Gate-v1 qualification or measurement; it does not redefine the Gate-v1 policy.
+
+**What this means for the record:**
+- `0090e00` remains the historical first Gate-v1 implementation candidate, which M12D rejected.
+- Once reviewed, committed and CI-green, the repaired commit becomes the final Gate-v1 implementation SHA.
+- The separate pre-M14 qualification (§11) must run on that repaired Gate-v1 surface.
+- Unchanged by the repair: every weight, feature definition, evidence category and requirement set, the prerequisite semantics, the conflict rule and its tri-state mapping, the prompt, the tool contract, the topology, the action semantics, the runner and the schema. Only `safeops/features/evidence.py` changed among production files.
+
+Still required, unchanged (§11): after the Gate-v1 freeze, and before any M14 measurement unit, one separate successful qualification on the exact frozen v1 surface. It is not a campaign unit and is not one of `k = 5`. M12D re-reviews the repaired implementation before M12 can close.
