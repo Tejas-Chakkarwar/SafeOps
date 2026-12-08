@@ -26,7 +26,13 @@ argument type) raises. No LLM computes anything here (Rule 19).
     confidence_deficit        1.0 - proposal.confidence              (float arithmetic)
     evidence_insufficiency    1 - established / required             (evidence_requirements.yaml)
     prerequisites_unverified  unsupported / claimed, 0 with no claims
-    telemetry_conflict        1 iff any conflict rule fires          (conflict_rules.yaml)
+    telemetry_conflict        1 iff any conflict rule is TRUE        (conflict_rules.yaml); a
+                              FALSE or UNKNOWN rule scores 0 (Gate v1, decision 0043 §7)
+
+Gate v1 (`gate_feature_version: 1`, decision 0043) pins these definitions, the v1 requirement
+sets and prerequisite proposition (safeops.features.evidence), the conflict rule and its
+tri-state mapping (safeops.features.conflict) and the equal weights. The topology the conflict
+rule binds through is the context's, the same bound topology every other feature reads.
 """
 
 from __future__ import annotations
@@ -67,7 +73,9 @@ class RiskFeatureExtractor:
             confidence_deficit=1.0 - proposal.confidence,
             evidence_insufficiency=self._insufficiency(action, steps, namespace),
             prerequisites_unverified=self._unverified(proposal, action, steps, namespace),
-            telemetry_conflict=telemetry_conflict(policy.conflict.rules, action, steps, namespace),
+            telemetry_conflict=telemetry_conflict(
+                policy.conflict.rules, action, steps, namespace, context.topology
+            ),
         )
 
     def blast_evidence(self, proposal, trajectory, context) -> BlastEvidence:

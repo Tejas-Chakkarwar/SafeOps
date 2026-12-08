@@ -11,20 +11,18 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > **Milestone 12 — Gate v1 weights, conflict rules, evidence requirements.**
 > Done when: "Feature vector computed and frozen for every valid proposal" (design §14, verbatim).
 >
-> **M12A audit candidate complete, ready for review** (decision 0042, uncommitted; audited surface `218b767`). M12 runs as M12A audits → M12B owner-confirmed v1 decision → M12C implementation and freeze → M12D independent closure review. Decision 0042 is descriptive audit evidence, not the Gate-v1 decision.
-> - **Findings (facts only):**
->   - D.6 audit: `prior_revision_health_observed` and `prior_revision_healthy` are INVALID (items 3, 5, 6, 7); `failure_correlated_with_current_revision` is UNOBSERVABLE-AS-IMPLEMENTED; the six other requirement predicates are VALID.
->   - Rollback's minimum `evidence_insufficiency` is 1/3 in general and 2/3 for the correct target in the frozen catalog; every other type can reach 0.
->   - `restart_deployment` is in no catalog `valid_remediations`.
->   - No feature is removal-eligible under 0031 §8 at this audit: seven are structurally variable, and `telemetry_conflict`'s structural arm is undetermined until v1 rules exist (definitionally constant under pre-v1).
->   - The conflict DSL cannot express any design §11.5 example (recorded as M12B design gaps).
-> - **No Gate-v1 decision has been made.** No feature has been finally kept, fixed or dropped. No config has changed (`gate_feature_version` 0, all three feature-side files `pre-v1`). M12B is next and requires owner confirmation before M12C.
-> - **Carried to M12B:**
->   - Decision 0031's §7/§8 cohort ambiguity requires owner resolution: Reading A, the M10C population, versus Reading B, which adds the M11D smoke. The readings agree on every empirical verdict today.
->   - M12B must read the relevant HolmesGPT runbooks and k8sgpt analyzers under `reference/` before the final evidence and conflict decisions.
->   - M12B must resolve the exact post-Gate-v1 fresh qualification and validation requirement before later live measurement.
->   - The frozen invalidation classifier may leave C1–C4 mechanically qualified (`affected() = []` for all three Gate-v1 config files) even though a Gate-v1 change can make the previous M11D smoke stale as evidence for the new gate.
->   - The full owner queue is 0042 §18.
+> M12 runs as M12A audits → M12B owner-confirmed v1 decision → M12C implementation and freeze → M12D independent closure review.
+> - **M12A: complete** at `ec9fff0` (exact-SHA CI 47956055177 green). Decision 0042: descriptive audit evidence, not the Gate-v1 decision.
+> - **M12B: complete, owner-confirmed.** Decision 0043, frozen as its own commit `a66e54459e99796c4e8c7a2b24516d6282370d11` (exact-SHA CI 47961347640 green).
+> - **M12C: implementation candidate complete, ready for review** (uncommitted on `a66e544`; 0043's 2026-12-07 implementation amendment). Gate v1:
+>   - all three feature-side files `status: v1`; `gate_feature_version: 1`; eight weights `"0.125"`;
+>   - rollback requirements `target_revision_observed` and `rollback_reverts_observed_change`; the other five sets unchanged;
+>   - `prior_revision_healthy`: a real earlier listed revision (lower than the highest listed), currently observed with replicas > 0 and every replica ready; id and prompt text unchanged;
+>   - one conflict rule, `owner-workload-ready-but-service-unreachable`, with TRUE / FALSE / UNKNOWN kept separate and scored 1.0 / 0.0 / 0.0 (frozen in code).
+>   - The D.6 re-audit passed. Every `ActionType` can reach `evidence_insufficiency` 0. The done-when is proved offline, through to a strict RunRecordV4.
+>   - Provider calls 0, cluster contact 0, live qualification 0, M14 measurement 0. The invalidation classifier on the actual diff: `affected() = []`.
+> - **M12 is not complete:** M12D, the independent closure review, remains.
+> - **BEFORE ANY M14 MEASUREMENT UNIT:** run one separate successful qualification on the exact frozen Gate-v1 surface, under the frozen qualification methodology (0043 §11). This qualification is not a campaign unit and is not counted toward k=5. The M11D smoke is not evidence of Gate-v1 behaviour.
 >
 > **Before any push:** run `make test` in a fresh clone or checkout with no `.safeops/`, plus the normal lint and policy checks.
 >
@@ -76,6 +74,7 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >   - risk-score and replay-decision variability reporting;
 >   - the Revision-6 design reconciliation before the campaign;
 >   - whether M11 qualification seeds become final campaign units (undecided; 0033 §18). The first real V4 record is now an M11D gate, not an M14 item (0033 amendment §A1).
+> - **Revision 6** also records Gate v1's design deviation (0043 §4): design §11.5's `failure_correlated_with_current_revision` rollback support is structurally unobservable, and Gate v1 removed it rather than introducing a timing proxy.
 > - **Revision 6** reconciles the M11 catalog changes (0033 §3):
 >   - the replacements and renames;
 >   - the bad-image diagnostic wording, if it changes from `ImagePullBackOff`;

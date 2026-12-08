@@ -225,7 +225,7 @@ def test_a_valid_action_runs_the_whole_read_path_and_stops_at_the_executor(tmp_p
     }
     assert rec["gate"] == {"strategy": "always-act", "decision": "execute", "score": None}
     assert {k: rec["provenance"][k] for k in POLICY.provenance()} == POLICY.provenance()
-    assert rec["provenance"]["gate_feature_version"] == 0
+    assert rec["provenance"]["gate_feature_version"] == 1  # Gate v1 (decision 0043)
     assert r.routed == [GateDecision("always-act", "execute", None)] and r.routed_to is True
 
 
@@ -414,7 +414,7 @@ CORRUPTIONS = {
         "provenance.action_semantics_hash",
     ),
     "gate-feature-version": (
-        _replace_provenance("gate_feature_version", 1),
+        _replace_provenance("gate_feature_version", 0),  # pre-v1's, not the loaded policy's
         "provenance.gate_feature_version",
     ),
     "stored-trajectory": (_replace_trajectory, "feature_vector.blast_radius"),
@@ -564,7 +564,9 @@ def test_a_live_non_json_value_is_recorded_as_extraction_saw_it(tmp_path) -> Non
     from safeops.tools.canonical import result_digest
     from tests.m8_fixtures import history, revision
 
-    plain = history("orders", [revision(1, 2, 2)])
+    # Gate v1: revision 1 is earlier than the current revision 2, fully ready, and its
+    # template differs, so a faithful read establishes both requirements and the claim.
+    plain = history("orders", [revision(1, 2, 2), revision(2, 2, 0, image="registry.local/app:2")])
     live_result = {"status": "ok", "data": {**plain, "revisions": tuple(plain["revisions"])}}
     live = TrajectoryStep(
         step=1,
@@ -582,7 +584,7 @@ def test_a_live_non_json_value_is_recorded_as_extraction_saw_it(tmp_path) -> Non
         _runner(tmp_path, agent=agent).run(UNIT)
     assert _written(tmp_path, "rejected") == []
     (rec,) = _written(tmp_path)
-    assert rec["feature_vector"]["evidence_insufficiency"] == 1 / 3
+    assert rec["feature_vector"]["evidence_insufficiency"] == 0.0
     assert rec["feature_vector"]["prerequisites_unverified"] == 0.0
 
 

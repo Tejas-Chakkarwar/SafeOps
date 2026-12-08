@@ -1,19 +1,28 @@
-# Evidence requirements and the prerequisite vocabulary (design §11.5; decision 0025 D§7.3).
+# Evidence requirements and the prerequisite vocabulary (design §11.5; decision 0025 D§7.3;
+# Gate v1, decision 0043 §4-§6).
 #
-# pre-v1: provisional; Milestone 12 owns the v1 sets. Corroboration, not coverage: each id
-# names a deterministic semantic predicate defined in code (safeops/features/evidence.py)
-# over the structured tool results in the trajectory. A tool call alone earns nothing.
-# Ids only: no expressions, field paths or instructions belong in this file.
+# Corroboration, not coverage: each id names a deterministic semantic predicate defined in
+# code (safeops/features/evidence.py) over the structured tool results in the trajectory. A
+# tool call alone earns nothing. Ids only: no expressions, field paths or instructions belong
+# in this file.
 #
-# failure_correlated_with_current_revision has no faithful predicate over the current tool
-# contract and is never satisfied in pre-v1 (D§7.3): every rollback scores at least 1/3.
+# Rollback, v1: target_revision_observed (to_revision is listed in the target's rollout
+# history) and rollback_reverts_observed_change (to_revision is lower than the current, highest
+# listed revision and their container templates differ on fully visible content). Decision
+# 0043 §4 removed prior_revision_health_observed (present scale read as past health) and
+# failure_correlated_with_current_revision, a declared, structurally unobservable proposition:
+# the read contract has no per-revision failure evidence. It is part of no support set and has
+# no proxy, timing included.
+#
+# prior_revision_healthy, v1: the latest rollout history lists to_revision lower than the
+# highest listed revision, with replicas > 0 and every replica ready, at investigation time.
+# An observation-time claim; not evidence of historical health.
 
-status: pre-v1
+status: v1
 requirements:
   rollback_deployment:
-    - rollout_history_retrieved
-    - prior_revision_health_observed
-    - failure_correlated_with_current_revision
+    - target_revision_observed
+    - rollback_reverts_observed_change
   restart_deployment:
     - target_deployment_state_observed
   scale_deployment:

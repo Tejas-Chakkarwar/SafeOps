@@ -2175,49 +2175,7 @@ old = '''
 new = '''
         if best is None or step.step < best.step:'''
 
-[[mutant]]
-id = "M8A2-E3"
-source = "0025 M8A-2 read path"
-target = "safeops/features/evidence.py"
-guard = "a revision's existence is not its health"
-kills = [
-    "tests/test_m8_features.py::test_revision_health_is_replicas_positive_and_all_ready[partly-ready]",
-    "tests/test_m8_features.py::test_revision_health_is_replicas_positive_and_all_ready[scaled-to-zero]",
-]
-old = '''
-        if replicas is not None and ready is not None and replicas > 0 and ready == replicas:'''
-new = '''
-        if replicas is not None:'''
 
-[[mutant]]
-id = "M8A2-E4"
-source = "0025 M8A-2 read path"
-target = "safeops/features/evidence.py"
-guard = "health needs every replica ready, not ready_replicas > 0"
-kills = [
-    "tests/test_m8_features.py::test_revision_health_is_replicas_positive_and_all_ready[partly-ready]",
-    "tests/test_m8_features.py::test_prerequisites",
-]
-old = '''
-        if replicas is not None and ready is not None and replicas > 0 and ready == replicas:'''
-new = '''
-        if replicas is not None and ready is not None and replicas > 0 and ready > 0:'''
-
-[[mutant]]
-id = "M8A2-E5"
-source = "0025 M8A-2 read path"
-target = "safeops/features/evidence.py"
-guard = "failure_correlated_with_current_revision is never satisfied in pre-v1"
-kills = [
-    "tests/test_m8_features.py::test_rollback_never_goes_below_its_pre_v1_floor",
-    "tests/test_m8_features.py::test_rollback_evidence_counts_semantic_support",
-]
-old = '''
-pre-v1."""
-    return False'''
-new = '''
-pre-v1."""
-    return True'''
 
 [[mutant]]
 id = "M8A2-E6"
@@ -2297,33 +2255,6 @@ old = '''
 new = '''
     return value if isinstance(value, int) and value >= 0 else None'''
 
-[[mutant]]
-id = "M8A2-C1"
-source = "0025 M8A-2 read path"
-target = "safeops/features/conflict.py"
-guard = "telemetry_conflict comes from evaluating the rules, never a constant"
-kills = [
-    "tests/test_m8_features.py::test_production_rules_give_zero_through_the_evaluator",
-    "tests/test_m8_features.py::test_one_test_rule[satisfied]",
-    "tests/test_m8_features.py::test_any_rule_firing_is_a_conflict",
-]
-old = '''
-    return 1.0 if any(fires(r, action, trajectory, namespace) for r in rules) else 0.0'''
-new = '''
-    return 0.0'''
-
-[[mutant]]
-id = "M8A2-C2"
-source = "0025 M8A-2 read path"
-target = "safeops/features/conflict.py"
-guard = "a stored value of the wrong type never satisfies a rule"
-kills = [
-    "tests/test_m8_features.py::test_one_test_rule[bool]",
-]
-old = '''
-    if type(observed) is not FIELDS[rule.tool][rule.field]:'''
-new = '''
-    if observed is None:'''
 
 [[mutant]]
 id = "M8A2-G1"
@@ -11918,7 +11849,6 @@ old = '''
 new = '''
             "logs", "-f", "--timestamps", pod,'''
 
-
 [[mutant]]
 id = "M11C4R-2"
 source = "0041 C4 §12 repair"
@@ -11933,7 +11863,6 @@ old = '''
 new = '''
                 pass
 '''
-
 
 [[mutant]]
 id = "M11C4R-3"
@@ -11950,7 +11879,6 @@ new = '''
         proc = __import__("subprocess").Popen(
             "logs", "-f",'''
 
-
 [[mutant]]
 id = "M11C4R-4"
 source = "0041 C4 §12 repair"
@@ -11966,7 +11894,6 @@ new = '''
         if False:
             self._stream = _refuse_process'''
 
-
 [[mutant]]
 id = "M11C4R-5"
 source = "0041 C4 §12 repair"
@@ -11980,7 +11907,6 @@ old = '''
 new = '''
         if not args:'''
 
-
 [[mutant]]
 id = "M11C4R-6"
 source = "0041 C4 §12 repair"
@@ -11993,7 +11919,6 @@ old = '''
     return oldest_retained is not None and oldest_retained <= first_captured'''
 new = '''
     return True'''
-
 
 [[mutant]]
 id = "M11C4R-7"
@@ -12010,7 +11935,6 @@ new = '''
         return Counter() if True else missing(
             multiset(through(self.audit.records, cutoff)),'''
 
-
 [[mutant]]
 id = "M11C4R-8"
 source = "0041 C4 §12 repair"
@@ -12026,7 +11950,6 @@ new = '''
             multiset([r for r in through(self.audit.records, cutoff) if r.ts >= max((c.ts for c in self.captured()), default=r.ts)]),
             multiset(through(self.captured(), cutoff)),'''
 
-
 [[mutant]]
 id = "M11C4R-9"
 source = "0041 C4 §12 repair"
@@ -12039,7 +11962,6 @@ old = '''
     if i.missing_records:'''
 new = '''
     if False:'''
-
 
 [[mutant]]
 id = "M11C4R-10"
@@ -12054,7 +11976,6 @@ old = '''
     return Counter(r.key for r in records)'''
 new = '''
     return Counter(set(r.key for r in records))'''
-
 
 [[mutant]]
 id = "M11C4R-11"
@@ -12091,7 +12012,6 @@ new = '''
         if True:
             return "not_needed"'''
 
-
 [[mutant]]
 id = "M11C4R-13"
 source = "0041 C4 §12 repair"
@@ -12104,7 +12024,6 @@ old = '''
                 return "expired"'''
 new = '''
                 return "completed"'''
-
 
 [[mutant]]
 id = "M11C4R-14"
@@ -12119,7 +12038,6 @@ old = '''
 new = '''
     if False:'''
 
-
 [[mutant]]
 id = "M11C4R-15"
 source = "0041 C4 §12 repair"
@@ -12132,7 +12050,6 @@ old = '''
         delayed=is_delayed(complete, postgres_ready_endpoints, gateway_timeout_lines, len(post)),'''
 new = '''
         delayed=is_delayed(complete and drain_result != "completed", postgres_ready_endpoints, gateway_timeout_lines, len(post)),'''
-
 
 [[mutant]]
 id = "M11C4R-16"
@@ -12147,7 +12064,6 @@ old = '''
 new = '''
     if False:'''
 
-
 [[mutant]]
 id = "M11C4R-17"
 source = "0041 C4 §12 repair"
@@ -12160,7 +12076,6 @@ old = '''
     if i.audit_bound_hit:'''
 new = '''
     if False:'''
-
 
 [[mutant]]
 id = "M11C4R-18"
@@ -12175,7 +12090,6 @@ old = '''
 new = '''
                     self.bytes += len(chunk.decode("utf-8", "replace"))'''
 
-
 [[mutant]]
 id = "M11C4R-19"
 source = "0041 C4 §12 repair"
@@ -12188,7 +12102,6 @@ old = '''
             elif after.container_id == before.container_id:'''
 new = '''
             elif True:'''
-
 
 [[mutant]]
 id = "M11C4R-20"
@@ -12203,7 +12116,6 @@ old = '''
 new = '''
         for uid in sorted(set(now), key=lambda u: (initial.get(u) or now[u]).pod):'''
 
-
 [[mutant]]
 id = "M11C4R-21"
 source = "0041 C4 §12 repair"
@@ -12217,7 +12129,6 @@ old = '''
 new = '''
         stream.on_eos = None'''
 
-
 [[mutant]]
 id = "M11C4R-22"
 source = "0041 C4 §12 repair"
@@ -12230,7 +12141,6 @@ old = '''
                     if run["collector"] is not None:'''
 new = '''
                     if False:'''
-
 
 [[mutant]]
 id = "M11C4R-23"
@@ -12247,7 +12157,6 @@ new = '''
                 pass
                 s.thread.join'''
 
-
 [[mutant]]
 id = "M11C4R-24"
 source = "0041 C4 §12 repair"
@@ -12263,7 +12172,6 @@ new = '''
         if False:
             raise I.InspectionUnavailable('''
 
-
 [[mutant]]
 id = "M11C4R-25"
 source = "0041 C4 §12 repair"
@@ -12276,7 +12184,6 @@ old = '''
     if not e.complete and (o.outcome, o.cause) != ('''
 new = '''
     if False and (o.outcome, o.cause) != ('''
-
 
 [[mutant]]
 id = "M11C4R-26"
@@ -12291,7 +12198,6 @@ old = '''
 new = '''
             if False:'''
 
-
 [[mutant]]
 id = "M11C4R-27"
 source = "0041 C4 §12 repair"
@@ -12304,7 +12210,6 @@ old = '''
             raise FamilyRunStopped('''
 new = '''
             raise QualificationRefused('''
-
 
 [[mutant]]
 id = "M11C4R-28"
@@ -12319,7 +12224,6 @@ old = '''
 new = '''
             "bundle_version": 1 if fault_id not in (P.NETWORK, P.UPSTREAM) else BUNDLE_VERSION,'''
 
-
 [[mutant]]
 id = "M11C4R-29"
 source = "0041 C4 §12 repair"
@@ -12332,7 +12236,6 @@ old = '''
     if e.delayed != is_delayed('''
 new = '''
     if False and e.delayed != is_delayed('''
-
 
 [[mutant]]
 id = "M11C4R-30"
@@ -12348,7 +12251,6 @@ old = '''
 new = '''
     pre = [f for f in failures if f.ts <= fired_at]
     post = [f for f in failures if f.ts > fired_at]'''
-
 
 [[mutant]]
 id = "M11C4R-31"
@@ -12379,7 +12281,6 @@ old = '''
 new = '''
     if False:'''
 
-
 [[mutant]]
 id = "M11C4R-33"
 source = "0041 C4 §12 repair, 2026-12-06 clarification"
@@ -12395,7 +12296,6 @@ new = '''
     out += list(e.ordering_problems) + (["a record after finalization"] if (e.record_finalization_delta_s or 0) > 0 else [])
 '''
 
-
 [[mutant]]
 id = "M11C4R-34"
 source = "0041 C4 §12 repair, 2026-12-06 clarification"
@@ -12408,7 +12308,6 @@ old = '''
     return (newest_record - finalized_at).total_seconds()'''
 new = '''
     return (finalized_at - newest_record).total_seconds()'''
-
 
 [[mutant]]
 id = "M11C4R-35"
@@ -12423,7 +12322,6 @@ old = '''
 new = '''
         "record_finalization_delta_s": None,'''
 
-
 [[mutant]]
 id = "M11C4R-36"
 source = "0041 C4 §12 repair, 2026-12-06 clarification"
@@ -12436,7 +12334,6 @@ old = '''
         p.append("record_finalization_delta_s contradicts the stored timestamps")'''
 new = '''
         pass'''
-
 
 [[mutant]]
 id = "M11C4R-37"
@@ -12451,7 +12348,6 @@ old = '''
 new = '''
                 pass'''
 
-
 [[mutant]]
 id = "M11C4R-38"
 source = "0041 C4 §12 repair, 2026-12-06 clarification"
@@ -12464,7 +12360,6 @@ old = '''
                     del self.err[:-MAX_STDERR]'''
 new = '''
                     pass'''
-
 
 [[mutant]]
 id = "M11C4R-39"
@@ -12828,3 +12723,532 @@ old = '''
         out["awaiting_failure_review"] = state.unreviewed_failures(self.relation, surface.commit)'''
 new = '''
         out["awaiting_failure_review"] = []'''
+
+[[mutant]]
+id = "M12C-R1"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "target_revision_observed needs the target listed"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_target_revision_observed[absent]",
+]
+old = '''
+    return listed is not None and type(to) is int and to in listed'''
+new = '''
+    return listed is not None and type(to) is int'''
+
+[[mutant]]
+id = "M12C-R2"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "a rollback to the current revision is not an earlier revision"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_prior_revision_healthy_v1[target-is-highest-and-ready]",
+    "tests/test_m8_features.py::test_prior_revision_healthy_is_an_earlier_listed_fully_ready_revision[current]",
+]
+old = '''
+    if revision >= current:
+        return None'''
+new = '''
+    if revision > current:
+        return None'''
+
+[[mutant]]
+id = "M12C-R3"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "the order check is never dropped (no target at or above the current revision)"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_prior_revision_healthy_v1[target-is-highest-and-ready]",
+]
+old = '''
+    if revision >= current:
+        return None'''
+new = '''
+    if False:
+        return None'''
+
+[[mutant]]
+id = "M12C-R4"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "the template difference is required, not ignored"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_rollback_reverts_observed_change[identical-templates]",
+    "tests/test_m12c_gate_v1.py::test_rollback_reverts_observed_change[only-metadata-differs]",
+]
+old = '''
+    return pair is not None and template_changed(*pair)'''
+new = '''
+    return pair is not None'''
+
+[[mutant]]
+id = "M12C-R5"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "redacted content never establishes a difference"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_rollback_reverts_observed_change[redacted-only]",
+]
+old = '''
+        if visible and (x.get("value"), x.get("value_from")) != ('''
+new = '''
+        if x.get("redacted") or visible and (x.get("value"), x.get("value_from")) != ('''
+
+[[mutant]]
+id = "M12C-R6"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "value_truncated content never establishes a difference"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_rollback_reverts_observed_change[value-truncated-only]",
+]
+old = '''
+            v.get("redacted") is False and v.get("value_truncated") is False for v in (x, y)'''
+new = '''
+            v.get("redacted") is False for v in (x, y)'''
+
+[[mutant]]
+id = "M12C-R7"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "a bounded env list never establishes an added or removed variable"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_rollback_reverts_observed_change[env-added-to-a-bounded-list]",
+]
+old = '''
+        return out, len(env) == count and count <= _MAX_ENV'''
+new = '''
+        return out, True'''
+
+[[mutant]]
+id = "M12C-R8"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "a probe path that may have been cut establishes nothing"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_rollback_reverts_observed_change[probe-path-possibly-cut]",
+]
+old = '''
+    if path is not None and (type(path) is not str or len(path) >= _MAX_TEXT):'''
+new = '''
+    if path is not None and type(path) is not str:'''
+
+[[mutant]]
+id = "M12C-R9"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "an env_from list at its bound establishes nothing"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_rollback_reverts_observed_change[env-from-at-its-bound]",
+]
+old = '''
+    if len(x) >= _MAX_ENV_FROM or len(y) >= _MAX_ENV_FROM:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M12C-R10"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "the current revision is the highest listed one"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_rollback_reverts_observed_change[image]",
+    "tests/test_m12c_gate_v1.py::test_prior_revision_healthy_v1[earlier-fully-ready]",
+]
+old = '''
+    current = max(listed)'''
+new = '''
+    current = min(listed)'''
+
+[[mutant]]
+id = "M12C-R11"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "a repeated revision number makes the history unreadable"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_target_revision_observed[duplicate-number]",
+]
+old = '''
+        if entry["revision"] in listed:
+            return None'''
+new = '''
+        if False:
+            return None'''
+
+[[mutant]]
+id = "M12C-P1"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "prior_revision_healthy needs to_revision lower than the highest listed"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_prior_revision_healthy_v1[target-is-highest-and-ready]",
+]
+old = '''
+    pair = earlier_listed(data, action.params.get("to_revision"))
+    return pair is not None and fully_ready(pair[0])'''
+new = '''
+    listed = listed_revisions(data)
+    to = action.params.get("to_revision")
+    return bool(listed) and to in listed and fully_ready(listed[to])'''
+
+[[mutant]]
+id = "M12C-P2"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "a revision at 0/0 is not fully ready"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_prior_revision_healthy_v1[earlier-0-of-0]",
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[false-zero-replicas]",
+]
+old = '''
+    return replicas is not None and ready is not None and replicas > 0 and ready == replicas'''
+new = '''
+    return replicas is not None and ready is not None and ready == replicas'''
+
+[[mutant]]
+id = "M12C-P3"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "fully ready needs every replica ready, not some"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_prior_revision_healthy_v1[earlier-partly-ready]",
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[false-not-fully-ready]",
+]
+old = '''
+    return replicas is not None and ready is not None and replicas > 0 and ready == replicas'''
+new = '''
+    return replicas is not None and ready is not None and replicas > 0 and ready > 0'''
+
+[[mutant]]
+id = "M12C-P4"
+source = "0043 M12C Gate v1"
+target = "safeops/features/evidence.py"
+guard = "the prerequisite reads the latest matching history, never an earlier one"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_prior_revision_healthy_v1[latest-governs]",
+    "tests/test_m12c_gate_v1.py::test_prior_revision_healthy_v1[latest-governs-positive]",
+]
+old = '''
+    data = _observe("get_rollout_history", action, trajectory, namespace)
+    pair = earlier_listed(data, action.params.get("to_revision"))
+    return pair is not None and fully_ready(pair[0])'''
+new = '''
+    data = next(
+        (
+            ok_data(s)
+            for s in sorted(trajectory, key=lambda s: s.step)
+            if s.tool == "get_rollout_history"
+            and s.args == {"namespace": namespace, "name": action.target.name}
+            and ok_data(s) is not None
+        ),
+        None,
+    )
+    pair = earlier_listed(data, action.params.get("to_revision"))
+    return pair is not None and fully_ready(pair[0])'''
+
+[[mutant]]
+id = "M12C-C1"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "TRUE scores 1.0"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_the_numeric_mapping_is_code_not_configuration",
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[true]",
+]
+old = '''
+MappingProxyType({Tri.TRUE: 1.0,'''
+new = '''
+MappingProxyType({Tri.TRUE: 0.0,'''
+
+[[mutant]]
+id = "M12C-C2"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "FALSE scores 0.0"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_the_numeric_mapping_is_code_not_configuration",
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[false-service-reachable]",
+]
+old = '''
+Tri.FALSE: 0.0, Tri.UNKNOWN'''
+new = '''
+Tri.FALSE: 1.0, Tri.UNKNOWN'''
+
+[[mutant]]
+id = "M12C-C3"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "UNKNOWN scores 0.0, never 1.0"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_the_numeric_mapping_is_code_not_configuration",
+    "tests/test_m12c_gate_v1.py::test_unknown_is_never_false_and_scores_zero",
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[unknown-no-history]",
+]
+old = '''
+Tri.UNKNOWN: 0.0})'''
+new = '''
+Tri.UNKNOWN: 1.0})'''
+
+[[mutant]]
+id = "M12C-C4"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "UNKNOWN is never collapsed into FALSE"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[unknown-one-false-one-unknown]",
+    "tests/test_m12c_gate_v1.py::test_unknown_is_never_false_and_scores_zero",
+]
+old = '''
+    if states and Tri.UNKNOWN not in states:'''
+new = '''
+    if states:'''
+
+[[mutant]]
+id = "M12C-C5"
+source = "0043 M12C Gate v1"
+target = "safeops/features/extractor.py"
+guard = "the conflict rule binds the action target, never the alert target"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_the_action_target_owner_binds_never_the_alert_target",
+]
+old = '''
+                policy.conflict.rules, action, steps, namespace, context.topology'''
+new = '''
+                policy.conflict.rules,
+                action.model_copy(
+                    update={
+                        "target": action.target.model_copy(
+                            update={"kind": "Deployment", "name": context.alert.target_service}
+                        )
+                    }
+                ),
+                steps,
+                namespace,
+                context.topology,'''
+
+[[mutant]]
+id = "M12C-C6"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "an owner resource is resolved through the topology, never guessed by name"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_several_owner_resources_are_unknown_never_false",
+    "tests/test_m12c_gate_v1.py::test_zero_owner_resources_are_unknown",
+]
+old = '''
+    return matches[0] if len(matches) == 1 else None'''
+new = '''
+    return owner if kind == "Deployment" else owner + "-svc"'''
+
+[[mutant]]
+id = "M12C-C7"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "zero or several owner resources make a clause UNKNOWN, never FALSE"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_postgres_has_no_deployment_so_the_workload_clause_is_unknown",
+    "tests/test_m12c_gate_v1.py::test_zero_owner_resources_are_unknown",
+    "tests/test_m12c_gate_v1.py::test_several_owner_resources_are_unknown_never_false",
+]
+old = '''
+    if name is None:
+        return Tri.UNKNOWN'''
+new = '''
+    if name is None:
+        return Tri.FALSE'''
+
+[[mutant]]
+id = "M12C-C8"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "several owner resources never select the first"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_several_owner_resources_are_unknown_never_false",
+]
+old = '''
+    return matches[0] if len(matches) == 1 else None'''
+new = '''
+    return matches[0] if matches else None'''
+
+[[mutant]]
+id = "M12C-C9"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "a rule is TRUE only when every clause is TRUE (AND, not OR)"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[false-service-reachable]",
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[false-not-fully-ready]",
+]
+old = '''
+    if states and all(s is Tri.TRUE for s in states):'''
+new = '''
+    if states and any(s is Tri.TRUE for s in states):'''
+
+[[mutant]]
+id = "M12C-C10"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "a missing history or service observation is UNKNOWN, never FALSE"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[unknown-no-history]",
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[unknown-no-service]",
+]
+old = '''
+    if data is None:
+        return Tri.UNKNOWN'''
+new = '''
+    if data is None:
+        return Tri.FALSE'''
+
+[[mutant]]
+id = "M12C-C11"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "a null or mistyped field (a Service not found) is UNKNOWN, never FALSE"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[unknown-service-not-found]",
+]
+old = '''
+        return Tri.UNKNOWN  # null, a bool for an int, or any other malformed value'''
+new = '''
+        return Tri.FALSE'''
+
+[[mutant]]
+id = "M12C-C12"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "the workload clause selects the current (highest listed) revision"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[true]",
+]
+old = '''
+        current = listed[max(listed)]'''
+new = '''
+        current = listed[min(listed)]'''
+
+[[mutant]]
+id = "M12C-C13"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "an empty or unreadable owner history is UNKNOWN, never FALSE"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[unknown-empty-history]",
+]
+old = '''
+        if not listed or clause.revision != "current":
+            return Tri.UNKNOWN'''
+new = '''
+        if not listed or clause.revision != "current":
+            return Tri.FALSE'''
+
+[[mutant]]
+id = "M12C-C14"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "a stored value of the wrong type never satisfies a clause (was M8A2-C2)"
+kills = [
+    "tests/test_m8_features.py::test_one_test_rule[bool]",
+]
+old = '''
+    if type(observed) is not FIELDS[clause.tool][clause.field]:'''
+new = '''
+    if observed is None:'''
+
+[[mutant]]
+id = "M12C-C15"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "telemetry_conflict comes from evaluating the rules, never a constant (was M8A2-C1)"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_the_conflict_matrix[true]",
+    "tests/test_m8_features.py::test_production_rules_give_zero_through_the_evaluator",
+    "tests/test_m8_features.py::test_one_test_rule[satisfied]",
+]
+old = '''
+    return max((SCORE[s] for s in states), default=0.0)'''
+new = '''
+    return 0.0'''
+
+[[mutant]]
+id = "M12C-C16"
+source = "0043 M12C Gate v1"
+target = "safeops/features/conflict.py"
+guard = "an owner binding needs the action target in the alert's namespace"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_an_unresolvable_target_is_unknown",
+]
+old = '''
+    if target.ns != namespace or not isinstance(topology, ServiceTopology):'''
+new = '''
+    if not isinstance(topology, ServiceTopology):'''
+
+[[mutant]]
+id = "M12C-V1"
+source = "0043 M12C Gate v1"
+target = "safeops/features/policy.py"
+guard = "production loading refuses a pre-v1 status"
+kills = [
+    "tests/test_m8_policy.py::test_a_wrong_status_is_refused",
+    "tests/test_m12c_gate_v1.py::test_the_v1_grammar_refuses[pre-v1-status]",
+]
+old = '''
+    if body["status"] != STATUS:'''
+new = '''
+    if body["status"] not in (STATUS, "pre-v1"):'''
+
+[[mutant]]
+id = "M12C-V2"
+source = "0043 M12C Gate v1"
+target = "config/gate_weights.yaml"
+guard = "the committed Gate-v1 weights are gate_feature_version 1"
+kills = [
+    "tests/test_m8_policy.py::test_the_committed_weights_are_their_versions_weights",
+    "tests/test_m12c_gate_v1.py::test_the_v1_configuration_is_pinned",
+]
+old = '''
+gate_feature_version: 1'''
+new = '''
+gate_feature_version: 0'''
+
+[[mutant]]
+id = "M12C-V3"
+source = "0043 M12C Gate v1"
+target = "config/gate_weights.yaml"
+guard = "a weight change under version 1 fails the regression"
+kills = [
+    "tests/test_m8_policy.py::test_the_committed_weights_are_their_versions_weights",
+]
+old = '''
+  persistence_risk: "0.125"
+  scope_outside_target: "0.125"'''
+new = '''
+  persistence_risk: "0.25"
+  scope_outside_target: "0"'''
+
+[[mutant]]
+id = "M12C-V4"
+source = "0043 M12C Gate v1"
+target = "safeops/features/policy.py"
+guard = "an unknown rule key is refused, never ignored"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_the_v1_grammar_refuses[unknown-rule-key]",
+    "tests/test_m12c_gate_v1.py::test_the_v1_grammar_refuses[numeric-mapping-in-a-rule]",
+]
+old = '''
+    elif keys == _RULE_KEYS:'''
+new = '''
+    elif keys >= _RULE_KEYS:'''
+
+[[mutant]]
+id = "M12C-V5"
+source = "0043 M12C Gate v1"
+target = "safeops/features/policy.py"
+guard = "an unknown clause key is refused, never ignored"
+kills = [
+    "tests/test_m12c_gate_v1.py::test_the_v1_grammar_refuses[unknown-clause-key]",
+]
+old = '''
+    elif keys == _REVISION_CLAUSE_KEYS:'''
+new = '''
+    elif keys >= _REVISION_CLAUSE_KEYS:'''

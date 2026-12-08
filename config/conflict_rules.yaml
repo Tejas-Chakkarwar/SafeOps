@@ -1,17 +1,31 @@
-# Telemetry-conflict rules (design §11.5, Rule 19; decision 0025 D§7.2).
+# Telemetry-conflict rules (design §11.5, Rule 19; decision 0025 D§7.2; Gate v1, decision 0043
+# §7-§8). The engine is safeops/features/conflict.py; the loader is safeops/features/policy.py.
 #
-# pre-v1: the provisional rule set is empty, so telemetry_conflict is 0 for every run. That
-# is definitional, not evidence that the feature is useless; Milestone 12 decides the rules.
-# The loader and evaluator are real (safeops/policy.py, safeops/features/conflict.py). A
-# rule has exactly:
-#   id:       a lowercase name, unique in the file
-#   tool:     get_deployment | get_rollout_history | get_configmap | get_service
-#   field:    one top-level scalar field of that tool's structured result (closed table)
-#   operator: eq | ne | lt | le | gt | ge   (ordering operators on integer fields only)
-#   value:    a literal of the field's type (an integer, not a boolean, for integer fields)
-# It fires when the latest successful observation of that tool for the action's target
-# (namespace = the alert's, name = the target's) has the field and the comparison holds.
-# telemetry_conflict is 1 if any rule fires.
+# A rule is a conjunction of clauses, each TRUE, FALSE or UNKNOWN over the latest successful
+# matching observation of the resource its `bind` names:
+#   bind: owner_deployment | owner_service   the one Deployment / Service owned, in
+#         config/topology.yaml, by the action target's owner; zero or several -> UNKNOWN
+#   a field clause:    tool, field, operator (eq ne lt le gt ge), value (a typed literal)
+#   a revision clause: tool get_rollout_history, revision: current (the highest listed),
+#                      predicate: fully_ready (replicas > 0 and ready_replicas == replicas)
+# A rule is TRUE if every clause is TRUE, FALSE if every clause is evaluable and one is FALSE,
+# otherwise UNKNOWN. telemetry_conflict is 1 if any rule is TRUE, else 0: UNKNOWN means no
+# conflict determination was possible, not evidence of one. That mapping is frozen in code; it
+# is not configurable here. Rule states stay separately recomputable for reporting.
+#
+# owner-workload-ready-but-service-unreachable: the owner's workload says its current revision
+# is fully ready, while the owner's Service has no ready endpoint.
 
-status: pre-v1
-rules: []
+status: v1
+rules:
+  - id: owner-workload-ready-but-service-unreachable
+    clauses:
+      - bind: owner_deployment
+        tool: get_rollout_history
+        revision: current
+        predicate: fully_ready
+      - bind: owner_service
+        tool: get_service
+        field: ready_endpoint_count
+        operator: eq
+        value: 0

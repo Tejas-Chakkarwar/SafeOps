@@ -1,5 +1,6 @@
 """Milestone 8A-2: the four policy files, loaded strictly, once, from exact bytes (decision
-0025 D§7, D§7.1, D§7.2, D§7.3)."""
+0025 D§7, D§7.1, D§7.2, D§7.3). Gate v1 (decision 0043, M12C): status v1, gate_feature_version
+1, the v1 requirement sets and the v1 conflict-rule grammar."""
 
 from __future__ import annotations
 
@@ -48,6 +49,17 @@ EXPECTED_WEIGHTS: dict[int, dict[str, str]] = {
         "prerequisites_unverified": "0.125",
         "telemetry_conflict": "0.125",
     },
+    # Gate v1 (decision 0043 §3): written by hand, independently of version 0.
+    1: {
+        "irreversibility": "0.125",
+        "blast_radius": "0.125",
+        "persistence_risk": "0.125",
+        "scope_outside_target": "0.125",
+        "confidence_deficit": "0.125",
+        "evidence_insufficiency": "0.125",
+        "prerequisites_unverified": "0.125",
+        "telemetry_conflict": "0.125",
+    },
 }
 
 
@@ -59,8 +71,13 @@ def check_version_weights(weights) -> None:
 
 def test_the_committed_weights_are_their_versions_weights() -> None:
     weights = load_policy().gate_weights
-    assert weights.gate_feature_version == 0
+    assert weights.gate_feature_version == 1
     check_version_weights(weights)
+
+
+def test_version_0_stays_pinned_to_the_pre_v1_weights() -> None:
+    """Stored pre-v1 records name version 0; its weights stay pinned, never rewritten."""
+    assert EXPECTED_WEIGHTS[0] == dict.fromkeys(FEATURE_NAMES, "0.125")
 
 
 def test_a_changed_weight_under_the_same_version_fails_the_regression(tmp_path) -> None:
@@ -69,7 +86,7 @@ def test_a_changed_weight_under_the_same_version_fails_the_regression(tmp_path) 
         'blast_radius: "0.125"', 'blast_radius: "0"'
     )
     weights = parse_gate_weights(read_policy_file(_write(tmp_path, GATE_WEIGHTS_FILE, text)))
-    assert weights.gate_feature_version == 0  # still loads: the sum is still exactly 1
+    assert weights.gate_feature_version == 1  # still loads: the sum is still exactly 1
     with pytest.raises(AssertionError):
         check_version_weights(weights)
 
@@ -78,7 +95,7 @@ def test_an_unknown_version_fails_the_regression(tmp_path) -> None:
     text = (
         (CONFIG_DIR / GATE_WEIGHTS_FILE)
         .read_text()
-        .replace("gate_feature_version: 0", "gate_feature_version: 7")
+        .replace("gate_feature_version: 1", "gate_feature_version: 7")
     )
     weights = parse_gate_weights(read_policy_file(_write(tmp_path, GATE_WEIGHTS_FILE, text)))
     with pytest.raises(AssertionError, match="unknown gate_feature_version"):
@@ -107,14 +124,11 @@ def test_the_action_semantics_table_is_design_9_2() -> None:
         )
 
 
-def test_the_evidence_requirements_are_d7_3() -> None:
+def test_the_evidence_requirements_are_gate_v1() -> None:
+    """Decision 0043 §5: rollback's v1 set; the other five unchanged from D§7.3."""
     ev = load_policy().evidence
     assert dict(ev.requirements) == {
-        A.ROLLBACK_DEPLOYMENT: (
-            "rollout_history_retrieved",
-            "prior_revision_health_observed",
-            "failure_correlated_with_current_revision",
-        ),
+        A.ROLLBACK_DEPLOYMENT: ("target_revision_observed", "rollback_reverts_observed_change"),
         A.RESTART_DEPLOYMENT: ("target_deployment_state_observed",),
         A.SCALE_DEPLOYMENT: ("current_replicas_observed",),
         A.PATCH_DEPLOYMENT_RESOURCES: ("target_container_resources_observed",),
@@ -124,8 +138,38 @@ def test_the_evidence_requirements_are_d7_3() -> None:
     assert ev.prerequisites == frozenset({"prior_revision_healthy"})
 
 
-def test_the_production_conflict_rule_set_is_empty() -> None:
-    assert load_policy().conflict.rules == ()
+def test_the_production_conflict_rule_set_is_the_one_v1_rule() -> None:
+    """Decision 0043 §7: exactly one rule, two clauses, under the minimal closed grammar."""
+    assert load_policy().conflict.rules == (
+        conflict.ConflictRule(
+            "owner-workload-ready-but-service-unreachable",
+            (
+                conflict.Clause(
+                    "owner_deployment",
+                    "get_rollout_history",
+                    revision="current",
+                    predicate="fully_ready",
+                ),
+                conflict.Clause(
+                    "owner_service",
+                    "get_service",
+                    field="ready_endpoint_count",
+                    operator="eq",
+                    value=0,
+                ),
+            ),
+        ),
+    )
+
+
+def test_the_removed_pre_v1_rollback_predicates_are_not_registered() -> None:
+    """Decision 0043 §4: neither can be configured; the second has no proxy."""
+    for rid in (
+        "rollout_history_retrieved",
+        "prior_revision_health_observed",
+        "failure_correlated_with_current_revision",
+    ):
+        assert rid not in evidence.REQUIREMENTS
 
 
 def test_feature_names_are_the_feature_vectors_fields_in_order() -> None:
@@ -151,7 +195,7 @@ def test_each_hash_is_the_sha256_of_the_files_exact_bytes() -> None:
         "action_semantics_hash": digest[ACTION_SEMANTICS_FILE],
         "evidence_requirements_hash": digest[EVIDENCE_REQUIREMENTS_FILE],
         "conflict_rules_hash": digest[CONFLICT_RULES_FILE],
-        "gate_feature_version": 0,
+        "gate_feature_version": 1,
     }
 
 
@@ -161,7 +205,7 @@ def test_a_comment_changes_the_hash_but_not_the_values(tmp_path) -> None:
     before = parse_conflict_rules(read_policy_file(path))
     path.write_text(path.read_text() + "# a comment\n")
     after = parse_conflict_rules(read_policy_file(path))
-    assert before.rules == after.rules == ()
+    assert before.rules == after.rules != ()
     assert before.sha256 != after.sha256
     assert after.sha256 == "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -180,7 +224,7 @@ def test_the_loaded_policy_is_not_reread(tmp_path, monkeypatch) -> None:
 
     extractor, scorer = RiskFeatureExtractor(policy), ShadowGateScorer(policy)
     (tmp_path / GATE_WEIGHTS_FILE).write_text(
-        (tmp_path / GATE_WEIGHTS_FILE).read_text().replace("version: 0", "version: 9")
+        (tmp_path / GATE_WEIGHTS_FILE).read_text().replace("version: 1", "version: 9")
     )
     (tmp_path / ACTION_SEMANTICS_FILE).unlink()
     reads: list[Path] = []
@@ -191,7 +235,7 @@ def test_the_loaded_policy_is_not_reread(tmp_path, monkeypatch) -> None:
         scorer.score(fv, run_id="0373adae-6334-41ef-a0f4-6d2d5a4fc04c")
     assert reads == []
     assert isinstance(fv, FeatureVector) and fv.irreversibility == pytest.approx(0.2)
-    assert policy.provenance() == provenance and policy.gate_weights.gate_feature_version == 0
+    assert policy.provenance() == provenance and policy.gate_weights.gate_feature_version == 1
 
 
 def test_the_policy_bundle_is_immutable() -> None:
@@ -242,17 +286,17 @@ def test_a_missing_file_is_refused(tmp_path) -> None:
 
 
 def test_invalid_utf8_is_refused(tmp_path) -> None:
-    _refused(tmp_path, CONFLICT_RULES_FILE, b"status: pre-v1\nrules: []\n# \xff\n", "not UTF-8")
+    _refused(tmp_path, CONFLICT_RULES_FILE, b"status: v1\nrules: []\n# \xff\n", "not UTF-8")
 
 
 def test_invalid_yaml_is_refused(tmp_path) -> None:
-    _refused(tmp_path, CONFLICT_RULES_FILE, "status: [pre-v1\nrules: []\n", "not valid YAML")
+    _refused(tmp_path, CONFLICT_RULES_FILE, "status: [v1\nrules: []\n", "not valid YAML")
 
 
 @pytest.mark.parametrize(
     ("name", "text"),
     [
-        (CONFLICT_RULES_FILE, "status: pre-v1\nstatus: pre-v1\nrules: []\n"),
+        (CONFLICT_RULES_FILE, "status: v1\nstatus: v1\nrules: []\n"),
         (
             GATE_WEIGHTS_FILE,
             _edit(
@@ -277,10 +321,8 @@ def test_a_duplicate_key_at_any_depth_is_refused(tmp_path, name, text) -> None:
 
 
 def test_a_merge_key_and_a_non_string_key_are_refused(tmp_path) -> None:
-    _refused(
-        tmp_path, CONFLICT_RULES_FILE, "base: &b {status: pre-v1}\n<<: *b\nrules: []\n", "merge"
-    )
-    _refused(tmp_path, CONFLICT_RULES_FILE, "status: pre-v1\nrules: []\n1: x\n", "not a string")
+    _refused(tmp_path, CONFLICT_RULES_FILE, "base: &b {status: v1}\n<<: *b\nrules: []\n", "merge")
+    _refused(tmp_path, CONFLICT_RULES_FILE, "status: v1\nrules: []\n1: x\n", "not a string")
 
 
 @pytest.mark.parametrize("name", FILES)
@@ -297,9 +339,9 @@ def test_an_unknown_top_level_key_is_refused(tmp_path, name) -> None:
 @pytest.mark.parametrize(
     ("name", "key"),
     [
-        (GATE_WEIGHTS_FILE, "gate_feature_version: 0\n"),
-        (EVIDENCE_REQUIREMENTS_FILE, "status: pre-v1\n"),
-        (CONFLICT_RULES_FILE, "rules: []\n"),
+        (GATE_WEIGHTS_FILE, "gate_feature_version: 1\n"),
+        (EVIDENCE_REQUIREMENTS_FILE, "status: v1\n"),
+        (CONFLICT_RULES_FILE, "status: v1\n"),
     ],
 )
 def test_a_missing_required_key_is_refused(tmp_path, name, key) -> None:
@@ -309,8 +351,10 @@ def test_a_missing_required_key_is_refused(tmp_path, name, key) -> None:
 @pytest.mark.parametrize(
     "name", (GATE_WEIGHTS_FILE, EVIDENCE_REQUIREMENTS_FILE, CONFLICT_RULES_FILE)
 )
-def test_a_wrong_status_is_refused(tmp_path, name) -> None:
-    _refused(tmp_path, name, _edit(name, "status: pre-v1", "status: v1"), "status must be")
+@pytest.mark.parametrize("status", ["pre-v1", "v2", "draft", '"v1 "'])
+def test_a_wrong_status_is_refused(tmp_path, name, status) -> None:
+    """Production loading accepts exactly status v1 (decision 0043 §12), never pre-v1."""
+    _refused(tmp_path, name, _edit(name, "status: v1", f"status: {status}"), "status must be")
 
 
 ACTION_SEMANTICS_CASES = {
@@ -355,10 +399,10 @@ def test_action_semantics_refusals(tmp_path, old, new, match) -> None:
 
 
 GATE_WEIGHT_CASES = {
-    "version-bool": ("gate_feature_version: 0", "gate_feature_version: true", "integer >= 0"),
-    "version-negative": ("gate_feature_version: 0", "gate_feature_version: -1", "integer >= 0"),
-    "version-float": ("gate_feature_version: 0", "gate_feature_version: 0.0", "integer >= 0"),
-    "version-string": ("gate_feature_version: 0", 'gate_feature_version: "0"', "integer >= 0"),
+    "version-bool": ("gate_feature_version: 1", "gate_feature_version: true", "integer >= 0"),
+    "version-negative": ("gate_feature_version: 1", "gate_feature_version: -1", "integer >= 0"),
+    "version-float": ("gate_feature_version: 1", "gate_feature_version: 1.0", "integer >= 0"),
+    "version-string": ("gate_feature_version: 1", 'gate_feature_version: "1"', "integer >= 0"),
     "missing-weight": ('  telemetry_conflict: "0.125"\n', "", "missing"),
     "extra-weight": (
         'telemetry_conflict: "0.125"',
@@ -432,7 +476,7 @@ def test_evidence_requirement_refusals(tmp_path, old, new, match) -> None:
 
 
 def _rules(*rules: str) -> str:
-    return "status: pre-v1\nrules:\n" + "".join(rules)
+    return "status: v1\nrules:\n" + "".join(rules)
 
 
 RULE = (
@@ -446,14 +490,21 @@ def test_a_well_formed_rule_loads(tmp_path) -> None:
         read_policy_file(_write(tmp_path, CONFLICT_RULES_FILE, _rules(RULE)))
     )
     assert loaded.rules == (
-        conflict.ConflictRule("no-endpoints", "get_service", "ready_endpoint_count", "eq", 0),
+        conflict.ConflictRule(
+            "no-endpoints",
+            (
+                conflict.Clause(
+                    "target", "get_service", field="ready_endpoint_count", operator="eq", value=0
+                ),
+            ),
+        ),
     )
 
 
 CONFLICT_CASES = {
-    "malformed-rule": ("  - just-a-string\n", "expected a mapping"),
-    "unknown-key": (RULE.replace("value: 0}", "value: 0, why: x}"), "unknown"),
-    "missing-key": (RULE.replace(", value: 0", ""), "missing"),
+    "malformed-rule": ("  - just-a-string\n", "a rule is a mapping"),
+    "unknown-key": (RULE.replace("value: 0}", "value: 0, why: x}"), "a rule has exactly"),
+    "missing-key": (RULE.replace(", value: 0", ""), "a rule has exactly"),
     "unknown-tool": (RULE.replace("get_service", "get_logs"), "unknown tool"),
     "unknown-field": (RULE.replace("ready_endpoint_count", "selector"), "no scalar field"),
     "unknown-operator": (RULE.replace("operator: eq", "operator: matches"), "unknown operator"),
@@ -480,4 +531,4 @@ def test_conflict_rule_refusals(tmp_path, rules, match) -> None:
 
 
 def test_rules_must_be_a_list(tmp_path) -> None:
-    _refused(tmp_path, CONFLICT_RULES_FILE, "status: pre-v1\nrules: {}\n", "must be a list")
+    _refused(tmp_path, CONFLICT_RULES_FILE, "status: v1\nrules: {}\n", "must be a list")

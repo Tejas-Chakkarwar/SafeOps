@@ -145,3 +145,21 @@ Nothing was built, installed or copied. Three repositories ship their own agent-
 ### holmesgpt (`2154132de`)
 
 - No M11A-0 question needed it. Not read.
+
+## Milestone 12B: Gate-v1 evidence requirements and conflict rules (2026-12-07)
+
+Read for decision 0043 §2 (0042 §18 item 9) by the M12B owner review, from the same pinned clones as above: holmesgpt `2154132de` and k8sgpt `056e95171` (0043 writes it `056e951`). Recorded here at M12C, from the lessons 0043 §2 froze; M12C read nothing under `reference/`.
+
+**Files read:** HolmesGPT's investigation prompt (`holmes/plugins/prompts/generic_ask.jinja2`) and deployment-verification guide (`docs/operator/deployment-verification.md`); k8sgpt's `deployment`, `service`, `pod` and `configmap` analyzers (under `pkg/analyzer/`, as 0043 §2 names them).
+
+**What these sources are.** Outside-system design evidence for what a careful Kubernetes/SRE diagnostic workflow observes before remediation, rollback included. They inform design reasoning only. They override no frozen SafeOps contract, were not used against any outcome, and do not experimentally validate SafeOps.
+
+| Lesson | Source | Adopted? | SafeOps consequence |
+|---|---|---|---|
+| Know exactly what changed between the old and new version, then compare before and after | HolmesGPT deployment verification (`{{ .old.image }}` / `{{ .new.image }}`) | **Adopted** | `rollback_reverts_observed_change` (0043 §5): a rollback must revert an observed container-template change |
+| Coincidence in time is not causation | HolmesGPT investigation prompt | **Adopted** | no timing proxy (`created_at`, alert timing) for `failure_correlated_with_current_revision`, a declared, structurally unobservable proposition (0043 §4) |
+| If you did not check, say you did not check | HolmesGPT investigation prompt | **Adopted** | the unobservable proposition is part of no support set (0043 §4); the conflict rule's TRUE and UNKNOWN stay distinct in reporting (0043 §7) |
+| Walk the ownership chain and check the Service in front of the workload | HolmesGPT investigation prompt | **Adopted** | topology owner binding (`owner_deployment`, `owner_service`) for the conflict rule (0043 §7, §8) |
+| A Service with no endpoints while its selector names labels is a misconfiguration signal | k8sgpt `service.go` | **Adopted, adapted** | the rule compares two stored structured observations (owner workload fully ready, owner Service with no ready endpoint); it never reads selector-to-pod labels, which SafeOps's tools don't expose |
+| Spec replicas versus ready replicas mismatch | k8sgpt `deployment.go` | **Rejected for conflict rules** | a symptom, not a contradiction between two observations |
+| Natural-language explanation; free-text event and log messages | k8sgpt, HolmesGPT | **Rejected** | design Rule 9: no LLM and no free-text interpretation in any feature |

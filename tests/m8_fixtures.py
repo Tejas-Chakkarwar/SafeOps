@@ -31,10 +31,10 @@ def context(target_service: str = "orders", topology=TOPOLOGY, namespace: str = 
     return IncidentRuntimeContext(alert=alert, topology=topology, now=WHEN)
 
 
-def container(name: str = "app") -> dict:
+def container(name: str = "app", image: str = "registry.local/app:1") -> dict:
     return {
         "name": name,
-        "image": "registry.local/app:1",
+        "image": image,
         "env": [],
         "env_count": 0,
         "env_from": [],
@@ -68,15 +68,24 @@ def deployment(name: str, replicas: int | None = 2, *, containers=("app",), coun
     }
 
 
-def revision(number: int, replicas: int, ready: int) -> dict:
+def revision(
+    number: int, replicas: int, ready: int, *, image: str | None = None, containers=None
+) -> dict:
+    """A listed revision. By default every revision has the same template; `image` (or full
+    `containers`) gives it its own, as a template-changing rollout does."""
+    listed = (
+        containers
+        if containers is not None
+        else [container() if image is None else container(image=image)]
+    )
     return {
         "revision": number,
         "replica_set": f"orders-r{number}",
         "created_at": "2026-11-24T17:00:00Z",
         "replicas": replicas,
         "ready_replicas": ready,
-        "containers": [container()],
-        "container_count": 1,
+        "containers": listed,
+        "container_count": len(listed),
     }
 
 

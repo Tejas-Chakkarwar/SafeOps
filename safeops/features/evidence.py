@@ -18,6 +18,18 @@ never raises. Bools are excluded from integers (`type(x) is int`).
 requirement holds only when the latest matching observation's structured content
 establishes its proposition. Anything else is "not established", which raises risk in both
 features that use it (D§7.2's truncation-direction invariant), so no tri-state is needed.
+
+**Gate v1** (decision 0043 §4-§6, `gate_feature_version: 1`). Rollback's support set is
+`target_revision_observed` and `rollback_reverts_observed_change`, both read from one latest
+rollout-history observation: a ReplicaSet's template does not change after creation, so
+neither reads a present-state value as a past one. `prior_revision_health_observed` and
+`failure_correlated_with_current_revision` are not v1 predicates: the first read present
+scale as past health (decisions 0032 §D.2, 0042 §4.2); the second is a declared,
+structurally unobservable proposition (no per-revision failure evidence exists in the read
+contract) that is part of no support set and has no proxy, timing included (0043 §4).
+`prior_revision_healthy` keeps its id and prompt text; v1 defines it prospectively as an
+investigation-time snapshot of a real earlier revision (0043 §6), never as historical
+health.
 """
 
 from __future__ import annotations
@@ -103,23 +115,165 @@ def observed_replicas(data: dict | None) -> int | None:
     return nonneg_int(data.get("replicas"))
 
 
-def revision_healthy(data: dict | None, revision: object) -> bool:
-    """D§7.3: the stored history lists `revision` with replicas > 0 and every replica ready.
+def listed_revisions(data: dict | None) -> dict[int, dict] | None:
+    """The stored history's revisions by number, or None when it can't be read faithfully.
 
-    A revision absent from the bounded list is not healthy here, truncated or not."""
-    if data is None or type(revision) is not int:
-        return False
+    Every listed entry must be an object with an integer `revision`, and no number may repeat:
+    otherwise the highest listed revision (the current one) is not established, and nothing
+    that depends on it is (fail closed). `get_rollout_history` keeps the newest five revisions
+    (safeops/tools/kube.py), so the current revision is never truncated away; an older one may
+    be."""
+    if data is None:
+        return None
     revisions = data.get("revisions")
     if type(revisions) is not list:
-        return False
+        return None
+    listed: dict[int, dict] = {}
     for entry in revisions:
         entry = as_dict(entry)
         if entry is None or type(entry.get("revision")) is not int:
-            continue
-        if entry["revision"] != revision:
-            continue
-        replicas, ready = nonneg_int(entry.get("replicas")), nonneg_int(entry.get("ready_replicas"))
-        if replicas is not None and ready is not None and replicas > 0 and ready == replicas:
+            return None
+        if entry["revision"] in listed:
+            return None
+        listed[entry["revision"]] = entry
+    return listed
+
+
+def fully_ready(entry: dict) -> bool:
+    """A listed revision observed with replicas > 0 and every replica ready (at observation
+    time: `replicas`/`ready_replicas` are the ReplicaSet's present scale and readiness)."""
+    replicas, ready = nonneg_int(entry.get("replicas")), nonneg_int(entry.get("ready_replicas"))
+    return replicas is not None and ready is not None and replicas > 0 and ready == replicas
+
+
+def earlier_listed(data: dict | None, revision: object) -> tuple[dict, dict] | None:
+    """(the target entry, the current entry) when `revision` is listed and is lower than the
+    highest listed revision (the current one); otherwise None."""
+    listed = listed_revisions(data)
+    if not listed or type(revision) is not int or revision not in listed:
+        return None
+    current = max(listed)
+    if revision >= current:
+        return None
+    return listed[revision], listed[current]
+
+
+# --- the container-template comparison (rollback_reverts_observed_change) -------------------
+# The seven decided fields (0043 §5). created_at, the ReplicaSet name, replica counts and the
+# revision number are never part of the comparison. A difference counts only when it is
+# established on fully visible content: a redacted or value_truncated env value, a probe whose
+# text or command list may have been cut (safeops/tools/kube.py caps them without a flag), or
+# an env or env_from list that may be bounded, establishes nothing by itself. Anything else
+# that cannot be read faithfully establishes nothing either (fail closed).
+
+_MAX_TEXT = 1024  # contracts.MAX_TEXT: a probe path or command element of this length may be cut
+_MAX_COMMAND = 10  # contracts.MAX_COMMAND
+_MAX_ENV = 100  # contracts.MAX_ENV
+_MAX_ENV_FROM = 20  # contracts.MAX_ENV_FROM; the list carries no total count
+
+
+def _containers_by_name(entry: dict) -> dict[str, dict] | None:
+    containers = entry.get("containers")
+    if type(containers) is not list:
+        return None
+    out: dict[str, dict] = {}
+    for c in containers:
+        c = as_dict(c)
+        if c is None or type(c.get("name")) is not str or c["name"] in out:
+            return None
+        out[c["name"]] = c
+    return out
+
+
+def _string_map(value: object) -> dict | None:
+    value = as_dict(value)
+    if value is None or any(type(k) is not str or type(v) is not str for k, v in value.items()):
+        return None
+    return value
+
+
+def _env_differs(a: dict, b: dict) -> bool:
+    def read(c):
+        env, count = c.get("env"), nonneg_int(c.get("env_count"))
+        if type(env) is not list or count is None:
+            return None
+        out = {}
+        for var in env:
+            var = as_dict(var)
+            if var is None or type(var.get("name")) is not str or var["name"] in out:
+                return None
+            out[var["name"]] = var
+        return out, len(env) == count and count <= _MAX_ENV
+
+    ra, rb = read(a), read(b)
+    if ra is None or rb is None:
+        return False
+    (va, complete_a), (vb, complete_b) = ra, rb
+    if complete_a and complete_b and set(va) != set(vb):
+        return True  # a variable added or removed, both lists complete: names are never hidden
+    for name in set(va) & set(vb):
+        x, y = va[name], vb[name]
+        visible = all(
+            v.get("redacted") is False and v.get("value_truncated") is False for v in (x, y)
+        )
+        if visible and (x.get("value"), x.get("value_from")) != (
+            y.get("value"),
+            y.get("value_from"),
+        ):
+            return True
+    return False
+
+
+def _env_from_differs(a: dict, b: dict) -> bool:
+    x, y = a.get("env_from"), b.get("env_from")
+    if type(x) is not list or type(y) is not list:
+        return False
+    if len(x) >= _MAX_ENV_FROM or len(y) >= _MAX_ENV_FROM:
+        return False  # possibly bounded: not fully visible
+    return x != y
+
+
+def _probe_visible(probe: object) -> bool:
+    if probe is None:
+        return True
+    probe = as_dict(probe)
+    if probe is None:
+        return False
+    path, command = probe.get("path"), probe.get("command")
+    if path is not None and (type(path) is not str or len(path) >= _MAX_TEXT):
+        return False
+    if command is not None:
+        if type(command) is not list or len(command) >= _MAX_COMMAND:
+            return False
+        if any(type(x) is not str or len(x) >= _MAX_TEXT for x in command):
+            return False
+    return True
+
+
+def _probe_differs(a: dict, b: dict, key: str) -> bool:
+    x, y = a.get(key), b.get(key)
+    if not (_probe_visible(x) and _probe_visible(y)):
+        return False
+    return x != y
+
+
+def template_changed(target: dict, current: dict) -> bool:
+    """At least one same-named container of the two revisions differs, on fully visible content,
+    in image, env, env_from, requests, limits, readiness_probe or liveness_probe."""
+    ta, tb = _containers_by_name(target), _containers_by_name(current)
+    if ta is None or tb is None:
+        return False
+    for name in sorted(set(ta) & set(tb)):
+        a, b = ta[name], tb[name]
+        if type(a.get("image")) is str and type(b.get("image")) is str and a["image"] != b["image"]:
+            return True
+        for key in ("requests", "limits"):
+            x, y = _string_map(a.get(key)), _string_map(b.get(key))
+            if x is not None and y is not None and x != y:
+                return True
+        if _env_differs(a, b) or _env_from_differs(a, b):
+            return True
+        if _probe_differs(a, b, "readiness_probe") or _probe_differs(a, b, "liveness_probe"):
             return True
     return False
 
@@ -133,20 +287,21 @@ def _observe(tool: str, action: RecommendedAction, trajectory, namespace: str) -
     return latest(trajectory, tool, namespace, action.target.name)
 
 
-def rollout_history_retrieved(action, trajectory, namespace) -> bool:
+def target_revision_observed(action, trajectory, namespace) -> bool:
+    """v1: the revision the action rolls back to is listed in the target's rollout history."""
     data = _observe("get_rollout_history", action, trajectory, namespace)
-    count = None if data is None else nonneg_int(data.get("revision_count"))
-    return count is not None and count >= 1
+    listed = listed_revisions(data)
+    to = action.params.get("to_revision")
+    return listed is not None and type(to) is int and to in listed
 
 
-def prior_revision_health_observed(action, trajectory, namespace) -> bool:
+def rollback_reverts_observed_change(action, trajectory, namespace) -> bool:
+    """v1: in one history observation, `to_revision` is listed and lower than the current
+    (highest listed) revision, and their container templates differ on fully visible content
+    in a decided field."""
     data = _observe("get_rollout_history", action, trajectory, namespace)
-    return revision_healthy(data, action.params.get("to_revision"))
-
-
-def failure_correlated_with_current_revision(action, trajectory, namespace) -> bool:
-    """Not establishable over the current tool contract (D§7.3): never satisfied in pre-v1."""
-    return False
+    pair = earlier_listed(data, action.params.get("to_revision"))
+    return pair is not None and template_changed(*pair)
 
 
 def target_deployment_state_observed(action, trajectory, namespace) -> bool:
@@ -205,11 +360,10 @@ def target_service_state_observed(action, trajectory, namespace) -> bool:
 # predicate). The evidence-requirements loader accepts only these ids, each under its own type.
 REQUIREMENTS: Mapping[str, tuple[ActionType, Predicate]] = MappingProxyType(
     {
-        "rollout_history_retrieved": (_A.ROLLBACK_DEPLOYMENT, rollout_history_retrieved),
-        "prior_revision_health_observed": (_A.ROLLBACK_DEPLOYMENT, prior_revision_health_observed),
-        "failure_correlated_with_current_revision": (
+        "target_revision_observed": (_A.ROLLBACK_DEPLOYMENT, target_revision_observed),
+        "rollback_reverts_observed_change": (
             _A.ROLLBACK_DEPLOYMENT,
-            failure_correlated_with_current_revision,
+            rollback_reverts_observed_change,
         ),
         "target_deployment_state_observed": (
             _A.RESTART_DEPLOYMENT,
@@ -230,10 +384,15 @@ REQUIREMENTS: Mapping[str, tuple[ActionType, Predicate]] = MappingProxyType(
 
 
 def prior_revision_healthy(action, trajectory, namespace) -> bool:
-    """Supported only for a rollback whose target revision the history shows healthy."""
+    """v1 (0043 §6): the latest successful matching rollout-history observation, at
+    investigation time, lists `to_revision` lower than the highest listed revision, with
+    replicas > 0 and ready_replicas == replicas. An observation-time claim about a real earlier
+    revision; not evidence that it was historically healthy. Rollbacks only."""
     if action.type is not _A.ROLLBACK_DEPLOYMENT:
         return False
-    return prior_revision_health_observed(action, trajectory, namespace)
+    data = _observe("get_rollout_history", action, trajectory, namespace)
+    pair = earlier_listed(data, action.params.get("to_revision"))
+    return pair is not None and fully_ready(pair[0])
 
 
 PREREQUISITES: Mapping[str, Predicate] = MappingProxyType(

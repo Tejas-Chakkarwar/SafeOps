@@ -44,7 +44,10 @@ from safeops.policy import (
 GATE_WEIGHTS_FILE = "gate_weights.yaml"
 EVIDENCE_REQUIREMENTS_FILE = "evidence_requirements.yaml"
 CONFLICT_RULES_FILE = "conflict_rules.yaml"
-STATUS = "pre-v1"  # every feature-side file in Milestone 8 (D§7); Milestone 12 freezes v1
+# Gate v1 (decision 0043 §12): all three feature-side files are `status: v1`. Production
+# loading accepts exactly this status; stored pre-v1 records are immutable and never reloaded
+# through it (their provenance is gate_feature_version 0 and their file hashes).
+STATUS = "v1"
 
 # The eight features in their stable, explicit order (the FeatureVector's field order).
 FEATURE_NAMES: tuple[str, ...] = (
@@ -145,14 +148,19 @@ class ConflictRules:
     sha256: str
 
 
-def _rule(raw: object, where: str) -> conflict.ConflictRule:
-    raw = require_keys(raw, {"id", "tool", "field", "operator", "value"}, where)
-    rid, tool, field, op, value = (raw[k] for k in ("id", "tool", "field", "operator", "value"))
-    if type(rid) is not str or _RULE_ID.fullmatch(rid) is None:
-        raise PolicyError(f"{where}: id {rid!r} must be a lowercase name")
+_LEGACY_RULE_KEYS = frozenset({"id", "tool", "field", "operator", "value"})
+_RULE_KEYS = frozenset({"id", "clauses"})
+_FIELD_CLAUSE_KEYS = frozenset({"bind", "tool", "field", "operator", "value"})
+_REVISION_CLAUSE_KEYS = frozenset({"bind", "tool", "revision", "predicate"})
+
+
+def _field_clause(raw: dict, bind: str, where: str) -> conflict.Clause:
+    tool, field, op, value = (raw[k] for k in ("tool", "field", "operator", "value"))
     fields = conflict.FIELDS.get(tool) if type(tool) is str else None
     if fields is None:
         raise PolicyError(f"{where}: unknown tool {tool!r}")
+    if bind != conflict.TARGET and tool not in conflict.BINDS[bind][1]:
+        raise PolicyError(f"{where}: bind {bind} can't read {tool}")
     if type(field) is not str or field not in fields:
         raise PolicyError(f"{where}: {tool} has no scalar field {field!r}")
     if type(op) is not str or op not in conflict.OPERATORS:
@@ -161,7 +169,59 @@ def _rule(raw: object, where: str) -> conflict.ConflictRule:
         raise PolicyError(f"{where}: {field} compares with a {fields[field].__name__} literal")
     if op in conflict.ORDERING and fields[field] is not int:
         raise PolicyError(f"{where}: {op} applies to integer fields only")
-    return conflict.ConflictRule(rid, tool, field, op, value)
+    return conflict.Clause(bind, tool, field=field, operator=op, value=value)
+
+
+def _clause(raw: object, where: str) -> conflict.Clause:
+    if type(raw) is not dict:
+        raise PolicyError(f"{where}: a clause is a mapping")
+    keys = set(raw)
+    if keys == _FIELD_CLAUSE_KEYS:
+        kind = "field"
+    elif keys == _REVISION_CLAUSE_KEYS:
+        kind = "revision"
+    else:
+        raise PolicyError(
+            f"{where}: a clause has exactly {sorted(_FIELD_CLAUSE_KEYS)} or"
+            f" {sorted(_REVISION_CLAUSE_KEYS)}, got {sorted(keys, key=str)}"
+        )
+    bind = raw["bind"]
+    if type(bind) is not str or bind not in conflict.BINDS:
+        raise PolicyError(f"{where}: unknown bind {bind!r}")
+    if kind == "field":
+        return _field_clause(raw, bind, where)
+    tool, revision, predicate = raw["tool"], raw["revision"], raw["predicate"]
+    if tool != "get_rollout_history" or bind != conflict.OWNER_DEPLOYMENT:
+        raise PolicyError(
+            f"{where}: a revision clause reads get_rollout_history of owner_deployment"
+        )
+    if type(revision) is not str or revision not in conflict.REVISION_SELECTORS:
+        raise PolicyError(f"{where}: unknown revision selector {revision!r}")
+    if type(predicate) is not str or predicate not in conflict.REVISION_PREDICATES:
+        raise PolicyError(f"{where}: unknown revision predicate {predicate!r}")
+    return conflict.Clause(bind, tool, revision=revision, predicate=predicate)
+
+
+def _rule(raw: object, where: str) -> conflict.ConflictRule:
+    if type(raw) is not dict:
+        raise PolicyError(f"{where}: a rule is a mapping")
+    keys = set(raw)
+    if keys == _LEGACY_RULE_KEYS:  # the single-clause form: binds to the action target's name
+        clauses = (_field_clause(raw, conflict.TARGET, where),)
+    elif keys == _RULE_KEYS:
+        raw_clauses = raw["clauses"]
+        if type(raw_clauses) is not list or not raw_clauses:
+            raise PolicyError(f"{where}: clauses must be a non-empty list")
+        clauses = tuple(_clause(c, f"{where}.clauses[{i}]") for i, c in enumerate(raw_clauses))
+    else:
+        raise PolicyError(
+            f"{where}: a rule has exactly {sorted(_RULE_KEYS)} or {sorted(_LEGACY_RULE_KEYS)},"
+            f" got {sorted(keys, key=str)}"
+        )
+    rid = raw["id"]
+    if type(rid) is not str or _RULE_ID.fullmatch(rid) is None:
+        raise PolicyError(f"{where}: id {rid!r} must be a lowercase name")
+    return conflict.ConflictRule(rid, clauses)
 
 
 def parse_conflict_rules(loaded: PolicyFile) -> ConflictRules:

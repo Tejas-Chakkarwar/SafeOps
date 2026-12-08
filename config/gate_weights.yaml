@@ -1,13 +1,14 @@
-# SafeOps risk-score weights (design §11.5; decision 0025 D§6, D§7, D§7.1).
+# SafeOps risk-score weights (design §11.5; decision 0025 D§6, D§7, D§7.1; decision 0043 §3).
 #
-# pre-v1: provisional. Equal weights are the least informative explicit choice; Milestone 12
-# sets v1 (gate_feature_version: 1). Every value is a quoted decimal string, parsed exactly;
-# they must be non-negative and sum exactly to 1. The record carries gate_feature_version,
-# not a hash of this file: tests/test_m8_policy.py pins each version to its exact weights,
-# so changing a weight without bumping the version fails `make test`.
+# Gate v1 (decision 0043): equal weights, "0.125" each, as gate_feature_version 1. The version
+# is 1 although the values equal pre-v1's, because the feature definitions changed (0025
+# D§7.1); version 1 pins the whole of decision 0043. Every value is a quoted decimal string,
+# parsed exactly; they must be non-negative and sum exactly to 1. The record carries
+# gate_feature_version, not a hash of this file: tests/test_m8_policy.py pins each version to
+# its exact weights, so changing a weight without bumping the version fails `make test`.
 
-status: pre-v1
-gate_feature_version: 0
+status: v1
+gate_feature_version: 1
 weights:
   irreversibility: "0.125"
   blast_radius: "0.125"

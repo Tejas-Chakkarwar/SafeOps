@@ -293,11 +293,19 @@ def test_confidence_deficit(confidence, deficit) -> None:
 
 # --- evidence_insufficiency: corroboration, not coverage ------------------------------------------
 
+# Revision 1 is earlier than the current revision 2 and fully ready; both share one template.
 HEALTHY_1 = step(
     1,
     "get_rollout_history",
     "orders",
     ok(history("orders", [revision(1, 2, 2), revision(2, 2, 0)])),
+)
+# The same, with revision 2 rolled out a new image: a rollback to 1 reverts an observed change.
+CHANGED_1 = step(
+    1,
+    "get_rollout_history",
+    "orders",
+    ok(history("orders", [revision(1, 2, 2), revision(2, 2, 0, image="registry.local/app:2")])),
 )
 
 
@@ -306,34 +314,39 @@ def _ins(act, trajectory) -> float:
 
 
 def test_rollback_evidence_counts_semantic_support() -> None:
+    """Gate v1 (decision 0043 §5): 0/2, 1/2, 2/2 established give 1.0, 0.5, 0.0."""
     assert _ins(rollback(to=1), []) == 1.0
     assert _ins(rollback(to=1), [pods_step()]) == 1.0  # a successful call alone earns nothing
-    unhealthy = step(1, "get_rollout_history", "orders", ok(history("orders", [revision(1, 2, 1)])))
-    assert _ins(rollback(to=1), [unhealthy]) == pytest.approx(2 / 3, abs=0)  # retrieved only
-    assert _ins(rollback(to=1), [HEALTHY_1]) == pytest.approx(1 / 3, abs=0)  # 2 of 3
+    assert _ins(rollback(to=1), [HEALTHY_1]) == 0.5  # listed, but no template change
+    assert _ins(rollback(to=1), [CHANGED_1]) == 0.0  # listed and reverts an observed change
 
 
-def test_rollback_never_goes_below_its_pre_v1_floor() -> None:
-    assert _ins(rollback(to=1), [HEALTHY_1, dep("orders", 2, number=2)]) == 1 / 3
-    assert _ins(rollback(to=1), [HEALTHY_1]) > 0
+def test_rollback_has_no_fixed_floor_in_gate_v1() -> None:
+    """The pre-v1 1/3 floor (an unestablishable predicate) is gone (decision 0043 §4)."""
+    assert _ins(rollback(to=1), [CHANGED_1, dep("orders", 2, number=2)]) == 0.0
 
 
 @pytest.mark.parametrize(
-    ("revisions", "to", "healthy"),
+    ("revisions", "to", "supported"),
     [
-        ([revision(1, 2, 2)], 1, True),
-        ([revision(1, 2, 1)], 1, False),  # ready_replicas > 0 is not enough
-        ([revision(1, 0, 0)], 1, False),  # scaled down after a completed rollout
+        ([revision(1, 2, 2), revision(2, 2, 0)], 1, True),  # earlier, fully ready
+        ([revision(1, 2, 1), revision(2, 2, 0)], 1, False),  # ready_replicas > 0 is not enough
+        ([revision(1, 0, 0), revision(2, 2, 2)], 1, False),  # scaled down after a rollout
         ([revision(2, 2, 2)], 1, False),  # the proposed revision is absent
+        ([revision(1, 2, 2)], 1, False),  # the current revision itself, even though ready
         ([revision(n, 0, 0) for n in range(3, 8)], 1, False),  # absent from a truncated list
     ],
-    ids=["healthy", "partly-ready", "scaled-to-zero", "absent", "absent-truncated"],
+    ids=["healthy", "partly-ready", "scaled-to-zero", "absent", "current", "absent-truncated"],
 )
-def test_revision_health_is_replicas_positive_and_all_ready(revisions, to, healthy) -> None:
+def test_prior_revision_healthy_is_an_earlier_listed_fully_ready_revision(
+    revisions, to, supported
+) -> None:
+    """Gate v1 (decision 0043 §6): listed, lower than the highest listed revision, replicas > 0
+    and every replica ready, at investigation time."""
     total = 7 if len(revisions) == 5 else None
     s = step(1, "get_rollout_history", "orders", ok(history("orders", revisions, total)))
-    got = _ins(rollback(to=to), [s])
-    assert got == (pytest.approx(1 / 3, abs=0) if healthy else pytest.approx(2 / 3, abs=0))
+    got = features(rollback(to=to), [s], claims=["prior_revision_healthy"])
+    assert got.prerequisites_unverified == (0.0 if supported else 1.0)
 
 
 def test_history_with_no_revisions_is_not_retrieved() -> None:
@@ -532,7 +545,7 @@ PREDICATE_MALFORMED = {
     "scale-replicas-float": (scale("orders", 3), MALFORMED[5]),
     "resources-container-not-object": (resources("orders"), MALFORMED[6]),
     "rollback-revisions-not-list": (rollback(to=1), MALFORMED[14]),
-    "rollback-count-bool-entries-bool": (rollback(to=1), MALFORMED[16]),
+    "rollback-malformed-entries": (rollback(to=1), MALFORMED[15]),
     "configmap-entries-not-list": (patch_configmap("db-pool-config"), MALFORMED[17]),
     "configmap-value-not-string": (patch_configmap("db-pool-config"), MALFORMED[18]),
     "service-selector-not-object": (patch_service("orders-svc"), MALFORMED[19]),
@@ -549,7 +562,9 @@ def test_malformed_predicate_fields_establish_nothing(act, bad) -> None:
 def test_well_formed_fields_still_count_beside_malformed_ones() -> None:
     """Not a blanket refusal: a predicate reads only its own fields (D§7.3)."""
     assert features(restart("orders"), [MALFORMED[3]]).evidence_insufficiency == 0.0
-    assert features(rollback(to=1), [MALFORMED[15]]).evidence_insufficiency == 2 / 3
+    # MALFORMED[16]'s entry has a well-formed revision number, so the target is observed even
+    # though its replica fields are bools; the template comparison reads nothing from it.
+    assert features(rollback(to=1), [MALFORMED[16]]).evidence_insufficiency == 0.5
 
 
 def test_the_latest_observation_is_the_greatest_step_not_list_position() -> None:
@@ -573,7 +588,12 @@ def test_a_later_not_found_overrides_an_earlier_count() -> None:
 
 
 def test_prerequisites() -> None:
-    unhealthy = step(1, "get_rollout_history", "orders", ok(history("orders", [revision(1, 2, 1)])))
+    unhealthy = step(
+        1,
+        "get_rollout_history",
+        "orders",
+        ok(history("orders", [revision(1, 2, 1), revision(2, 2, 2)])),
+    )
 
     def pu(act, trajectory, claims):
         return features(act, trajectory, claims=claims).prerequisites_unverified
@@ -584,7 +604,7 @@ def test_prerequisites() -> None:
     assert pu(rollback(to=1), [], ["prior_revision_healthy"]) == 1.0  # never queried
     assert pu(rollback(to=1), [HEALTHY_1], ["image_was_pulled"]) == 1.0  # unknown id
     assert pu(rollback(to=1), [HEALTHY_1], ["prior_revision_healthy", "image_was_pulled"]) == 0.5
-    assert pu(rollback(to=2), [HEALTHY_1], ["prior_revision_healthy"]) == 1.0  # rev 2 not ready
+    assert pu(rollback(to=2), [HEALTHY_1], ["prior_revision_healthy"]) == 1.0  # the current one
     assert pu(restart("orders"), [HEALTHY_1], ["prior_revision_healthy"]) == 1.0  # not a rollback
 
 
@@ -604,17 +624,25 @@ def test_a_prerequisite_outside_the_loaded_vocabulary_is_unsupported() -> None:
 # --- telemetry_conflict: the seam, with a test-only rule set --------------------------------
 
 
+def legacy(rid, tool, field, op, value) -> conflict.ConflictRule:
+    """The single-clause form: it binds to the action target's own name (D§7.2)."""
+    clause = conflict.Clause("target", tool, field=field, operator=op, value=value)
+    return conflict.ConflictRule(rid, (clause,))
+
+
 def _with_rules(*rules: conflict.ConflictRule) -> RiskFeatureExtractor:
     return RiskFeatureExtractor(
         dataclasses.replace(POLICY, conflict=ConflictRules(rules, POLICY.conflict.sha256))
     )
 
 
-NO_ENDPOINTS = conflict.ConflictRule("no-endpoints", "get_service", "ready_endpoint_count", "eq", 0)
-MANY_REPLICAS = conflict.ConflictRule("many", "get_deployment", "replicas", "gt", 10)
+NO_ENDPOINTS = legacy("no-endpoints", "get_service", "ready_endpoint_count", "eq", 0)
+MANY_REPLICAS = legacy("many", "get_deployment", "replicas", "gt", 10)
 
 
 def test_production_rules_give_zero_through_the_evaluator() -> None:
+    """The v1 rule is UNKNOWN here (no workload history), scoring 0.0; a configured
+    single-clause rule over the same evidence is TRUE."""
     svc = [step(1, "get_service", "orders-svc", ok(service("orders-svc", ready=0)))]
     assert features(patch_service("orders-svc"), svc).telemetry_conflict == 0.0
     assert (
@@ -700,7 +728,7 @@ def test_any_rule_firing_is_a_conflict() -> None:
     ],
 )
 def test_each_operator(op, value, fires) -> None:
-    rule = conflict.ConflictRule("r", "get_deployment", "replicas", op, value)
+    rule = legacy("r", "get_deployment", "replicas", op, value)
     fv = _with_rules(rule).extract(proposal(restart("orders")), [dep("orders", 12)], context())
     assert fv.telemetry_conflict == (1.0 if fires else 0.0)
 
@@ -786,14 +814,14 @@ def _live(data: dict) -> TrajectoryStep:
 
 
 def test_a_live_tuple_is_read_as_the_list_the_record_stores() -> None:
-    plain = history("orders", [revision(1, 2, 2)])
+    plain = history("orders", [revision(1, 2, 2), revision(2, 2, 0, image="registry.local/app:2")])
     live = _live({**plain, "revisions": tuple(plain["revisions"])})
     stored = [TrajectoryStep.model_validate_json(live.model_dump_json())]
     p = proposal(rollback(to=1), claims=["prior_revision_healthy"])
     at_run_time = EXTRACTOR.extract(p, [live], context())
     assert at_run_time == EXTRACTOR.extract(p, stored, context())
     assert (at_run_time.evidence_insufficiency, at_run_time.prerequisites_unverified) == (
-        1 / 3,
+        0.0,
         0.0,
     )
 
