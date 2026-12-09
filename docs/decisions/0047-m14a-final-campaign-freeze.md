@@ -1167,3 +1167,224 @@ A campaign may therefore close normally after executing the full schedule even w
 **One review, one STOP.** A15.11 keeps A15.2 and A15.5 exactly. The unit disposition belongs to the same owner-review event that resolves the referenced STOP. It cannot reference another STOP, be reused for another STOP, dispose of a different unit, or be supplied before the STOP exists. For a unit-specific STOP, the unit in `unit_disposition` is the unit that STOP identifies. No separate, free-floating unit-disposition event can pre-authorize a future unit decision.
 
 **Methodology status.** A15.11 is part of the same outcome-blind owner clarification. It is recorded after the M14B-1 candidate and its independent review exposed the gap, and before any M14 live campaign outcome, any final-surface requalification and any pre-M14 qualification. It changes no fault set, seed, `k`, 3-attempt cap, threshold value, Gate-v1 rule, model, Fisher semantics, cost formula or ordering. It defines only the bounded owner disposition needed to resolve a scheduled unit after a unit-specific STOP.
+
+## M14B-1 fresh re-review owner clarification — 2026-12-09
+
+**Status of this clarification.** Owner clarification recorded 2026-12-09:
+- **After the repaired M14B-1 candidate:** made after the repaired, uncommitted M14B-1 implementation candidate was produced.
+- **After a fresh independent re-review:** made after a fresh independent M14B-1 re-review identified two remaining methodology questions, R7 and R8. That re-review stopped at its usage limit before it completed the mutation run and the remaining verification.
+- **Before any outcome:** no Phase-A measurement unit has run, no do-nothing measurement unit has run, no final M14 qualification has run, no final-surface C1–C4 requalification has run, and no provider-backed M14 campaign activity has occurred.
+- **Outcome-blind:** this clarification is therefore outcome-blind. No observed result informed it.
+- **No earlier text changed:** it neither rewrites nor alters A15 (A15.1–A15.11), the M14B-0 owner implementation amendment or any earlier text of this decision. Every earlier byte of this decision is unchanged.
+- **Its own section:** it is a separate top-level section, not part of A15.
+
+**M14B-1 remains blocked, uncommitted and unpushed.**
+
+It resolves exactly two questions:
+1. the accounting and STOP treatment of a started pre-agent no-record attempt outside the R1 class (R7);
+2. the explicit evidence-and-state consequence of the already-frozen rule that a `pre_run_dirty` discard requires a cluster rebuild, and its interaction with §6.5 condition 4 (R8).
+
+**Terms used in A16.**
+- The **R1 class** is the legitimate, involuntary, pre-agent no-record class of 0031 §8.4 that §6.2's third bullet makes eligible for re-attempt and A4 accounts as a discard: a provenance-capture failure, or a preflight failure before reset's mutation boundary (a configuration, credential or guard error). It is not §6.2's Reading R1, which concerns post-agent events.
+- A **started** attempt is one whose admission succeeded and which entered the started execution lifecycle (A3).
+- A **pre-agent no-record** is a started attempt that ends with no record before the agent stage began. A no-record event after the agent stage began is A15.1's post-agent no-record and is not changed here.
+
+### A16.1. Non-R1 pre-agent no-records
+
+**Already frozen, and not reopened by A16.**
+- **Attempt counting.** §6.3 counts every attempt for the unit, canonical, discarded and no-record alike. A started pre-agent no-record therefore already consumes one of the unit's at most 3 attempts.
+- **Automatic retry.** §6.2 permits a re-attempt only after a legitimate discardable failure, and its no-record eligibility is the R1 class only. A non-R1 pre-agent no-record is therefore already not automatically re-attemptable.
+- **Stub abort.** §6.5 already lists a stub abort as an inherited immediate stop (0031 §8.4, §10.3). A16 does not create that STOP.
+- **Operator interruption.** 0031 §8.5 already says an operator interrupt is never a replacement mechanism and is never treated as "nothing attempted". That meaning is preserved.
+
+**The remaining hole.** For a started pre-agent no-record whose reason is not in the R1 class, the frozen text did not yet say explicitly:
+1. whether it enters discard accounting; and
+2. for a case not already named as an immediate STOP, whether the unit it leaves unresolved enters owner-review STOP handling. §6.5 condition 7 names only `post_agent` discards and no-record events after the agent stage began.
+
+A16.1 resolves only these two questions.
+
+**The class, by meaning.** The rule applies to every started pre-agent no-record outside the R1 class, whatever its cause. Illustrative cases, where the frozen methodology supports their meaning:
+- an operator-initiated interrupt before the agent stage began (0022 §1; 0031 §8.5);
+- a stub abort, that is, a code defect on the production path (0031 §8.4);
+- a failure to write the run record;
+- any other non-R1 cause of a pre-agent no-record.
+
+The list is illustrative, not exhaustive. The class is defined by being a non-R1 pre-agent no-record, not by any list of reason identifiers, and A16 freezes no reason identifier.
+
+**Owner decision: accounting (frozen here).** A started non-R1 pre-agent no-record is a **non-discard experimental attempt**. It:
+- consumes one of the unit's at most 3 attempts (§6.3);
+- is in the denominator of the Phase-A discard rate, because the denominator is all experimental attempts (§6.6);
+- is not in the discard-rate numerator;
+- does not increment the cumulative discarded-attempt count (§6.5, condition 3);
+- does not increment any same-legitimate-discard-cause count (§6.5, condition 2);
+- is reported separately from discarded attempts (§6.6);
+- is never re-attempted automatically.
+
+The classification is permanent. A later owner review, whether `resume` or `terminate` and whatever its unit disposition, never turns that historical attempt into a discard (A15.8).
+
+**Owner decision: the unresolved unit (frozen here).** A started non-R1 pre-agent no-record leaves its scheduled unit unresolved. It therefore requires an immediate **unit-specific owner-review STOP**, unless an earlier frozen rule already requires an equal or stronger STOP for that same event, as the frozen stub-abort STOP does. In that case the earlier STOP is the STOP for the event, and no second STOP is created for it.
+- The STOP identifies the exact scheduled `(fault_id, fault_seed, trial_index)`.
+- It is resolved through A15.11's bounded unit disposition, under A15.2–A15.7 unchanged.
+- When the unit has used fewer than 3 attempts, the valid outcomes are:
+  - `resume` + `reattempt_same_unit`;
+  - `resume` + `leave_missing`;
+  - `terminate` + `leave_missing`.
+- When the unit has used all 3 attempts, `reattempt_same_unit` is invalid, and the only valid unit disposition is `leave_missing`.
+
+This STOP is the fail-closed mechanism that prevents a unit which cannot be re-attempted automatically from silently blocking the campaign, or from being silently skipped by it.
+
+**A4 is unchanged.** A legitimate R1-class pre-agent no-record (A4) remains:
+- an experimental attempt;
+- a discarded attempt;
+- discard-rate denominator +1;
+- discard-rate numerator +1;
+- cumulative discarded-attempt count +1;
+- its legitimate same-cause count +1;
+- automatically re-attemptable as the exact same unit under the frozen D4 and A4 rules while attempts remain.
+
+The frozen distinction is therefore:
+
+| Started pre-agent no-record | Classification | Re-attempt | STOP |
+|---|---|---|---|
+| R1 class (A4) | discarded attempt | automatic, same unit, while attempts remain | only through the frozen thresholds (§6.5, conditions 1–3) |
+| Non-R1 (A16.1) | non-discard attempt | never automatic; only through `resume` + `reattempt_same_unit` (A15.11) | immediate unit-specific owner-review STOP, or the equal-or-stronger frozen STOP already required |
+
+The two categories are never merged.
+
+Accounting, in A15.8's terms:
+
+| Attempt | Attempt count | Discard-rate denominator | Discard-rate numerator | Cumulative discarded attempts | Same-cause counter |
+|---|---|---|---|---|---|
+| Non-R1 pre-agent no-record (A16.1) | +1 | +1 | +0 | unchanged | unchanged |
+| A4-eligible admitted pre-agent no-record | +1 | +1 | +1 | +1 | its legitimate cause incremented |
+
+**Stub abort.** A16 does not newly make a stub abort a STOP; that STOP is already frozen (§6.5). A16 only makes the accounting and disposition of a stub abort that is a started pre-agent no-record consistent with the general rule above:
+- the attempt is counted;
+- it is a non-discard attempt;
+- it is never re-attempted automatically;
+- the owner review that resolves its STOP decides the unresolved unit under A15.11.
+
+Where earlier frozen text is more specific, the earlier text stays authoritative.
+
+**Scope.** A16.1 is stated for Phase A. It does not extend, narrow or otherwise decide the do-nothing block's mechanics; §6.7 Reading R4 is unchanged.
+
+### A16.2. pre_run_dirty rebuild obligation
+
+**Already frozen: a `pre_run_dirty` discard makes a cluster rebuild necessary.** A16 does not create that obligation. Its sources:
+- 0022 §1 fixes the dirty pre-run flow: the record is finalized first, and the worker is quarantined second.
+- 0031 §8.5 states that the supported lifecycle rebuilds the kind cluster after a `pre_run_dirty` pre-agent discard, and 0031's second 2026-12-01 amendment (§4) records such a unit as "always quarantined and rebuilt".
+- §6.4's cleanup-failure rebuild concerns a completed run followed by a cleanup failure. It is not an exhaustive list of what makes a rebuild necessary.
+
+A16 clarifies only the campaign-state consequence of that obligation.
+
+**The rebuild obligation in campaign state (frozen here).** When a valid `pre_run_dirty` discard is retained, campaign state immediately records an outstanding rebuild obligation. From that point:
+- the current cluster instance is quarantined for further experimental use;
+- no later Phase-A reservation is valid;
+- no later do-nothing reservation is valid;
+- the obligation survives state reconstruction and process restart;
+- the obligation stays outstanding until a valid, verified `cluster_rebuilt` event discharges it.
+
+A later reservation with no intervening verified rebuild is invalid, and M14B-1 state reconstruction must refuse it. It is not enough for a later M14B-3 runner merely to intend to rebuild: M14B-1 is the trusted evidence and state boundary, and it must reject an event history that violates the already-frozen lifecycle. This does not make M14B-1 perform the rebuild. Executing the rebuild stays outside M14B-1.
+
+**A failed or unverified rebuild (frozen here).**
+- A failed, incomplete or unverified rebuild does not discharge the outstanding obligation, and the next experimental reservation stays invalid.
+- Only a valid verified rebuild event discharges it. A different cluster-instance identifier alone never proves that the obligation was satisfied; the retained rebuild evidence controls the transition.
+- A failed quarantine rebuild remains the already-frozen immediate stop (§6.5, a halted worker). It does not discharge the obligation and does not authorize another reservation.
+- Retrying the rebuild for the same outstanding obligation does not create a new obligation. It is the same obligation, counted once (A16.3).
+
+### A16.3. Condition-4 rebuild accounting
+
+**When condition 4 is evaluated (frozen here).** §6.5 condition 4 reads "a second cluster rebuild becomes necessary", not "a second rebuild completes". Therefore:
+- the cumulative condition-4 count advances when a new rebuild obligation becomes necessary under the frozen campaign lifecycle;
+- for `pre_run_dirty`, that moment is the retained `pre_run_dirty` discard itself.
+
+At that event, in this order:
+1. the rebuild obligation becomes outstanding;
+2. that rebuild necessity enters the cumulative condition-4 history;
+3. the condition-4 STOP predicate is evaluated immediately.
+
+The evaluation never waits for a later `cluster_rebuilt` event.
+
+**No double counting (frozen here).** The later verified `cluster_rebuilt` event discharges the already-counted outstanding obligation. It does not increment the condition-4 count a second time. Each distinct rebuild obligation contributes exactly once; "the rebuild became necessary" and "the rebuild completed" are never counted as two rebuilds.
+
+**A rebuild with no outstanding obligation (frozen here).** A verified `cluster_rebuilt` event recorded when no rebuild obligation is outstanding is valid evidence. One example is the frozen lifecycle quarantining and rebuilding after a dirty pre-run whose record could not be written (0022 §1: a record that can't be written still doesn't stop recovery). That rebuild is itself a rebuild necessity. It:
+- is accepted even though no retained obligation preceded it, and is never rejected merely because a STOP is required or active;
+- enters the cumulative condition-4 history exactly once, at that event, because that event is the first retained evidence of the necessity; condition 4 is evaluated then;
+- never fabricates the missing triggering record, or a `pre_run_dirty` discard, after the fact;
+- never discharges, pre-empts or pre-authorizes a later rebuild obligation;
+- never resolves a STOP, substitutes for owner review or clears any other independent requirement.
+
+The two counting paths are exclusive, so the same rebuild is never counted twice:
+- **Retained trigger.** When a retained event, such as a `pre_run_dirty` discard, establishes a rebuild obligation, the necessity is counted when the obligation becomes necessary. The later verified `cluster_rebuilt` only discharges it and is not counted again.
+- **No retained trigger.** When the frozen lifecycle required a rebuild but no retained triggering record exists, the verified `cluster_rebuilt` is the first retained evidence of that necessity, and the necessity is counted once, at that event.
+
+A verified `cluster_rebuilt` that discharges an outstanding obligation takes only the first path. One recorded while no obligation is outstanding takes only the second. No experimental reservation is valid until every independently blocking requirement is cleared.
+
+**Cause-neutral counting (frozen here).** A rebuild obligation caused by `pre_run_dirty` is part of the same cumulative condition-4 history as every other rebuild obligation the frozen campaign methodology recognizes, for example:
+- a rebuild required after `pre_run_dirty` (A16.2);
+- a rebuild required after a cleanup or reset failure (§6.4);
+- a credential refresh through the supported `cluster-up` lifecycle (A8).
+
+Its cause never exempts it. There are no separate counters by cause, and a dirty pre-run rebuild is not excluded because its trigger comes before the agent. There is one cumulative applicable rebuild-necessity history, and no separate `pre_run_dirty` rebuild count.
+
+**First and later rebuild obligations.**
+- With no earlier rebuild obligation in the applicable history, a first `pre_run_dirty` is rebuild necessity #1. The obligation is outstanding; count 1 alone fires no condition-4 STOP; a verified rebuild is required before another reservation.
+- A later distinct event that makes another rebuild necessary is rebuild necessity #2, and condition 4 fires immediately at the event that creates that second obligation.
+
+The order of causes does not matter. Each of these is necessity #2 and fires condition 4 at its triggering event:
+- dirty pre-run #1, then a later cleanup or reset failure;
+- a cleanup or reset rebuild #1, then a later dirty pre-run;
+- dirty pre-run #1, then a later dirty pre-run.
+
+**After the threshold is met (A15.4, unchanged).** Once the cumulative rebuild-necessity count has reached the condition-4 threshold and its STOP has been resolved with `resume`, the cumulative history stays intact. Every later new rebuild obligation occurs while the threshold is still met or exceeded, and so creates a new STOP. A `resume` never authorizes future rebuild obligations. For example:
+1. rebuild necessity #2: STOP;
+2. owner `resume`;
+3. later rebuild necessity #3: a new STOP;
+4. owner `resume`;
+5. later rebuild necessity #4: a new STOP.
+
+No counter is ever reset.
+
+**History start.** A16 does not redefine which earlier rebuild necessities belong to the campaign's cumulative condition-4 history; §6.5 condition 4's frozen counting window is unchanged. It clarifies only that a `pre_run_dirty` rebuild obligation is one of them. Later pieces carry forward whatever prior campaign rebuild provenance the frozen methodology already requires.
+
+**Rebuild obligation and STOPs are independent (frozen here).** One triggering event may legitimately produce discard accounting, one or more STOP reasons, and a rebuild obligation. Campaign state retains each of these facts independently, and none replaces another.
+
+The frozen lifecycle (0022 §1; 0031 §8.5; §6.4 for cleanup-triggered rebuilds) places quarantine and rebuild immediately after the triggering record is written. The rebuild is part of the automatic cleanup and quarantine flow, and it comes before an owner could review any STOP produced by, or already active around, that event. Therefore:
+- a verified `cluster_rebuilt` event that discharges an outstanding rebuild obligation is valid while any STOP is required or active, whether condition 4, the same-cause threshold, the 25-discard threshold or any other STOP, and whether that STOP was triggered by the same event or was already active. M14B-1 state never rejects an otherwise valid, obligation-discharging verified rebuild merely because a STOP is required or active;
+- a verified rebuild never resolves, satisfies or substitutes for any STOP;
+- an owner review that resolves a STOP never discharges the rebuild obligation;
+- the owner review and the verified rebuild may therefore appear in either order in retained evidence, provided each clears only its own independent requirement;
+- no experimental reservation is valid until both:
+  1. the rebuild obligation has been discharged by a valid verified rebuild; and
+  2. every STOP that blocks continued execution has been validly resolved under the frozen owner-review rules (A15.2–A15.7, A15.11).
+
+**Crash and reconstruction (frozen here).** No restart ever erases rebuild history or STOP history.
+- **Stopped after `pre_run_dirty`, before a verified rebuild.** Reconstruction shows the rebuild obligation outstanding, the corresponding rebuild necessity already counted once, every STOP triggered at or before that event still required or active according to the retained manifest history, and the next reservation invalid.
+- **Stopped after the verified rebuild, before the owner review.** The obligation is discharged. The historical rebuild-necessity count remains and is not incremented again. Every STOP is still unresolved, and another experimental reservation is still invalid.
+- **Stopped after the owner review, before the verified rebuild.** The reviewed STOP may be resolved. Any other unresolved STOP remains. The rebuild obligation stays outstanding, and another experimental reservation is still invalid.
+- **Several STOP reasons together with an outstanding obligation.** Each STOP needs its own valid owner-review event (A15.5), and the obligation needs its own verified rebuild. Clearing any one of them clears nothing else.
+
+Only when every independently blocking requirement is cleared may another reservation proceed.
+
+**Relationship to the M14B pieces.** M14B-1 must represent and enforce:
+- the outstanding rebuild obligation;
+- refusal of every later reservation while it is outstanding;
+- the retained verified-rebuild transition that discharges it;
+- acceptance of a valid, obligation-discharging verified rebuild while any STOP is required or active;
+- the cumulative rebuild-necessity history;
+- condition-4 STOP evaluation at the moment a new rebuild becomes necessary;
+- independent tracking of the rebuild obligation and of STOP state.
+
+M14B-1 does not contact Kubernetes, call `cluster-up`, discover the replacement instance, execute the rebuild, run the qualification, or execute Phase-A or do-nothing units. Later pieces perform those operational actions, and they must satisfy the evidence and state contract frozen here.
+
+### A16.4. Methodology status
+
+A16 resolves exactly:
+- the narrow remaining R7 accounting and STOP question (A16.1);
+- the explicit M14B-1 enforcement and counting consequence of the already-frozen R8 rebuild rule (A16.2, A16.3).
+
+It retunes nothing: not the 3-attempt cap, the 25-discard threshold, the same-cause threshold, the rebuild threshold, the fault set, the seed set, `k`, the model, Gate v1, the Fisher rule, the cost formula or the ordering.
+
+It does not alter A15's owner-review contract. It does not loosen condition 4: it makes explicit that dirty pre-run rebuilds count under the same frozen condition rather than being exempt. It preserves the already-frozen quarantine and rebuild ordering, rather than forcing owner review to come before the rebuild.
+
+No M14 live outcome informed this decision.
