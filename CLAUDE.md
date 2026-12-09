@@ -8,48 +8,16 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 
 ## Current milestone
 
-> **Milestone 13 — Cohort builder + offline replay.**
-> Done when: "Offline replay reproduces every Phase A **shadow decision** bit for bit; `always-escalate` lands at (0, 0)" (design §14, verbatim).
+> **Milestone 14 — Freeze, then Phase A campaign + do-nothing runs.**
+> Done when: "All hashes recorded; pilot runs flagged and excluded; discard rate reported" (design §14, verbatim).
 >
-> **M13A (audit and owner decision): complete.** Decision 0045 was accepted by the owner (2026-12-07) and frozen at `87adde1a2f905189092a47f97909df9560faeda5` (exact-SHA CI 48014640660 green). M13A was docs-only.
+> **M14 has NOT started.** This section is a status sync only. Milestone 13 is complete and owner-closed (see Completed below): M13 owner closure `3fbd102` (exact-SHA CI 48190901423 green); final M13 replay implementation `0a9158c` (exact-SHA CI 48185380745 green). No M14 work has been written, decided or run: no pre-M14 qualification has run, no M14 measurement unit has run, and no k = 5 campaign run has run.
 >
-> **M13B (implementation): complete** (final reviewed surface `0a9158c`).
-> - Initial implementation committed at `b783a030945e7545aa60e5fa120529ecc3b89eea` (exact-SHA CI 48129834237 green).
-> - First adversarial hardening committed at `75020721ccf1f4fbc7fbea8c53f072e239606d35` (exact-SHA CI 48136542946 green):
->   - artifact mode 0644 and a directory sync;
->   - non-regular files and deeply nested JSON refused cleanly;
->   - any `data/runs/` output refused;
->   - executed recovery times recorded, escalated ones censored;
->   - the historical script requires its commit's `uv.lock` library versions.
-> - Remaining review finding at `7502072`: a module-level `_PROOF` made `Integrity` directly constructible, so the artifact path could be handed an integrity result without the check running.
-> - The structural repair is committed at `2e1ad3426ee72a9078ed07264b5c86651d042cc1` (exact-SHA CI 48145523081 green). The proof object is removed. `replay` runs `check_integrity` itself and keeps the verified scalars local. Scoring and artifact construction are private helpers only `replay` calls. The public API is pinned by a test.
-> - Threat model: this guards against accidental or convenient misuse of the normal module API. It does not claim to resist hostile code in the same Python process.
+> BEFORE ANY M14 MEASUREMENT UNIT: one separate successful qualification runs on the exact frozen M14 surface, whose Gate-v1 code must be unchanged from `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`.
 >
-> M13B scope (unchanged by the hardening):
-> - Production `safeops replay --population <file> --runs <dir> --out <file>` is implemented in `safeops/experiment/replay.py` and `safeops/cli.py`, exactly to 0045, with no change to anything Gate v1, pricing, the record schema, the writer or the runner depends on.
-> - The fabricated Gate-v1 acceptance corpus passes in `make test` (`tests/test_m13b_replay.py`).
-> - The historical compatibility tool `scripts/check_m13_historical_replay.py` runs outside `make test` and passes on all seven retained records:
->   - six M10 records, historical Gate-v0 compatibility evidence;
->   - the M11D smoke, V4 structural compatibility evidence only.
->
->   Neither class is Gate-v1 evidence.
-> - The M13 done-when is demonstrated on the pre-M14 acceptance corpus only. The real M14 campaign population must still pass the same replay-integrity check before M15 consumes it (0045 §7).
->
-> - **M13C independent review of `2e1ad34`: BLOCKED** (2026-12-08). On a case-insensitive filesystem the replay output guard compared path spelling, not directory identity, so a changed-case spelling (`<repo>/Data/Runs/x.json`, or a changed-case `--runs`) wrote an artifact into `data/runs/` or the `--runs` directory, against decision 0045. Every other check in that review passed, but it closes nothing. It wrote no closure documentation, and the real checkout was clean at `2e1ad34` when it stopped.
-> - The M13B case-guard repair, which addresses only that blocker, is committed at `0a9158cf86077e3ad8af0ba2b8c9e7742ed70e45` (parent `2e1ad34`; exact-SHA CI 48185380745 green, independently verified from its logs by the M13C rerun). `check_output` also decides containment by filesystem identity (device and inode) over the output directory and its ancestors, for `--runs`, the repository `data/runs` and any `data/runs` (case-folded names only nominate a candidate; identity decides). Never case-folded text, which would merge distinct `data/runs` and `Data/Runs` on a case-sensitive filesystem.
->
-> **M13C independent rerun on `0a9158c`: ACCEPTED** (2026-12-08; decision 0046, a closure candidate, **uncommitted and pending owner closure approval**). A completely new independent session reviewed the whole range `87adde1..0a9158c` from scratch. Neither the M13B reports nor the first M13C review were used as evidence.
-> - Done-when independently reproduced on fabricated Gate-v1 corpora: 12 records, 36 scalar and 756 bit comparisons, 0 mismatches; `always-escalate` at exactly (0, 0) over a fixed N.
-> - The case-guard is rechecked on a real case-insensitive filesystem (every `Data/Runs`, `DATA/RUNS`, nested and case-variant `--runs` route refused) and on a throwaway case-sensitive APFS image (distinct directories not merged). The defect still reproduces at `2e1ad34`.
-> - Historical script: all seven PASS, with record bytes identical before and after.
-> - The full-range invalidation classifier gives `affected() = []`.
-> - Affected mutants: 71, all killed on the Mac. Non-blocking observation: on a case-sensitive filesystem `make mutate` reports 5 harness errors (M13B-54/55/56/57/60 declare real-alias kill tests that skip there); each is killed by a portable node on both filesystem classes (0046 §10).
->
-> **M13 is not owner-closed until decision 0046 is approved and committed. M14 has not started.**
->
-> The M13 done-when above is unchanged. Milestone 12 is complete (see Completed below): M12 closure `bce41a4` (exact-SHA CI 48002498822 green); final Gate-v1 implementation `90c6e9d` (exact-SHA CI 47999642149 green). M13A, M13B and M13C made no provider call, cluster contact, qualification or smoke.
->
-> BEFORE ANY M14 MEASUREMENT UNIT: one separate successful qualification runs on the exact frozen M14 surface, whose Gate-v1 code must be unchanged from `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`. M13 must not change anything Gate v1 depends on; if it would, STOP.
+> Non-blocking M13C observations, carried forward unresolved (decision 0046 §10 and §16):
+> - A symlink loop in `--out` or `--runs` ends in an uncaught Python traceback (a `RuntimeError` from `Path.resolve()`, exit 1) rather than a clean replay error. Nothing is written.
+> - On a case-sensitive filesystem, `make mutate` reports harness errors for the five case-guard mutants `M13B-54`, `-55`, `-56`, `-57` and `-60`: their declared kill tests include real case-alias tests, which skip there. Their portable kill tests kill all five on both filesystem classes, and the production behaviour is correct.
 >
 > Milestone 13 contract (decision 0045 is authoritative; this is a pointer, not a copy):
 > - **Population.** Production `safeops replay` reads an explicit population file listing each record's `run_id` and byte SHA-256. It never scans a directory.
@@ -308,6 +276,16 @@ Completed:
     - one conflict rule, `owner-workload-ready-but-service-unreachable`, with TRUE / FALSE / UNKNOWN kept separate and scored 1.0 / 0.0 / 0.0 (frozen in code).
   - **M12D independent closure review: ACCEPTED** (Decision 0044). Pass 1 reviewed `0090e00`; pass 2 re-reviewed the exact committed `90c6e9d`. The done-when is independently re-proved at `90c6e9d`. Provider calls, cluster contact, live qualification and M14 measurement: all 0.
   - **M12 closure:** the docs-only closure commit `bce41a439b3dadb5931158fb26b06813d8d78af4` (parent `90c6e9d`, exact-SHA CI 48002498822 green), with Decision 0044's post-closure note.
+
+- Milestone 13 (M13A owner decision `87adde1`; M13B initial implementation `b783a03`, hardening `7502072`, structural-integrity repair `2e1ad34`; first M13C BLOCKED on `2e1ad34`; case-guard repair `0a9158c`; M13C rerun accepted `0a9158c`; M13 owner closure `3fbd102`). Done when "Offline replay reproduces every Phase A **shadow decision** bit for bit; `always-escalate` lands at (0, 0)" (design §14, verbatim), independently reproduced by the M13C rerun at `0a9158c`. Decisions 0045 and 0046.
+  - **M13A: complete.** Decision 0045, accepted by the owner (2026-12-07) and frozen at `87adde1a2f905189092a47f97909df9560faeda5` (exact-SHA CI 48014640660 green). Docs-only.
+  - **M13B initial implementation:** `b783a030945e7545aa60e5fa120529ecc3b89eea` (exact-SHA CI 48129834237 green). Production `safeops replay --population <file> --runs <dir> --out <file>` in `safeops/experiment/replay.py` and `safeops/cli.py`, exactly to 0045, with no change to anything Gate v1, pricing, the record schema, the writer or the runner depends on. The fabricated Gate-v1 acceptance corpus runs in `make test` (`tests/test_m13b_replay.py`). The historical compatibility tool `scripts/check_m13_historical_replay.py` runs outside `make test` and passes on all seven retained records: six M10 records, historical Gate-v0 compatibility evidence; the M11D smoke, V4 structural compatibility evidence only. Neither class is Gate-v1 evidence.
+  - **First adversarial hardening:** `75020721ccf1f4fbc7fbea8c53f072e239606d35` (exact-SHA CI 48136542946 green): artifact mode 0644 and a directory sync; non-regular files and deeply nested JSON refused cleanly; any `data/runs/` output refused; executed recovery times recorded, escalated ones censored; the historical script requires its commit's `uv.lock` library versions.
+  - **Structural-integrity repair:** `2e1ad3426ee72a9078ed07264b5c86651d042cc1` (exact-SHA CI 48145523081 green). At `7502072` a module-level `_PROOF` made `Integrity` directly constructible. The proof object is removed; `replay` runs `check_integrity` itself and keeps the verified scalars local; scoring and artifact construction are private helpers only `replay` calls; the public API is pinned by a test. Threat model: accidental or convenient misuse of the normal module API, not hostile code in the same Python process.
+  - **First independent M13C, on `2e1ad34`: BLOCKED** (2026-12-08). On a case-insensitive filesystem the output guard compared path spelling, not directory identity, so a changed-case spelling (`<repo>/Data/Runs/x.json`, or a changed-case `--runs`) wrote an artifact into `data/runs/` or the `--runs` directory, against decision 0045. That review wrote no closure documentation, and the real checkout was clean at `2e1ad34` when it stopped.
+  - **Case-guard repair:** `0a9158cf86077e3ad8af0ba2b8c9e7742ed70e45` (parent `2e1ad34`, exact-SHA CI 48185380745 green). `check_output` also decides containment by filesystem identity (device and inode) over the output directory and its ancestors, for `--runs`, the repository `data/runs` and any `data/runs` (case-folded names only nominate a candidate; identity decides). Never case-folded text, which would merge distinct `data/runs` and `Data/Runs` on a case-sensitive filesystem.
+  - **Independent M13C rerun on `0a9158c`: ACCEPTED** (Decision 0046). A completely new session reviewed the whole range `87adde1..0a9158c` from scratch, using neither the M13B reports nor the first M13C as evidence, and independently verified CI 48185380745 from its logs. Done-when reproduced on fabricated Gate-v1 corpora: 12 records, 36 scalar and 756 bit comparisons, 0 mismatches; `always-escalate` at exactly (0, 0) over a fixed N. The case-guard was rechecked on a real case-insensitive filesystem and on a throwaway case-sensitive APFS image; historical script 7/7 PASS with record bytes unchanged; full-range invalidation classifier `affected() = []`; 71 affected mutants, all killed on the Mac.
+  - **M13 owner closure:** the docs-only closure commit `3fbd102deb6918f90b17bad06fb96d028b7a8c39` (parent `0a9158c`, exact-SHA CI 48190901423 green), with Decision 0046's post-closure note. M13A, M13B and M13C made no provider call, cluster contact, qualification or smoke.
 
 Update this line as milestones complete. Work on the current milestone only. The design document lists 17; do not run ahead. Milestone N's acceptance criterion must pass before N+1 starts.
 

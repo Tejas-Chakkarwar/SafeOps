@@ -274,3 +274,17 @@ Further output checks passed:
 ## Appendix: retained review artifacts (outside the repository, not committed)
 
 Directory `~/SafeOps-backups/m13c-closure-review-0a9158c/`. `00-inventory.tsv` there lists every retained file with its size, SHA-256 and purpose.
+
+## Post-closure note, 2026-12-08
+
+The reviewed M13C closure candidate above was committed unchanged as `3fbd102deb6918f90b17bad06fb96d028b7a8c39` (parent `0a9158cf86077e3ad8af0ba2b8c9e7742ed70e45`), and its exact-SHA CI run 48190901423 passed. Milestone 13 is therefore owner-closed. The "Candidate, uncommitted, pending owner closure approval" wording above is intentionally unchanged: it is historical, as written before the owner-closure commit.
+
+| Role | SHA |
+|---|---|
+| M13 owner-closure commit | `3fbd102deb6918f90b17bad06fb96d028b7a8c39` |
+| Final M13 replay implementation | `0a9158cf86077e3ad8af0ba2b8c9e7742ed70e45` |
+| Surface reviewed by the first M13C, which BLOCKED | `2e1ad3426ee72a9078ed07264b5c86651d042cc1` |
+
+BEFORE ANY M14 MEASUREMENT UNIT: one separate successful qualification runs on the exact frozen M14 surface, whose Gate-v1 code must be unchanged from `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`.
+
+That qualification has not run. It is not a campaign unit, is not one of `k = 5`, and is excluded from the campaign population. The campaign checkout stays pinned to the qualified campaign SHA; final campaign records use `is_pilot_run = false`; M14 owns retry and replacement methodology; M14 produces the final pinned replay population; and the M15 consumption gates stay those frozen by decision 0045.
