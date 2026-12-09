@@ -11,7 +11,21 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > **Milestone 14 — Freeze, then Phase A campaign + do-nothing runs.**
 > Done when: "All hashes recorded; pilot runs flagged and excluded; discard rate reported" (design §14, verbatim).
 >
-> **M14 has NOT started.** This section is a status sync only. Milestone 13 is complete and owner-closed (see Completed below): M13 owner closure `3fbd102` (exact-SHA CI 48190901423 green); final M13 replay implementation `0a9158c` (exact-SHA CI 48185380745 green). No M14 work has been written, decided or run: no pre-M14 qualification has run, no M14 measurement unit has run, and no k = 5 campaign run has run.
+> **M14 status: M14A methodology freeze candidate only; no live M14 work.** Milestone 13 is complete and owner-closed (see Completed below): M13 owner closure `3fbd102` (exact-SHA CI 48190901423 green); final M13 replay implementation `0a9158c` (exact-SHA CI 48185380745 green).
+> - M14A-0, the read-only audit, is complete (2026-12-08, on `c4c01ae`; no repository change).
+> - The owner supplied decisions D1–D12 on 2026-12-08.
+> - **Decision 0047 (`docs/decisions/0047-m14a-final-campaign-freeze.md`) is a candidate, uncommitted, pending owner review of its exact text.** It contains the M14 methodology freeze. Until it is committed, it is not authoritative.
+> - Not started or not run: M14B; Revision 6; C1–C4 requalification; the pre-M14 qualification; any M14 measurement unit; any do-nothing unit.
+>
+> M14 freeze, as candidate 0047 records it (a pointer, not a copy):
+> - **Gate v1** is frozen at `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`. If M14B would modify any Gate-v1 dependency, it stops for owner review first. That includes do-nothing support.
+> - **Matrix.** `k = 5`. Single-model primary campaign, `claude-sonnet-5-5`; no extra models; cross-model work deferred. The M11 seeds of 0033 §18 are the final seeds. **250 primary Phase-A units** (10 × 5 × 5), and **50 do-nothing units** (one per `(fault_id, fault_seed)`) in a separate block after Phase A.
+> - **Campaign path.** The dedicated `safeops campaign` path is the only one that writes `is_pilot_run = false`. Ordinary `safeops run` never does.
+> - **Qualification.** Its identity is structurally separate: its own role and storage, and population refusal that doesn't depend on path. `trial_index` stays `0..k-1`, never `900+`. Q-A or Q-B is chosen in M14B, with owner confirmation.
+> - **Re-attempts.** The first completed record is canonical. Agent outcomes are never re-attempted. A re-attempt follows only a legitimate discard and uses the same unit (no seed substitution), with at most 3 attempts per unit. Stops: 25 discarded attempts, 3 of one cause, a second rebuild, a budget or provenance mismatch.
+> - **Budgets.** $50.00 for Phase A; $1.00 for the qualification; a $0.25 per-attempt reservation; fail-closed reconciliation; a dedicated provider key; a provider-side capacity check before the qualification.
+> - **Freeze and order.** `freeze.json` plus the version-controlled 0022 §3 image lock. Credentials (0009, 7-day expiry) are refreshed before the qualification and checked at every admission. Topology is loaded once per multi-unit process (0025). One unit at a time, in a frozen schedule from `safeops-m14-primary-order-v1`.
+> - **Sequence.** 0047 → M14B → independent review → a Revision-6 `[allow-design-change]` commit → exact-SHA CI → freeze, lock and credential checks → classifier → C1–C4 requalification → one pre-M14 qualification → the first Phase-A unit.
 >
 > BEFORE ANY M14 MEASUREMENT UNIT: one separate successful qualification runs on the exact frozen M14 surface, whose Gate-v1 code must be unchanged from `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`.
 >
@@ -97,7 +111,7 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >   - the cost-cadence and normalization protocol;
 >   - risk-score and replay-decision variability reporting;
 >   - the Revision-6 design reconciliation before the campaign;
->   - whether M11 qualification seeds become final campaign units (undecided; 0033 §18). The first real V4 record is now an M11D gate, not an M14 item (0033 amendment §A1).
+>   - whether M11 qualification seeds become final campaign units (undecided; 0033 §18; uncommitted candidate 0047 §4 freezes them as the final seeds). The first real V4 record is now an M11D gate, not an M14 item (0033 amendment §A1).
 > - **M14** (decision 0045 §6):
 >   - campaign records are written with `is_pilot_run = false`, through an explicit campaign path or configuration M14 provides; today the writer defaults to `true` and no path writes `false`;
 >   - the checkout that produces campaign records stays pinned to the exact qualified campaign SHA for the whole campaign: never advanced, switched or amended mid-campaign;

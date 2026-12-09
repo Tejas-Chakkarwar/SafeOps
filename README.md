@@ -10,7 +10,7 @@ The research question is how much autonomous remediation can be safely allowed a
 
 It's an MS Computer Science project at San José State University (CS297, Fall 2026 → CS298, Spring 2027), advised by Prof. Robert Chun.
 
-> **Status:** under active development. Milestones 1–13 of 17 are complete. Milestone 14 (freeze, then the Phase-A campaign) is current and has not started.
+> **Status:** under active development. Milestones 1–13 of 17 are complete. Milestone 14 (freeze, then the Phase-A campaign) is current: its methodology freeze (decision 0047) comes before any live run, and no live M14 measurement has begun.
 >
 > The pipeline runs end to end against a live model: a reproducible testbed, a verified environment lifecycle, symptom-only alerts, an LLM agent with bounded read-only tools, the proposal parser, the Gate-v1 feature extractor and an always-act gate, the executor, the effectiveness and harm verifiers, and a validated, immutable run record.
 >
@@ -145,7 +145,7 @@ It needs a provider API key in the environment and makes real, billed model requ
 | 11 | Fault catalog to 8–10 faults | ✅ |
 | 12 | Gate v1: weights, conflict rules, evidence requirements | ✅ |
 | 13 | Cohort builder and offline replay | ✅ |
-| 14 | Freeze, then the Phase-A campaign and do-nothing runs | current (not started) |
+| 14 | Freeze, then the Phase-A campaign and do-nothing runs | current (methodology freeze; no live runs) |
 | 15–17 | Analysis, Helm packaging, demo | |
 
 ## License
