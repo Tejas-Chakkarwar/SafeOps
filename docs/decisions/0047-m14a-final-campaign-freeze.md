@@ -735,3 +735,174 @@ None of these reopens an owner decision. Each translates one into the repository
 | R6 | §12 | An attempt whose reconciled cost exceeds its $0.25 reservation fires the admission gate (owner review). |
 | — | §11 | Q-A versus Q-B is not forced by existing code or methodology. M14B chooses, with owner confirmation before Revision 6. |
 | — | §15.3 item 13 | Retained evidence doesn't confirm `ErrImageNeverPull`, so Revision 6 uses neutral bad-image wording. |
+
+## M14B-0 owner implementation amendment — 2026-12-08
+
+**Status of this amendment.** Owner decisions recorded 2026-12-08, before any M14B implementation and before any campaign, do-nothing or qualification outcome exists. The read-only M14B-0 audit preceded it: no repository change, no provider call, no Kubernetes, kind or cluster contact, no qualification and no measurement unit. Its notes are outside the repository and are not authoritative; this amendment is. Every choice below is an outcome-blind implementation decision under the methodology already frozen above. None reopens D1–D12 or changes any text above this heading, including the Status line.
+
+### A1. Implementation decomposition
+
+The owner accepts M14B-0's Split C: four pieces, in dependency order.
+
+1. **M14B-1, evidence core:**
+   - deterministic schedules;
+   - manifest and evidence state;
+   - retry and stop derivation;
+   - the population library;
+   - generated-artifact ignore and repository-policy protection (A10);
+   - the Fisher primitive;
+   - the cold-cache-equivalent primitive (A5);
+   - no callable campaign execution.
+2. **M14B-2, freeze and admission control plane:**
+   - the version-controlled campaign image lock;
+   - `freeze.json`;
+   - exact-SHA and clean-tree admission;
+   - credential checks (A8);
+   - the provider-capacity preflight (A9);
+   - the campaign budget, reservation and reconciliation;
+   - bootstrap and rebuild image-lock verification.
+3. **M14B-3, Phase-A execution and qualification:**
+   - the campaign command and orchestrator;
+   - final `is_pilot_run = false` execution;
+   - runner wiring (A11);
+   - resume;
+   - the Q-A pre-M14 qualification path (A2);
+   - a fabricated 250-unit integration.
+4. **M14B-4, do-nothing and final integration:**
+   - a separate do-nothing runner, record and writer (A6);
+   - the 50-unit block;
+   - the final 250 + 50 fabricated integration;
+   - final cross-piece hardening.
+
+Each piece gets its own implementation review. After all four, one fresh independent full-range M14B review runs before Revision 6 (§19). The three-piece fallback, which merges pieces 3 and 4, is not selected.
+
+### A2. O1: Q-A confirmed
+
+The owner selects **Q-A** (§11). The pre-M14 qualification:
+- runs through the dedicated campaign command family's qualification mode;
+- exercises the real final Phase-A writer, schema and provenance path;
+- writes `is_pilot_run = false`;
+- stays structurally a qualification through its separate role, manifest and evidence identity, and storage;
+- is never admitted as a canonical Phase-A campaign unit;
+- never enters the Phase-A population.
+
+**Reason:** it directly qualifies the new final `false` record path, without a new Phase-A schema distinction.
+
+**If Q-A later proves impossible** without weakening D6, changing a Gate-v1 dependency, or failing to test the exact final surface: **STOP FOR OWNER REVIEW.** Never switch silently to Q-B.
+
+### A3. O2: a reservation refused by admission
+
+A manifest reservation refused before admission succeeds, and before execution begins:
+- stays permanent audit evidence;
+- is not an experimental attempt;
+- does not consume one of the unit's 3 attempts (§6.3);
+- does not increment the same-cause count (§6.5, condition 2);
+- does not count toward the 25-discarded-attempt Phase-A threshold (§6.5, condition 3);
+- is in neither the numerator nor the denominator of the discard rate (§6.6).
+
+This does not weaken an admission stop: when the frozen admission or budget rules say STOP (§6.5, condition 5; §12), execution still stops. The manifest may keep reservation metadata, including the proposed unit and attempt slot. State reconstruction counts an experimental attempt only after admission succeeds and the attempt enters the started execution lifecycle.
+
+### A4. O3: an admitted pre-agent no-record attempt
+
+Once admission succeeds and execution begins, a legitimate R1-class pre-agent no-record failure (§6.2) is an experimental attempt. It:
+- consumes one of the same unit's 3 attempts;
+- is retained;
+- counts as a discarded Phase-A attempt;
+- counts toward its applicable same-cause count;
+- counts toward the 25-discarded-attempt Phase-A threshold;
+- can cause a re-attempt of only the exact same unit, under the frozen D4 rules.
+
+A post-agent no-record failure stays an owner-review stop (§6.2 Reading R1; §6.5, condition 7) and is never re-attempted automatically.
+
+### A5. O4: the cold-cache-equivalent figure fails closed
+
+The cold-cache-equivalent result (§13; 0032 §F) is **UNAVAILABLE** when:
+- the provider call that is the frozen `call_index = 0` basis of the reconstruction ends in `provider_error` without every accounting field the frozen formula needs; or
+- that first call's required accounting is missing, partial or unpriceable.
+
+It never:
+- reinterprets a later retry as call 0;
+- imputes a value;
+- substitutes zero;
+- substitutes the billed cost;
+- borrows another call's figures;
+- extrapolates.
+
+### A6. O5: do-nothing semantics (for M14B-4)
+
+- Do-nothing observes self-healing with the existing effectiveness verifier, over the same frozen observation windows (this discharges §5's M14B obligation without any new threshold).
+- No artificial delay is inserted.
+- Do-nothing carries no `harmful` action label, because no agent action is taken.
+- Do-nothing records carry `is_pilot_run = false`.
+- An observation-stage infrastructure failure may be re-attempted (§6.7 Reading R4) only when it prevents a valid do-nothing observation or record from being produced.
+
+**An observed lack of self-healing, or a failure to recover, is a scientific do-nothing result.** It is never an infrastructure failure and never a reason to re-attempt. The first valid completed do-nothing observation for a pair stays canonical, whether or not the environment self-healed.
+
+Do-nothing stays a separate record family, outside the Phase-A `SCHEMA_VERSIONS` family, and must not need a Gate-v1 dependency change (§5).
+
+### A7. O6: per-run image identity
+
+Host-side node inspection is the intended per-run image-lock verification mechanism (§16).
+- Before live work, the preflight must prove that the host-side, node-runtime image identity this mechanism inspects is exactly equivalent to the frozen image-digest identity the campaign image lock requires.
+- **If that equivalence cannot be established: STOP FOR OWNER REVIEW.**
+- There is no silent fallback to testbed-only checking, to a weaker image-name or tag comparison, or to an RBAC expansion. Kubernetes permissions are never widened to make this check convenient.
+
+### A8. O7: credential refresh and lifetime
+
+- Credential refresh stays the authorized full `cluster-up` lifecycle (§16; 0009).
+- Before the final live sequence, the required refresh happens before C1–C4 requalification and before the pre-M14 qualification. Credentials are verified without exposing token contents.
+- **Before the first Phase-A unit, at least 24 hours of credential lifetime must remain.** That is an 8-hour operational margin over the roughly 16-hour expected primary campaign duration. The margin is outcome-blind and operational, not an experimental parameter.
+- Every later admission still checks that credentials are valid and unexpired.
+- If credentials expire or fail admission mid-campaign, admission is refused and the campaign stops for owner review.
+- A later credential refresh uses the supported `cluster-up` lifecycle and counts as a campaign rebuild under the frozen rebuild accounting (§6.4; §6.5, condition 4).
+- No ad-hoc credential reissue mechanism is added.
+
+### A9. O8: provider capacity and key identity
+
+- Qualification and Phase A use one dedicated provider key, workspace or project identity for campaign attribution (§12). The secret is never stored or printed.
+- The qualification and Phase-A spend ledgers stay separate by role.
+- Before the first provider-backed qualification call, the already-frozen declaration and preflight (§12) must establish usable provider-side capacity of at least **$60**. If it doesn't: **STOP before qualification.**
+
+### A10. O9: generated-data repository hygiene
+
+M14B-1 extends the tracked-artifact repository hygiene so that generated evidence under both `data/qualification/` and `data/campaign/` cannot be committed accidentally. This is repository-policy hardening. It does not authorize any change to M13 replay semantics: `safeops/experiment/replay.py` stays unchanged unless a later independently reviewed correctness issue requires otherwise.
+
+### A11. O10: runner lifecycle (for M14B-3)
+
+**Selected: conditions once per process, and a fresh runner per attempt.** The campaign process loads and binds the frozen topology, policy and cluster conditions once. Each admitted attempt gets a fresh `ExperimentRunner` built from those already-bound objects. The intent:
+- satisfy decision 0025's topology-once rule (§16);
+- avoid stale runner-lifetime cluster clients across attempts and rebuilds;
+- keep each attempt on the same bound experimental condition;
+- avoid making the campaign the first live test of long-lived runner-client reuse.
+
+The expected implementation is a small keyword-only wiring seam in the runner construction path. **If M14B-3 shows this cannot be done without changing experimental semantics: STOP FOR OWNER REVIEW.**
+
+### A12. Ordering implementation constants
+
+- **Frozen here:** the do-nothing ordering domain separator is `safeops-m14-do-nothing-order-v1` (§13).
+- Phase A keeps the already-frozen `safeops-m14-primary-order-v1`.
+- M14B uses deterministic SHA-256 ranking, not `random.shuffle`, for reproducibility across Python versions.
+- Before any schedule is used, M14B-1 makes the exact byte preimage, the canonical serialization and the deterministic tie-break rule explicit in code and in independent tests.
+- The reviewed M14B-1 implementation then pins the resulting canonical schedule hash, which the later freeze incorporates (§9, §13).
+- No ordering is selected on the basis of any experimental outcome.
+
+### A13. Confirmations from the M14B-0 audit
+
+Before any implementation, M14B-0 independently established:
+- the proposed separate do-nothing record approach does not require modifying the mechanical Gate-v1 dependency closure;
+- the frozen Fisher semantics of decision 0028 (post-M10 amendment) and 0032 §B are:
+  - alternative: the recovery success probability is lower than the comparator success probability;
+  - the lower hypergeometric tail;
+  - a strict `delta` condition;
+  - strict `p < 0.05`;
+  - missing evidence is UNAVAILABLE.
+
+These confirm committed methodology. They retune nothing.
+
+### A14. Non-blocking observations
+
+Carried forward as review observations, not implementation scope:
+- the M13 replay-output-guard observation from M14B-0: replay's output guard does not refuse an `--out` under `data/campaign/m14/runs/` when `--runs` points elsewhere;
+- the existing M13C observations (§17).
+
+No replay change is authorized merely because of these observations.
