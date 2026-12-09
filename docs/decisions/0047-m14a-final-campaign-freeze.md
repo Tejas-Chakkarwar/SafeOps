@@ -906,3 +906,264 @@ Carried forward as review observations, not implementation scope:
 - the existing M13C observations (§17).
 
 No replay change is authorized merely because of these observations.
+
+## M14B-1 independent-review owner clarification — 2026-12-08
+
+**Status of this clarification.** Owner clarification recorded 2026-12-08:
+- **After the M14B-1 work:** made after the uncommitted M14B-1 implementation candidate was created and after its independent review.
+- **Before any outcome:** made before any M14 campaign outcome exists. No live Phase-A or do-nothing measurement unit has run, and no final M14 qualification has run.
+- **Outcome-blind:** no observed result informed it.
+- **No earlier text changed:** it neither rewrites nor alters the M14B-0 owner implementation amendment above, and every earlier byte of this decision is unchanged.
+- **Its own section:** it is a separate top-level section, not part of the M14B-0 amendment, because that amendment's decisions were made before any M14B implementation and this clarification was not.
+
+It resolves the two methodology questions the independent M14B-1 review raised: how a post-agent no-record attempt is counted, and how a retained owner review resolves a STOP and gates campaign close.
+
+### A15.1. Post-agent no-record classification
+
+**A post-agent no-record event is a distinct, non-discard experimental attempt.** It is never folded silently into the discard category. It:
+- counts as an experimental attempt, and toward the unit's 3 attempts (§6.3);
+- is in the denominator of the Phase-A discard rate, because the denominator is all experimental attempts (§6.6);
+- is not in the discard-rate numerator;
+- does not count toward the 25-discarded-attempt threshold (§6.5, condition 3);
+- does not increment any same-legitimate-discard-cause counter (§6.5, condition 2);
+- is reported separately from discarded attempts;
+- immediately triggers the frozen owner-review stop (§6.2 Reading R1; §6.5, condition 7);
+- is never re-attempted automatically.
+
+A later owner review never reclassifies that attempt. Neither a `resume` nor a `terminate` decision (A15.2) turns it into a discard.
+
+A4 (O3) is unchanged: an admitted, started, legitimate pre-agent no-record failure is a discarded experimental attempt. The methodology therefore deliberately distinguishes:
+- A4 pre-agent no-record failures, which are discarded attempts;
+- post-agent no-record attempts, which stay distinct non-discard attempts.
+
+This resolves the ambiguity the independent M14B-1 review found between §6.2 Reading R1, §6.3, §6.5 condition 7, §6.6, §23 and A4. No historical campaign outcome or measurement changes, because no live M14 campaign has run.
+
+### A15.2. The retained owner-review event
+
+An owner review that resolves a campaign STOP must itself exist as retained manifest evidence (§7.1). An owner-review event:
+- is dated (timestamped);
+- is retained, append-only evidence;
+- references exactly one specific STOP event;
+- carries an explicit bounded disposition, either `resume` or `terminate`.
+
+A free-form explanatory note may be kept as audit metadata. State transitions depend only on the explicit STOP reference and the bounded disposition.
+
+An owner-review event is **invalid** if it:
+- references no STOP;
+- references more than one STOP;
+- references a STOP that has not yet occurred;
+- references a STOP that is not active at that point in the log;
+- references a STOP that has already been resolved;
+- appears when there is no active, unresolved STOP.
+
+Exactly one owner-review event resolves exactly one active STOP. A single review event never:
+- resolves several STOP events;
+- serves as standing authorization for the future;
+- is written in advance and consumed later;
+- is reused to resolve another STOP.
+
+Earlier manifest history stays immutable.
+
+### A15.3. `resume`
+
+`resume` means the owner authorizes the campaign to proceed past that one referenced STOP only. A `resume`:
+- resolves the referenced active STOP;
+- permits later execution that is otherwise valid;
+- does not remove or rewrite the STOP event or the owner-review event;
+- does not reset any cumulative counter: per-unit attempt history, the cumulative discarded-attempt count, same-cause history and rebuild history all stay;
+- never replaces or substitutes a fault seed;
+- does not alter canonical-result selection;
+- does not pre-authorize any future STOP.
+
+All pre-`resume` history remains part of the campaign state.
+
+### A15.4. Thresholds after `resume`
+
+A `resume` authorizes continuation past one already-recorded STOP. It is not standing permission to ignore the underlying condition in the future. **After a `resume`, every new qualifying event is evaluated against the full retained cumulative campaign state.** If the applicable threshold is already met or exceeded, the new qualifying event fires a new STOP, and the earlier `resume` does not suppress it.
+
+**Same-cause discard threshold (§6.5, condition 2).** If a legitimate discard cause has reached the frozen same-cause threshold and the owner resumes:
+- the next legitimate discard of that same cause creates a new STOP;
+- each later qualifying discard of that cause likewise creates a new STOP, unless execution has already stopped for another reason.
+
+A `resume` never exempts the cause permanently, and the count is never reset. For example:
+1. the cause count reaches 3, so the campaign stops;
+2. the owner writes a valid `resume`;
+3. the next qualifying discard of that cause raises the count to 4, a new STOP;
+4. the owner writes another valid `resume`;
+5. the next qualifying discard raises the count to 5, another new STOP.
+
+**25-discard threshold (§6.5, condition 3).** Once cumulative discarded Phase-A attempts reach the frozen threshold of 25:
+- the qualifying event creates a STOP;
+- if the owner resumes, every later discarded attempt occurs while the cumulative threshold is still met or exceeded;
+- each such discarded attempt therefore creates a new STOP.
+
+A `resume` never resets the total.
+
+**Rebuild threshold (§6.5, condition 4).** A `resume` does not reset rebuild history. Every later rebuild-related qualifying event is evaluated against the full retained rebuild count and the frozen rebuild STOP rules. If it meets or exceeds a frozen STOP condition, it creates a new STOP.
+
+**General rule.** Each new qualifying event is evaluated against the retained cumulative campaign history. An earlier `resume` resolves only its referenced STOP. It never pre-authorizes or suppresses a future STOP.
+
+### A15.5. One review resolves one STOP
+
+An owner-review event references exactly one STOP that is already present in the append-only log and is active and unresolved at that point. It cannot reference:
+- a future STOP;
+- an already-resolved STOP;
+- no STOP;
+- more than one STOP.
+
+One owner-review event resolves exactly one STOP. Once that STOP is resolved:
+- the same owner-review event cannot resolve another STOP;
+- no other owner-review event can resolve that STOP again.
+
+If a later qualifying event creates a new STOP, that STOP needs its own later owner-review event. A review written when no STOP is active is invalid. These rules apply equally to `resume` and `terminate`.
+
+### A15.6. `terminate`
+
+`terminate` means the owner explicitly ends the campaign after the referenced STOP. A valid `terminate` owner-review event:
+- resolves that one active STOP;
+- authorizes campaign close even if some scheduled Phase-A units have no canonical record;
+- keeps those units as missing units;
+- preserves every earlier attempt, every earlier STOP and every owner-review event.
+
+It never:
+- fabricates a record or population membership;
+- substitutes another seed;
+- rewrites counters;
+- changes attempt or discard classifications after the fact.
+
+The eventual population contains only records that independently satisfy the frozen canonical-population rules (§7.2). Missing units stay auditable as missing units (§6.6). Termination never makes a missing unit equivalent to a completed one.
+
+### A15.7. The campaign-close gate
+
+Campaign close is valid in exactly two cases:
+- **Normal completion.** The required campaign schedule is complete under the frozen methodology, and no unresolved STOP remains.
+- **Owner termination.** An active STOP is followed by a valid retained owner-review event with disposition `terminate` that references and resolves that exact STOP.
+
+Campaign close is refused when:
+- the schedule is incomplete and there is no STOP;
+- the schedule is incomplete merely because the caller requests close;
+- a STOP exists but has no owner-review resolution;
+- the most recent relevant owner-review disposition is `resume` and the campaign is still incomplete;
+- an owner-review event does not validly reference the active STOP;
+- an owner-review event references a future STOP;
+- a review tries to reuse an already-resolved STOP;
+- an earlier `resume` is being treated as standing permission to close later.
+
+A caller can never truncate the campaign merely by writing a close event. After a `resume`, the ordinary completion and STOP rules apply again.
+
+### A15.8. Historical accounting never changes
+
+Owner-review resolution never changes historical accounting.
+
+| Attempt | Attempt count | Discard-rate denominator | Discard-rate numerator | Cumulative discarded attempts | Same-cause counter |
+|---|---|---|---|---|---|
+| Post-agent no-record (A15.1) | +1 | +1 | +0 | unchanged | unchanged |
+| A4-eligible admitted pre-agent no-record | +1 | +1 | +1 | +1 | its legitimate cause incremented |
+
+Neither `resume` nor `terminate` changes these values. An owner review changes only future permission to proceed or to close. It never rewrites what an earlier experimental attempt was.
+
+### A15.9. Relationship to the M14B pieces
+
+- **M14B-1** owns the evidence and state representation these semantics need. It must therefore support retained STOP-to-owner-review linkage and correct close-state reconstruction.
+- **M14B-2 and M14B-3** may later provide the operational mechanism, workflow or command path by which an owner review is requested or supplied.
+- **Later pieces** use the evidence and state contract frozen here. They never invent a different resolution mechanism.
+
+This does not authorize M14B-1 to implement campaign execution, admission, the freeze or image lock, credentials, provider capacity, runner wiring, qualification execution or do-nothing execution. It clarifies only the evidence and state semantics needed before those pieces exist.
+
+### A15.10. Methodology status
+
+**When it was made:**
+- after an uncommitted M14B-1 implementation candidate was produced;
+- after the independent M14B-1 review identified the ambiguity;
+- before any M14 campaign outcome.
+
+**What has not happened yet:**
+- no Phase-A measurement unit has run;
+- no do-nothing measurement unit has run;
+- no pre-M14 qualification has run;
+- no final-surface C1–C4 requalification has run;
+- no provider-backed M14 campaign activity has occurred.
+
+The clarification is therefore outcome-blind. It retunes no threshold, fault set, seed set, `k`, model, Gate-v1 rule, Fisher rule, cost formula or ordering rule.
+
+M14B-1 is not complete. It remains an uncommitted implementation candidate, blocked by its independent review.
+
+### A15.11. Unit disposition on unit-specific STOPs
+
+**Why this is needed.** A15.1–A15.10 say how a STOP is resolved, but not what happens to a unit the STOP leaves without a canonical record. Without a rule, the campaign can deadlock:
+1. a specific unit reaches a STOP without a canonical record;
+2. the owner writes `resume`;
+3. later execution completes every other unit;
+4. the original unit is still unresolved and may no longer be automatically re-attemptable;
+5. no STOP is active;
+6. A15.7's normal completion refuses the incomplete schedule;
+7. `terminate` cannot be written, because no STOP is active.
+
+§6.2 Reading R1 also says the owner review decides the unit. A15.11 freezes a bounded representation of that decision. It belongs to the same outcome-blind owner clarification as A15.1–A15.10.
+
+**Which STOPs need a unit disposition.** When an owner review resolves a STOP that concerns a specific scheduled unit still lacking a canonical record, the owner-review event must also record a bounded `unit_disposition`. This applies at least to:
+- §6.5 condition 1: the unit has used its 3 attempts without a canonical result;
+- a §6.5 condition-7 STOP that leaves a specific unit without a canonical result, including an A15.1 post-agent no-record STOP.
+
+A purely campaign-global STOP that leaves no specific unit awaiting an owner decision needs no `unit_disposition`. Examples are a cumulative threshold or a campaign-level operational condition where the frozen rules identify no unresolved unit. There, `unit_disposition` is absent (not applicable).
+
+The owner-review event therefore carries two bounded values:
+- **owner-review disposition** (A15.2): `resume` or `terminate`;
+- **unit disposition**, when a unit-specific unresolved STOP requires it: `leave_missing` or `reattempt_same_unit`.
+
+No other unit-disposition value is allowed.
+
+**`leave_missing`.** The referenced scheduled unit becomes terminally missing. It:
+- receives no further attempt;
+- stays the exact originally scheduled `(fault_id, fault_seed, trial_index)`;
+- is never replaced by another seed or another unit;
+- receives no fabricated record and no fabricated population entry;
+- stays explicitly auditable as missing;
+- keeps all its earlier attempts and evidence, and the STOP and owner-review event that produced this disposition.
+
+A terminally missing unit counts as resolved for campaign-schedule completion. It never counts as a successful or completed experimental record: it stays missing in reporting and contributes no canonical record to the Phase-A population.
+
+**`reattempt_same_unit`.** The owner explicitly authorizes another attempt of the exact same scheduled unit. It is permitted only when:
+- the owner-review disposition is `resume`;
+- the unit has used fewer than 3 experimental attempts;
+- the frozen retry and provenance rules otherwise permit execution.
+
+The new attempt uses exactly the same `fault_id`, `fault_seed` and `trial_index`. No replacement seed, replacement trial or other unit is ever selected. The authorization does not reset attempt history: the next attempt number follows the retained history. For example:
+- after a post-agent no-record on attempt 1, `resume` + `reattempt_same_unit` may authorize attempt 2;
+- after a post-agent no-record on attempt 2, `resume` + `reattempt_same_unit` may authorize attempt 3;
+- after attempt 3, `reattempt_same_unit` is invalid, because the frozen 3-attempt cap is used up.
+
+This does not contradict A15.1's rule that a post-agent no-record attempt is never re-attempted automatically. The re-attempt exists only because of a retained owner decision.
+
+**Valid and invalid combinations.**
+
+| Owner-review disposition | Unit disposition | Valid when | Effect |
+|---|---|---|---|
+| `resume` | `reattempt_same_unit` | the STOP is unit-specific, the unit lacks a canonical record, and fewer than 3 attempts are used | the STOP resolves, and that exact unit becomes eligible for its next attempt |
+| `resume` | `leave_missing` | the STOP is unit-specific and the unit is unresolved | the STOP resolves, the unit becomes terminally missing, and execution may continue with later scheduled work, subject to every other frozen STOP rule |
+| `terminate` | `leave_missing` | the STOP is unit-specific and the unit is unresolved | the unit becomes terminally missing, and the campaign may close under A15.6 and A15.7's owner termination |
+| `terminate` | `reattempt_same_unit` | never | invalid: a campaign cannot both terminate and authorize future execution |
+| either | none | only for a purely campaign-global STOP | invalid when the STOP is a unit-specific unresolved-unit STOP requiring an owner decision |
+
+**The attempt cap.** A unit that has already used all 3 attempts can never receive `reattempt_same_unit`. For a §6.5 condition-1 STOP, caused by a unit using up its 3 attempts, the only valid unit disposition is therefore `leave_missing`, whether the owner-review disposition is `resume` or `terminate`. `resume` + `leave_missing` lets the campaign continue with the remaining scheduled units. It is the normal bounded way to continue the broader campaign after one unit uses up its attempts.
+
+**What "the required campaign schedule is complete" means for A15.7.** A15.7's text is unchanged. For its normal completion, the Phase-A schedule is complete when every scheduled unit is in exactly one terminal resolved state:
+1. it has a canonical record under the frozen canonical-result rules; or
+2. it is terminally missing through a valid retained `leave_missing` owner disposition.
+
+In addition:
+- no STOP remains unresolved;
+- no unit is still awaiting an owner disposition;
+- no `reattempt_same_unit` authorization is still waiting to be executed.
+
+A campaign may therefore close normally after executing the full schedule even when some units are terminally missing, provided every such unit has an explicit retained `leave_missing` decision. This never fabricates completeness of the scientific evidence: a terminally missing unit stays a missing unit.
+
+**Population.** Terminally missing units are reported as missing. They produce no canonical record, never appear in the M14 Phase-A population, and are never replaced by a record from another seed or unit. Population membership stays canonical-record-only (§7.2). The manifest and evidence state must let the final report distinguish canonical scheduled units from terminally missing ones. After valid owner-disposition handling the population may therefore have fewer than 250 records. That stays explicit and auditable, and it is never silently renormalized to 250.
+
+**N1 accounting is unchanged.** An A15.1 post-agent no-record attempt keeps exactly the accounting A15.8 freezes: attempt count +1, discard-rate denominator +1, numerator +0, cumulative discard count unchanged, same-cause count unchanged. A later `reattempt_same_unit` or `leave_missing` leaves that historical attempt unchanged. The unit disposition controls only what happens after the STOP. It never reclassifies the event that caused the STOP.
+
+**Thresholds after `resume` are unchanged.** A unit disposition never weakens A15.4. After `resume` + `leave_missing` or `resume` + `reattempt_same_unit`, every later qualifying event is still evaluated against the full retained cumulative history. The `resume` resolves exactly one referenced STOP. It never resets counters, suppresses a later threshold, gives standing authorization or resolves a later STOP. If the authorized re-attempt itself triggers a new STOP, that STOP needs its own later owner-review event.
+
+**One review, one STOP.** A15.11 keeps A15.2 and A15.5 exactly. The unit disposition belongs to the same owner-review event that resolves the referenced STOP. It cannot reference another STOP, be reused for another STOP, dispose of a different unit, or be supplied before the STOP exists. For a unit-specific STOP, the unit in `unit_disposition` is the unit that STOP identifies. No separate, free-floating unit-disposition event can pre-authorize a future unit decision.
+
+**Methodology status.** A15.11 is part of the same outcome-blind owner clarification. It is recorded after the M14B-1 candidate and its independent review exposed the gap, and before any M14 live campaign outcome, any final-surface requalification and any pre-M14 qualification. It changes no fault set, seed, `k`, 3-attempt cap, threshold value, Gate-v1 rule, model, Fisher semantics, cost formula or ordering. It defines only the bounded owner disposition needed to resolve a scheduled unit after a unit-specific STOP.
