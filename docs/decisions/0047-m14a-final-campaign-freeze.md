@@ -1388,3 +1388,158 @@ It retunes nothing: not the 3-attempt cap, the 25-discard threshold, the same-ca
 It does not alter A15's owner-review contract. It does not loosen condition 4: it makes explicit that dirty pre-run rebuilds count under the same frozen condition rather than being exempt. It preserves the already-frozen quarantine and rebuild ordering, rather than forcing owner review to come before the rebuild.
 
 No M14 live outcome informed this decision.
+
+## M14B-1 repair-2 owner clarification — 2026-12-09
+
+**Status of this clarification.** Owner clarification recorded 2026-12-09:
+- **After repair 2:** made after the uncommitted M14B-1 repair-2 candidate exposed two remaining representation readings, and before that candidate's final fresh independent review.
+- **Before any outcome:** no Phase-A measurement unit has run, no do-nothing measurement unit has run, no final M14 qualification has run, no final-surface C1–C4 requalification has run, and no provider-backed M14 campaign activity has occurred.
+- **Outcome-blind:** no campaign result informed this clarification. It is an implementation clarification only.
+- **No earlier text changed:** it neither rewrites nor alters A15 (A15.1–A15.11), A16 (A16.1–A16.4), the M14B-0 owner implementation amendment or any earlier text of this decision. Every earlier byte of this decision is unchanged.
+- **Its own section:** it is a separate top-level section, not part of A15 or A16.
+
+**M14B-1 remains uncommitted and unpushed.**
+
+It resolves exactly two questions:
+1. a failed rebuild observed while no rebuild obligation is outstanding (A17.1);
+2. campaign termination while several STOPs are unresolved, or already required but not yet recorded (A17.2).
+
+### A17.1. Failed rebuild with no retained obligation
+
+**Already frozen (A16.2, A16.3), and not reopened by A17.** A16.3 freezes two exclusive counting paths:
+- **Path A, retained trigger.** A retained triggering event, such as a `pre_run_dirty` discard, creates an outstanding rebuild obligation. The rebuild necessity is counted at that triggering event. A later verified `cluster_rebuilt` discharges the obligation without counting again.
+- **Path B, no retained trigger.** No retained triggering event exists and no obligation is outstanding. A later verified `cluster_rebuilt` is the first retained evidence of the rebuild necessity, and it is counted exactly once, at that verified event.
+
+A16.2 also freezes that a failed, incomplete or unverified rebuild does not discharge an outstanding obligation, that a failed quarantine rebuild remains the already-frozen halted-worker immediate stop (§6.5), and that retrying the rebuild for the same outstanding obligation creates no new obligation.
+
+**The remaining gap.** A16 does not say explicitly what happens when:
+- no retained trigger exists;
+- no rebuild obligation is outstanding;
+- the lifecycle attempts the necessary rebuild; and
+- that rebuild fails before any verified `cluster_rebuilt` exists.
+
+Examples:
+- a failed quarantine rebuild after a dirty pre-run whose triggering record could not be retained (0022 §1: a record that can't be written still doesn't stop recovery);
+- a failed A8 credential-refresh rebuild through the supported `cluster-up` lifecycle, where no prior rebuild obligation was retained.
+
+A17.1 resolves only this case and its STOP consequence.
+
+**Owner decision (frozen here).** A failed rebuild observed while no rebuild obligation is outstanding is itself the first retained evidence that a rebuild had become necessary. At that failed-rebuild event:
+1. one rebuild necessity enters the cumulative condition-4 history (§6.5, condition 4);
+2. condition 4 is evaluated immediately;
+3. an outstanding rebuild obligation is created for that same necessity, because the required rebuild has not successfully completed;
+4. an immediate campaign-global owner-review STOP applies.
+
+For item 4:
+- for a failed quarantine rebuild, this is the already-frozen halted-worker STOP (§6.5; 0031 §8.4);
+- for any other failed lifecycle rebuild, for example a failed A8 credential refresh through `cluster-up`, A17 freezes the same immediate campaign-global owner-review STOP consequence;
+- no failed rebuild is ever retried automatically without a retained owner review.
+
+The failed rebuild therefore:
+- counts the rebuild necessity exactly once;
+- does not install a new verified cluster instance;
+- does not permit another experimental reservation;
+- leaves an outstanding obligation that requires a later valid verified rebuild if execution is ever resumed;
+- leaves an owner-review STOP that requires an explicit retained disposition before execution continues.
+
+A later retry of the rebuild for this same obligation does not create another rebuild necessity (A16.2). A later valid verified `cluster_rebuilt`:
+- discharges that existing obligation;
+- does not increment the condition-4 history again.
+
+No missing `pre_run_dirty` or other triggering record is ever fabricated.
+
+**Relationship to A16's two paths.** This is the failed counterpart of A16.3's no-retained-trigger lifecycle. It is not a third scientific cause and has no separate counter. The retained evidence transitions are:
+
+| Case | Retained evidence sequence |
+|---|---|
+| Retained trigger | trigger → obligation and count → verified rebuild → discharge |
+| No retained trigger, first rebuild succeeds | verified rebuild → count once; no obligation remains |
+| No retained trigger, first rebuild fails | failed rebuild → count once + outstanding obligation + campaign-global STOP; then, only after the required owner review permits continued recovery: verified rebuild → discharge only, no second count |
+
+- No sequence counts the same rebuild necessity twice.
+- A failed rebuild retry for the same outstanding obligation is not a new necessity.
+- A genuinely later, distinct rebuild necessity remains separately countable under A16.3.
+
+**STOP interaction (A16.3, preserved).**
+- Rebuild state and STOP state are independent.
+- The failed rebuild's STOP does not itself satisfy the rebuild obligation.
+- An owner review does not discharge the rebuild obligation.
+- A successful verified rebuild does not resolve the STOP.
+- No reservation may occur while either an applicable rebuild obligation or an unresolved STOP prevents execution.
+
+This applies equally to a failed rebuild for an already outstanding obligation (Path A). A17's new rule is needed only to make the STOP consequence explicit for the failed rebuild with no outstanding obligation. A17 does not weaken any already-frozen Path-A failed-quarantine (halted-worker) behaviour, and it does not change A16.3's rule that a verified rebuild may be recorded while a STOP is required or active.
+
+### A17.2. Termination with multiple unresolved STOPs
+
+**Already frozen, and not reopened by A17.**
+- A15.5: one owner-review event references and resolves exactly one retained STOP event, and a later distinct qualifying event may create another STOP that requires its own review.
+- A15.6: `terminate` ends the campaign rather than authorizing future execution.
+- A15.11: a unit-specific STOP still requires its bounded unit disposition.
+- A16.3 permits several distinct STOP events to remain independently unresolved, and permits a STOP to be required before its retained `campaign_stopped` event has been appended.
+
+**The remaining ambiguity.** If STOP X and STOP Y are both unresolved, does `terminate` on STOP X permit campaign close while STOP Y remains unresolved? And what happens if another STOP was already required, but not yet recorded, when that first `terminate` was retained?
+
+A17.2 answers: no unresolved or already-required STOP may be silently abandoned by termination. It also fixes the event boundary after termination, so that no new rebuild necessity or STOP can be introduced afterwards.
+
+**Owner decision (frozen here).** When several STOP events are unresolved, every retained STOP event must receive exactly one valid owner-review event before campaign close. One `terminate` resolves exactly the STOP event it references. It does not resolve, waive, consume or silently supersede another unresolved STOP.
+
+Once any valid owner-review event records disposition `terminate`, the campaign has entered **termination disposition**. From that point:
+- no later owner review may use `resume`;
+- no new experimental reservation or re-attempt is authorized;
+- every other already-unresolved STOP event must be resolved by its own valid owner-review event with disposition `terminate`;
+- every STOP that was already required at the moment of the first `terminate` but had not yet been recorded must still be recorded as its proper STOP event, and then receive its own valid `terminate` owner review;
+- review order among those remaining STOP events is otherwise arbitrary;
+- each owner review still references exactly one STOP event (A15.2, A15.5).
+
+For every remaining unit-specific STOP, the `terminate` review must include whatever `unit_disposition` A15.11 requires. Where the unresolved unit lacks a canonical record:
+- `terminate` + `leave_missing` is valid;
+- `terminate` + `reattempt_same_unit` remains invalid.
+
+A purely campaign-global STOP carries no unit disposition.
+
+**No new STOP-generating events after termination disposition (frozen here).** After the first valid owner-review event with disposition `terminate` is retained, the campaign performs no further experimental or recovery execution capable of creating a new rebuild necessity or a new STOP requirement. Therefore:
+- a `cluster_rebuilt` event recorded after termination disposition is invalid and must be refused;
+- a failed-rebuild event recorded after termination disposition is likewise invalid;
+- no new rebuild necessity is counted after termination disposition;
+- no new condition-4 STOP may arise after termination disposition;
+- no new same-cause, 25-discard or other attempt-related STOP may arise, because no new experimental attempt or reservation is permitted.
+
+The termination path closes over exactly the STOP requirements, and the rebuild and other obligations, that were already retained or already required at the moment termination disposition began. This rule erases no evidence that existed before termination. It prevents new campaign execution evidence from extending the campaign after the owner has terminated it.
+
+If a STOP was already required before termination but its `campaign_stopped` event had not yet been appended, recording that already-required STOP is still mandatory, and it is not treated as creating a new post-termination STOP.
+
+**Campaign close on the termination path.** A15.6 and A15.7 are not rewritten; this clarifies them. A `terminate` review authorizes the termination path to close. It does not erase any other independently retained or already-required STOP event. Final close on the termination path is valid only after:
+- every STOP event unresolved at the start of termination disposition has received its one valid terminating owner review;
+- every STOP already required at the start of termination disposition has been retained as its STOP event and has received its one valid terminating owner review;
+- every required unit disposition associated with those STOPs is retained.
+
+This does not require completing the remaining planned experimental schedule: those unexecuted units remain missing under the existing termination semantics (A15.6). It does not authorize any further campaign attempt, rebuild attempt or credential-refresh execution.
+
+**A rebuild obligation under termination.** A17.2 concerns stopping further execution and resolving owner-review state. It does not require a halted campaign to rebuild successfully merely in order to close. A campaign that has entered valid termination disposition performs no further experimental or recovery execution. If a rebuild obligation remains outstanding when the owner terminates, because recovery cannot or will not continue:
+- the obligation remains auditable as outstanding (or failed);
+- it is never falsely marked discharged;
+- no later `cluster_rebuilt` is accepted to clear it;
+- no later reservation is permitted;
+- campaign termination never fabricates a successful rebuild.
+
+The termination path may close with that obligation retained as unresolved recovery evidence, once every STOP review and unit disposition that termination requires is complete. This is distinct from `resume`, after which continued execution is impossible until the rebuild obligation is actually discharged (A16.2, A16.3).
+
+### A17.3. Methodology status
+
+A17 resolves exactly:
+- the failed rebuild observed while no rebuild obligation is outstanding, and its STOP consequence (A17.1);
+- termination while several STOPs are unresolved or already required, and the event boundary after termination (A17.2).
+
+**Not decided by A17.** A17 adds no rule for these repair-2 readings. They remain for the fresh independent review to check against the existing committed text and the implementation's integrity:
+1. the ordering of separate STOP records beyond the append-only causal constraints already frozen;
+2. control-plane conditions 5 and 6 (§6.5) while another STOP is unresolved;
+3. `trigger_reservation_id` implementation consistency;
+4. the do-nothing `pre_run_dirty` obligation semantics already covered by A16 and §6.7.
+
+**Carry-forwards, unchanged.**
+- M14B-3: the qualification run-id list must be derived from the retained qualification manifest.
+- M14B-4: the representation and resolution of a non-R1 pre-agent no-record in the do-nothing block stays deferred to M14B-4.
+
+It retunes nothing: not the 3-attempt cap, the 25-discard threshold, the same-cause threshold, the rebuild threshold, the fault set, the seed set, `k`, the model, Gate v1, the Fisher rule, the cost formula or the ordering. It does not alter A15 or A16.
+
+No M14 live outcome informed this decision.
