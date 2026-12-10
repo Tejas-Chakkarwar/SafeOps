@@ -10,6 +10,10 @@ data/executor_audit/
 # Outside git history, never data/runs/. The whole tree, not one milestone's directory.
 data/qualification/
 
+# Campaign evidence (decision 0047 §7, amendment A10): the M14 manifest, schedule and records.
+# Generated outside git history, never data/runs/.
+data/campaign/
+
 # macOS
 .DS_Store
 

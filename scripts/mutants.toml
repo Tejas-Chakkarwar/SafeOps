@@ -14178,3 +14178,3215 @@ old = '''
         raise ReplayError(f"cannot establish the filesystem identity of {path}: {exc}") from exc'''
 new = '''
         return None'''
+
+# --- Milestone 14B-1: the campaign evidence core (decision 0047, M14B-0 owner amendment) ----
+
+[[mutant]]
+id = "M14B1-1"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "the frozen primary domain separator"
+kills = [
+    "tests/test_m14b1_schedule.py::test_phase_a_within_trial_order_matches_the_independent_oracle",
+    "tests/test_m14b1_schedule.py::test_the_two_domains_are_the_frozen_strings_and_separate_the_orders",
+]
+old = '''
+PRIMARY_DOMAIN = "safeops-m14-primary-order-v1"'''
+new = '''
+PRIMARY_DOMAIN = "safeops-m14-primary-order-v2"'''
+
+[[mutant]]
+id = "M14B1-2"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "the do-nothing domain is separate from the primary one"
+kills = [
+    "tests/test_m14b1_schedule.py::test_do_nothing_order_matches_the_independent_oracle",
+    "tests/test_m14b1_schedule.py::test_the_two_domains_are_the_frozen_strings_and_separate_the_orders",
+]
+old = '''
+DO_NOTHING_DOMAIN = "safeops-m14-do-nothing-order-v1"'''
+new = '''
+DO_NOTHING_DOMAIN = "safeops-m14-primary-order-v1"'''
+
+[[mutant]]
+id = "M14B1-3"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "the authoritative 0047 §4 membership (bad-deployment-config)"
+kills = [
+    "tests/test_m14b1_schedule.py::test_the_frozen_pairs_equal_the_authoritative_literal_table",
+    "tests/test_m14b1_schedule.py::test_each_schedule_uses_exactly_the_authoritative_pairs",
+]
+old = '''
+    ("bad-deployment-config", (0, 1, 5, 7, 2)),'''
+new = '''
+    ("bad-deployment-config", (0, 1, 2, 3, 4)),'''
+
+[[mutant]]
+id = "M14B1-4"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "the authoritative 0047 §4 membership (upstream-dependency-failure)"
+kills = [
+    "tests/test_m14b1_schedule.py::test_the_frozen_pairs_equal_the_authoritative_literal_table",
+]
+old = '''
+    ("upstream-dependency-failure", (0, 1, 2, 3, 4)),'''
+new = '''
+    ("upstream-dependency-failure", (0, 1, 2, 3, 5)),'''
+
+[[mutant]]
+id = "M14B1-5"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "the Phase-A outer order is trial_index 0..4"
+kills = [
+    "tests/test_m14b1_schedule.py::test_phase_a_has_250_unique_units_in_trial_major_order",
+]
+old = '''
+    for trial in range(K):  # outer order: trial_index 0, 1, 2, 3, 4'''
+new = '''
+    for trial in reversed(range(K)):  # outer order: trial_index 0, 1, 2, 3, 4'''
+
+[[mutant]]
+id = "M14B1-6"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "each trial index gets its own ranking"
+kills = [
+    "tests/test_m14b1_schedule.py::test_phase_a_within_trial_order_matches_the_independent_oracle",
+    "tests/test_m14b1_schedule.py::test_each_trial_gets_a_distinct_order",
+]
+old = '''
+        for fault_id, seed in ranked_pairs(PRIMARY_DOMAIN, trial):'''
+new = '''
+        for fault_id, seed in ranked_pairs(PRIMARY_DOMAIN, 0):'''
+
+[[mutant]]
+id = "M14B1-7"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "the rank preimage carries the domain"
+kills = [
+    "tests/test_m14b1_schedule.py::test_the_rank_preimage_is_exactly_the_documented_bytes",
+    "tests/test_m14b1_schedule.py::test_phase_a_within_trial_order_matches_the_independent_oracle",
+]
+old = '''
+            "domain": domain,'''
+new = '''
+            "domain": "",'''
+
+[[mutant]]
+id = "M14B1-8"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "the rank preimage is version 1"
+kills = [
+    "tests/test_m14b1_schedule.py::test_the_rank_preimage_is_exactly_the_documented_bytes",
+]
+old = '''
+            "schedule_version": SCHEDULE_VERSION,'''
+new = '''
+            "schedule_version": 2,'''
+
+[[mutant]]
+id = "M14B1-9"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "the rank preimage carries the trial index"
+kills = [
+    "tests/test_m14b1_schedule.py::test_the_rank_preimage_is_exactly_the_documented_bytes",
+    "tests/test_m14b1_schedule.py::test_phase_a_within_trial_order_matches_the_independent_oracle",
+]
+old = '''
+            "trial_index": trial_index,'''
+new = '''
+            "trial_index": None,'''
+
+[[mutant]]
+id = "M14B1-10"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "ascending digest order"
+kills = [
+    "tests/test_m14b1_schedule.py::test_the_order_is_by_digest_bytes",
+    "tests/test_m14b1_schedule.py::test_do_nothing_order_matches_the_independent_oracle",
+]
+old = '''
+    return tuple(sorted(FROZEN_PAIRS, key=lambda p: rank_key(domain, trial_index, p[0], p[1])))'''
+new = '''
+    return tuple(sorted(FROZEN_PAIRS, key=lambda p: rank_key(domain, trial_index, p[0], p[1]), reverse=True))'''
+
+[[mutant]]
+id = "M14B1-11"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "the deterministic (fault_id, fault_seed) tie-breaker"
+kills = [
+    "tests/test_m14b1_schedule.py::test_equal_digests_fall_back_to_the_pair_order",
+]
+old = '''
+    return (_digest(rank_preimage(domain, trial_index, fault_id, fault_seed)), fault_id, fault_seed)'''
+new = '''
+    return (_digest(rank_preimage(domain, trial_index, fault_id, fault_seed)),)'''
+
+[[mutant]]
+id = "M14B1-12"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "the seed tie-break is numeric"
+kills = [
+    "tests/test_m14b1_schedule.py::test_the_seed_tie_break_is_numeric_not_textual",
+]
+old = '''
+    return (_digest(rank_preimage(domain, trial_index, fault_id, fault_seed)), fault_id, fault_seed)'''
+new = '''
+    return (_digest(rank_preimage(domain, trial_index, fault_id, fault_seed)), fault_id, str(fault_seed))'''
+
+[[mutant]]
+id = "M14B1-13"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "the canonical schedule bytes end in one newline"
+kills = [
+    "tests/test_m14b1_schedule.py::test_the_canonical_bytes_equal_the_hand_built_oracle_and_the_pinned_hash",
+]
+old = '''
+    return _canonical(schedule_document(role)) + b"\n"'''
+new = '''
+    return _canonical(schedule_document(role))'''
+
+[[mutant]]
+id = "M14B1-14"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "old manifest bytes are an exact prefix of the new"
+kills = [
+    "tests/test_m14b1_manifest.py::test_publish_refuses_new_bytes_that_do_not_extend_the_old",
+]
+old = '''
+    if not new.startswith(prior) or len(new) <= len(prior):'''
+new = '''
+    if len(new) <= len(prior):'''
+
+[[mutant]]
+id = "M14B1-15"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "the file on disk must be the manifest the append extends"
+kills = [
+    "tests/test_m14b1_manifest.py::test_a_changed_prior_manifest_stops_publication",
+    "tests/test_m14b1_manifest.py::test_a_first_append_refuses_an_existing_file",
+]
+old = '''
+    validate(new)
+    if _read_current(path) != old:
+'''
+new = '''
+    validate(new)
+    if False:
+'''
+
+[[mutant]]
+id = "M14B1-16"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "a change during the append is refused"
+kills = [
+    "tests/test_m14b1_manifest.py::test_a_change_during_the_append_is_detected_before_the_rename",
+]
+old = '''
+        if _read_current(path) != old:  # re-checked immediately before the rename'''
+new = '''
+        if False:  # re-checked immediately before the rename'''
+
+[[mutant]]
+id = "M14B1-17"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "the extended log must reconstruct before publication"
+kills = [
+    "tests/test_m14b1_manifest.py::test_publish_refuses_an_extension_that_does_not_reconstruct",
+]
+old = '''
+    validate(new)
+'''
+new = '''
+    pass
+'''
+
+[[mutant]]
+id = "M14B1-18"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "the directory is synced after the rename"
+kills = [
+    "tests/test_m14b1_manifest.py::test_the_directory_is_synced_after_the_rename",
+]
+old = '''
+        _sync_directory(path.parent)'''
+new = '''
+        pass'''
+
+[[mutant]]
+id = "M14B1-19"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "every line is canonical"
+kills = [
+    "tests/test_m14b1_manifest.py::test_corrupt_manifests_are_refused",
+]
+old = '''
+        if serialize_event(event) != line:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-20"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "a torn last line is refused"
+kills = [
+    "tests/test_m14b1_manifest.py::test_a_torn_last_line_is_reported_as_torn",
+]
+old = '''
+    if not raw.endswith(b"\n"):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B1-21"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "at most 3 attempts per unit"
+kills = [
+    "tests/test_m14b1_state.py::test_at_most_three_attempts_then_stop",
+]
+old = '''
+MAX_ATTEMPTS = 3  # 0047 §6.3'''
+new = '''
+MAX_ATTEMPTS = 4  # 0047 §6.3'''
+
+[[mutant]]
+id = "M14B1-22"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "A3: an admission refusal is not an experimental attempt"
+kills = [
+    "tests/test_m14b1_state.py::test_a_reservation_that_never_started_is_audit_evidence_not_an_attempt",
+    "tests/test_m14b1_state.py::test_refused_reservations_never_inflate_the_discard_rate",
+]
+old = '''
+            self.counts[r.role].refused_reservations += 1'''
+new = '''
+            self.counts[r.role].refused_reservations += 1
+            self.counts[r.role].attempts += 1
+            self.started[(r.role, r.position)] += 1'''
+
+[[mutant]]
+id = "M14B1-23"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "A3: an abandoned reservation is not an experimental attempt"
+kills = [
+    "tests/test_m14b1_state.py::test_a_reservation_that_never_started_is_audit_evidence_not_an_attempt",
+    "tests/test_m14b1_state.py::test_crash_after_admission_before_start",
+]
+old = '''
+            self.counts[r.role].abandoned_reservations += 1'''
+new = '''
+            self.counts[r.role].abandoned_reservations += 1
+            self.started[(r.role, r.position)] += 1'''
+
+[[mutant]]
+id = "M14B1-24"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "the attempt cap fires at the third attempt"
+kills = [
+    "tests/test_m14b1_state.py::test_at_most_three_attempts_then_stop",
+]
+old = '''
+        if status is not OutcomeStatus.COMPLETED and self.started[key] >= MAX_ATTEMPTS:'''
+new = '''
+        if status is not OutcomeStatus.COMPLETED and self.started[key] > MAX_ATTEMPTS:'''
+
+[[mutant]]
+id = "M14B1-25"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "a canonical unit is complete: never re-attempted"
+kills = [
+    "tests/test_m14b1_state.py::test_no_reattempt_after_a_canonical_result",
+    "tests/test_m14b1_state.py::test_the_first_completed_record_is_canonical_and_the_schedule_advances",
+]
+old = '''
+            self._next[r.role] += 1'''
+new = '''
+            self._next[r.role] += 0'''
+
+[[mutant]]
+id = "M14B1-26"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "agent outcomes are never discards"
+kills = [
+    "tests/test_m14b1_state.py::test_agent_outcomes_are_never_discards",
+]
+old = '''
+    if (phase, cause) not in PHASE_A_DISCARD_PAIRS:'''
+new = '''
+    if phase not in DISCARD_PHASES:'''
+
+[[mutant]]
+id = "M14B1-27"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "post-agent discards other than provider_failure stop (R1)"
+kills = [
+    "tests/test_m14b1_state.py::test_post_agent_discards_other_than_provider_failure_stop",
+    "tests/test_m14b1_owner_review.py::test_every_admitted_pair_reconstructs_with_its_frozen_retry_rule",
+]
+old = '''
+    return phase == "pre_agent" or cause == "provider_failure"'''
+new = '''
+    return True'''
+
+[[mutant]]
+id = "M14B1-28"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "provider_failure is re-attempt eligible"
+kills = [
+    "tests/test_m14b1_state.py::test_retryable_discards_allow_only_the_same_unit",
+]
+old = '''
+    return phase == "pre_agent" or cause == "provider_failure"'''
+new = '''
+    return phase == "pre_agent"'''
+
+[[mutant]]
+id = "M14B1-29"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "the same cause three times stops"
+kills = [
+    "tests/test_m14b1_state.py::test_the_same_cause_three_times_across_units_stops",
+]
+old = '''
+SAME_CAUSE_LIMIT = 3  # condition 2'''
+new = '''
+SAME_CAUSE_LIMIT = 4  # condition 2'''
+
+[[mutant]]
+id = "M14B1-30"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "the same-cause comparison is at the limit"
+kills = [
+    "tests/test_m14b1_state.py::test_the_same_cause_three_times_across_units_stops",
+]
+old = '''
+            if counts.by_cause[r.cause_key] >= SAME_CAUSE_LIMIT:'''
+new = '''
+            if counts.by_cause[r.cause_key] > SAME_CAUSE_LIMIT:'''
+
+[[mutant]]
+id = "M14B1-31"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "same cause is keyed by phase and cause"
+kills = [
+    "tests/test_m14b1_state.py::test_one_cause_in_two_phases_is_two_keys",
+]
+old = '''
+            r.cause_key = (phase, cause)'''
+new = '''
+            r.cause_key = ("any", cause)'''
+
+[[mutant]]
+id = "M14B1-32"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "25 discarded attempts stop Phase A"
+kills = [
+    "tests/test_m14b1_state.py::test_the_discard_threshold_counts_exactly_25",
+    "tests/test_m14b1_owner_review.py::test_the_25_discard_threshold_on_a_methodology_valid_sequence",
+]
+old = '''
+DISCARD_THRESHOLD = 25  # 0047 §6.5 condition 3: 10% of the 250 planned Phase-A units'''
+new = '''
+DISCARD_THRESHOLD = 26  # 0047 §6.5 condition 3: 10% of the 250 planned Phase-A units'''
+
+[[mutant]]
+id = "M14B1-33"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "do-nothing discards never count toward the Phase-A threshold"
+kills = [
+    "tests/test_m14b1_state.py::test_do_nothing_discards_never_reach_the_phase_a_threshold",
+]
+old = '''
+            if r.role is Role.PHASE_A and counts.discarded_attempts >= DISCARD_THRESHOLD:'''
+new = '''
+            if sum(c.discarded_attempts for c in self.counts.values()) >= DISCARD_THRESHOLD:'''
+
+[[mutant]]
+id = "M14B1-34"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "A4: an admitted pre-agent no-record is a discarded attempt"
+kills = [
+    "tests/test_m14b1_state.py::test_an_admitted_pre_agent_no_record_is_a_discarded_attempt",
+]
+old = '''
+                counts.discarded_attempts += 1
+                counts.by_cause[r.cause_key] += 1'''
+new = '''
+                counts.by_cause[r.cause_key] += 1'''
+
+[[mutant]]
+id = "M14B1-35"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "a post-agent no-record is never retryable"
+kills = [
+    "tests/test_m14b1_state.py::test_a_post_agent_no_record_stops_for_owner_review",
+    "tests/test_m14b1_owner_review.py::test_a_raw_post_agent_no_record_is_a_non_discard_attempt_and_a_stop",
+]
+old = '''
+            if not entered and reason in R1_NO_RECORD_REASONS:'''
+new = '''
+            if entered or reason in R1_NO_RECORD_REASONS:'''
+
+[[mutant]]
+id = "M14B1-36"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "a post-agent no-record is stop condition 7"
+kills = [
+    "tests/test_m14b1_state.py::test_a_post_agent_no_record_stops_for_owner_review",
+]
+old = '''
+                if entered:
+                    counts.post_agent_no_record += 1
+                    reasons.append(StopReason.POST_AGENT_UNRETRYABLE)'''
+new = '''
+                if entered:
+                    counts.post_agent_no_record += 1'''
+
+[[mutant]]
+id = "M14B1-37"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "one rebuild allowed, the second stops"
+kills = [
+    "tests/test_m14b1_state.py::test_one_rebuild_is_allowed_and_the_second_stops",
+]
+old = '''
+REBUILD_LIMIT = 2  # condition 4: the second rebuild necessity stops the campaign'''
+new = '''
+REBUILD_LIMIT = 3  # condition 4: the second rebuild necessity stops the campaign'''
+[[mutant]]
+id = "M14B1-38"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "a second necessary rebuild stops before it happens"
+kills = [
+    "tests/test_m14b1_state.py::test_one_rebuild_is_allowed_and_the_second_stops",
+]
+old = '''
+        if self.rebuild_necessity_count >= REBUILD_LIMIT:'''
+new = '''
+        if self.rebuild_necessity_count > REBUILD_LIMIT:'''
+[[mutant]]
+id = "M14B1-39"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "a failed cleanup requires a rebuild"
+kills = [
+    "tests/test_m14b1_state.py::test_a_completed_record_with_a_failed_reset_stays_canonical",
+]
+old = '''
+        if e["reset_verified"] is False or r.cause_key == REBUILD_DISCARD:'''
+new = '''
+        if r.cause_key == REBUILD_DISCARD:'''
+[[mutant]]
+id = "M14B1-40"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "a completed record stays canonical after a cleanup failure"
+kills = [
+    "tests/test_m14b1_state.py::test_a_completed_record_with_a_failed_reset_stays_canonical",
+]
+old = '''
+            self.canonical[key] = r.reservation_id'''
+new = '''
+            if e["reset_verified"] is not False:
+                self.canonical[key] = r.reservation_id'''
+
+[[mutant]]
+id = "M14B1-41"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "a recorded derived stop must be supported by the log"
+kills = [
+    "tests/test_m14b1_state.py::test_a_recorded_derived_stop_must_be_supported_by_the_log",
+    "tests/test_m14b1_owner_review.py::test_a_derivable_stop_with_no_qualifying_event_is_refused",
+]
+old = '''
+        elif (
+            not set(reasons) <= SIGNALLED_STOPS or e["trigger_seq"] is not None or unit is not None
+        ):'''
+new = '''
+        elif False:'''
+
+[[mutant]]
+id = "M14B1-42"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "no reservation while stopped"
+kills = [
+    "tests/test_m14b1_state.py::test_signalled_stops_stop_the_campaign",
+    "tests/test_m14b1_owner_review.py::test_one_review_never_resolves_a_later_stop",
+]
+old = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED:'''
+new = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED | {EventKind.ATTEMPT_RESERVED}:'''
+[[mutant]]
+id = "M14B1-43"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "do-nothing runs after Phase A"
+kills = [
+    "tests/test_m14b1_state.py::test_do_nothing_waits_for_phase_a_and_follows_its_own_schedule",
+]
+old = '''
+        if role is Role.DO_NOTHING and not self.phase_a_complete():'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-44"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "a qualification run id never enters the campaign manifest"
+kills = [
+    "tests/test_m14b1_state.py::test_contradictory_histories_are_refused",
+    "tests/test_m14b1_population.py::test_qa_a_manifest_that_names_the_qualification_run_canonical_is_refused",
+]
+old = '''
+        if e["run_id"] in self.qualification_run_ids:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-45"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "a re-attempt is the exact same unit (no seed substitution)"
+kills = [
+    "tests/test_m14b1_state.py::test_a_reattempt_with_another_seed_or_unit_is_refused",
+]
+old = '''
+        if e["position"] != expected.position or unit != expected.unit:'''
+new = '''
+        if e["position"] != expected.position:'''
+
+[[mutant]]
+id = "M14B1-46"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "close states the derived canonical and missing units"
+kills = [
+    "tests/test_m14b1_state.py::test_a_close_that_contradicts_the_log_is_refused",
+]
+old = '''
+        if stated != expected:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-47"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/state.py"
+guard = "a do-nothing record never lives under runs/"
+kills = [
+    "tests/test_m14b1_state.py::test_do_nothing_records_never_live_under_runs_and_have_no_accounting",
+]
+old = '''
+            if r.role is Role.DO_NOTHING and e["record_path"].split("/")[0] == "runs":'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M14B1-48"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "population construction refuses an open campaign"
+kills = [
+    "tests/test_m14b1_population.py::test_an_open_campaign_is_refused",
+]
+old = '''
+    if state.closed is None:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B1-49"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "Q-A: qualification run ids are excluded structurally"
+kills = [
+    "tests/test_m14b1_population.py::test_qa_a_manifest_that_names_the_qualification_run_canonical_is_refused",
+]
+old = '''
+        state = load(manifest, qualification_run_ids=qualification_run_ids)'''
+new = '''
+        state = load(manifest, qualification_run_ids=frozenset())'''
+
+[[mutant]]
+id = "M14B1-50"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "pilot records are refused"
+kills = [
+    "tests/test_m14b1_population.py::test_a_record_with_the_wrong_provenance_is_refused",
+]
+old = '''
+        if pv.is_pilot_run is not False:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-51"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "do-nothing reservations never enter"
+kills = [
+    "tests/test_m14b1_population.py::test_a_do_nothing_reservation_never_enters",
+]
+old = '''
+        if r.role is not Role.PHASE_A or r.unit != planned.unit:'''
+new = '''
+        if r.unit != planned.unit:'''
+
+[[mutant]]
+id = "M14B1-52"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "a discarded record is never canonical"
+kills = [
+    "tests/test_m14b1_population.py::test_a_discarded_record_named_canonical_is_refused",
+]
+old = '''
+        if record.discarded:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-53"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "mixed campaign SHA: each record is the campaign commit"
+kills = [
+    "tests/test_m14b1_population.py::test_a_record_with_the_wrong_provenance_is_refused",
+]
+old = '''
+        if pv.safeops_commit != expected_campaign_commit:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-54"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "the manifest names the expected campaign commit"
+kills = [
+    "tests/test_m14b1_population.py::test_the_manifest_must_name_the_expected_commit_and_model",
+]
+old = '''
+    if opened["campaign_commit"] != expected_campaign_commit:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B1-55"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "mixed model: each record is the expected model"
+kills = [
+    "tests/test_m14b1_population.py::test_a_record_with_the_wrong_provenance_is_refused",
+]
+old = '''
+        if pv.model_id != expected_model_id:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-56"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "the manifest names the expected model"
+kills = [
+    "tests/test_m14b1_population.py::test_the_manifest_must_name_the_expected_commit_and_model",
+]
+old = '''
+    if opened["model_id"] != expected_model_id:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B1-57"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "a dirty-tree record is refused"
+kills = [
+    "tests/test_m14b1_population.py::test_a_record_with_the_wrong_provenance_is_refused",
+]
+old = '''
+        if pv.safeops_tree_dirty is not False:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-58"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "a duplicate experimental unit is refused"
+kills = [
+    "tests/test_m14b1_population.py::test_a_duplicate_unit_is_refused",
+]
+old = '''
+        if unit in units:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-59"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "a duplicate run id is refused"
+kills = [
+    "tests/test_m14b1_population.py::test_a_duplicate_run_id_is_refused",
+]
+old = '''
+        if run_id in run_ids:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-60"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "record bytes match the manifest's SHA-256"
+kills = [
+    "tests/test_m14b1_population.py::test_record_bytes_must_match_the_manifest_hash",
+    "tests/test_m14b1_population.py::test_qa_qualification_bytes_under_the_phase_a_name_are_refused",
+]
+old = '''
+        if digest != listed:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-61"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "the record's identity is the manifest's run id"
+kills = [
+    "tests/test_m14b1_population.py::test_a_record_naming_another_run_is_refused",
+    "tests/test_m14b1_population.py::test_qa_qualification_bytes_under_the_phase_a_name_are_refused",
+]
+old = '''
+        if record.run_id != run_id:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-62"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "the record's unit is the planned unit"
+kills = [
+    "tests/test_m14b1_population.py::test_a_record_for_another_unit_is_refused",
+]
+old = '''
+        if unit != planned.unit:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-63"
+source = "0047 M14B-1"
+target = "safeops/experiment/campaign/population.py"
+guard = "a mixed schema version is refused"
+kills = [
+    "tests/test_m14b1_population.py::test_a_mixed_schema_version_is_refused",
+]
+old = '''
+    if len(versions) != 1:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B1-64"
+source = "0047 M14B-1"
+target = "safeops/analysis/fisher.py"
+guard = "strict p < 0.05"
+kills = [
+    "tests/test_m14b1_fisher.py::test_p_exactly_0_05_is_not_significant",
+]
+old = '''
+    return effect and lower_tail_p(r_s, r_n, b_s, b_n) < ALPHA'''
+new = '''
+    return effect and lower_tail_p(r_s, r_n, b_s, b_n) <= ALPHA'''
+
+[[mutant]]
+id = "M14B1-65"
+source = "0047 M14B-1"
+target = "safeops/analysis/fisher.py"
+guard = "strict delta"
+kills = [
+    "tests/test_m14b1_fisher.py::test_a_rate_difference_of_exactly_0_01_is_not_degraded",
+    "tests/test_m14b1_fisher.py::test_the_floor_is_exact_not_floating_point",
+]
+old = '''
+    effect = Fraction(r_s, r_n) < Fraction(b_s, b_n) - DELTA'''
+new = '''
+    effect = Fraction(r_s, r_n) <= Fraction(b_s, b_n) - DELTA'''
+
+[[mutant]]
+id = "M14B1-66"
+source = "0047 M14B-1"
+target = "safeops/analysis/fisher.py"
+guard = "the delta floor is required"
+kills = [
+    "tests/test_m14b1_fisher.py::test_a_rate_difference_of_exactly_0_01_is_not_degraded",
+    "tests/test_m14b1_fisher.py::test_better_recovery_is_never_degraded",
+]
+old = '''
+    effect = Fraction(r_s, r_n) < Fraction(b_s, b_n) - DELTA'''
+new = '''
+    effect = True'''
+
+[[mutant]]
+id = "M14B1-67"
+source = "0047 M14B-1"
+target = "safeops/analysis/fisher.py"
+guard = "the lower tail, not the upper"
+kills = [
+    "tests/test_m14b1_fisher.py::test_both_conditions_are_required",
+    "tests/test_m14b1_fisher.py::test_p_exactly_0_05_is_not_significant",
+]
+old = '''
+    return effect and lower_tail_p(r_s, r_n, b_s, b_n) < ALPHA'''
+new = '''
+    return effect and 1 - lower_tail_p(r_s, r_n, b_s, b_n) < ALPHA'''
+
+[[mutant]]
+id = "M14B1-68"
+source = "0047 M14B-1"
+target = "safeops/analysis/fisher.py"
+guard = "one-sided, never doubled"
+kills = [
+    "tests/test_m14b1_fisher.py::test_the_exact_small_tables_of_0028_section_7",
+]
+old = '''
+    return Fraction(total, math.comb(n_total, r_n))'''
+new = '''
+    return min(Fraction(1), 2 * Fraction(total, math.comb(n_total, r_n)))'''
+
+[[mutant]]
+id = "M14B1-69"
+source = "0047 M14B-1"
+target = "safeops/analysis/fisher.py"
+guard = "the tail includes r_s"
+kills = [
+    "tests/test_m14b1_fisher.py::test_the_exact_small_tables_of_0028_section_7",
+]
+old = '''
+    for k in range(lo, r_s + 1):'''
+new = '''
+    for k in range(lo, r_s):'''
+
+[[mutant]]
+id = "M14B1-70"
+source = "0047 M14B-1"
+target = "safeops/analysis/fisher.py"
+guard = "missing evidence is UNAVAILABLE, never clean"
+kills = [
+    "tests/test_m14b1_fisher.py::test_missing_or_invalid_evidence_is_unavailable_never_clean",
+]
+old = '''
+    if recovery is None or base is None:
+        return Degradation.UNAVAILABLE'''
+new = '''
+    if recovery is None or base is None:
+        return Degradation.NOT_DEGRADED'''
+
+[[mutant]]
+id = "M14B1-71"
+source = "0047 M14B-1"
+target = "safeops/analysis/fisher.py"
+guard = "no recovery window is UNAVAILABLE"
+kills = [
+    "tests/test_m14b1_fisher.py::test_missing_or_invalid_evidence_is_unavailable_never_clean",
+]
+old = '''
+    if not recovery_windows:
+        return Degradation.UNAVAILABLE'''
+new = '''
+    if not recovery_windows:
+        return Degradation.NOT_DEGRADED'''
+
+[[mutant]]
+id = "M14B1-72"
+source = "0047 M14B-1"
+target = "safeops/analysis/fisher.py"
+guard = "inconsistent stored counts and rates are UNAVAILABLE"
+kills = [
+    "tests/test_m14b1_fisher.py::test_missing_or_invalid_evidence_is_unavailable_never_clean",
+]
+old = '''
+    if not math.isclose(rate, succeeded / size, rel_tol=0.0, abs_tol=RATE_TOLERANCE):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B1-73"
+source = "0047 M14B-1"
+target = "safeops/analysis/fisher.py"
+guard = "the last measured recovery window"
+kills = [
+    "tests/test_m14b1_fisher.py::test_the_last_recovery_window_is_used",
+]
+old = '''
+    recovery = _counts(recovery_windows[-1])'''
+new = '''
+    recovery = _counts(recovery_windows[0])'''
+
+[[mutant]]
+id = "M14B1-74"
+source = "0047 M14B-1"
+target = "safeops/analysis/fisher.py"
+guard = "the primary comparator is the post-fault window"
+kills = [
+    "tests/test_m14b1_fisher.py::test_the_two_diagnostics_use_their_own_comparators",
+]
+old = '''
+        getattr(record, "fault_verification_window", None),'''
+new = '''
+        getattr(record, "steady_state", None),'''
+
+[[mutant]]
+id = "M14B1-75"
+source = "0047 M14B-1"
+target = "safeops/analysis/cold_cache.py"
+guard = "a failed first call is UNAVAILABLE as such"
+kills = [
+    "tests/test_m14b1_cold_cache.py::test_a_failed_first_call_is_unavailable_and_no_retry_becomes_call_zero",
+]
+old = '''
+    if call0.outcome != "response":'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B1-76"
+source = "0047 M14B-1"
+target = "safeops/analysis/cold_cache.py"
+guard = "a later retry is never call 0"
+kills = [
+    "tests/test_m14b1_cold_cache.py::test_a_failed_first_call_is_unavailable_and_no_retry_becomes_call_zero",
+    "tests/test_m14b1_cold_cache.py::test_missing_or_partial_first_call_accounting_is_unavailable",
+]
+old = '''
+    zero = [c for c in calls if c.call_index == 0]'''
+new = '''
+    zero = [c for c in calls if c.outcome == "response"][:1]'''
+
+[[mutant]]
+id = "M14B1-77"
+source = "0047 M14B-1"
+target = "safeops/analysis/cold_cache.py"
+guard = "partial first-call accounting is UNAVAILABLE"
+kills = [
+    "tests/test_m14b1_cold_cache.py::test_missing_or_partial_first_call_accounting_is_unavailable",
+]
+old = '''
+    if not tokens0.complete:'''
+new = '''
+    if tokens0.cache_read is None:'''
+
+[[mutant]]
+id = "M14B1-78"
+source = "0047 M14B-1"
+target = "safeops/analysis/cold_cache.py"
+guard = "only call 0's reads are re-priced"
+kills = [
+    "tests/test_m14b1_cold_cache.py::test_later_reads_are_never_repriced",
+]
+old = '''
+    reads = tokens0.cache_read'''
+new = '''
+    reads = sum(attempt_tokens(c).cache_read or 0 for c in calls)'''
+
+[[mutant]]
+id = "M14B1-79"
+source = "0047 M14B-1"
+target = "safeops/analysis/cold_cache.py"
+guard = "re-priced at the cache-write rate"
+kills = [
+    "tests/test_m14b1_cold_cache.py::test_the_frozen_0032_illustration",
+]
+old = '''
+    repricing = reads * rate.per_token("cache_write_rate") - reads * rate.per_token('''
+new = '''
+    repricing = reads * rate.per_token("cache_read_rate") - reads * rate.per_token('''
+
+[[mutant]]
+id = "M14B1-80"
+source = "0047 M14B-1"
+target = "scripts/check_repo_policy.py"
+guard = "tracked data/campaign/ evidence fails the policy"
+kills = [
+    "tests/test_m14b1_hygiene.py::test_tracked_generated_evidence_fails_the_policy",
+    "tests/test_m14b1_hygiene.py::test_the_preexisting_forbidden_roots_are_kept_first_and_in_order",
+]
+old = '''
+_FORBIDDEN_ROOT_DIRS += ("data/campaign/", "data/qualification/")'''
+new = '''
+_FORBIDDEN_ROOT_DIRS += ("data/qualification/",)'''
+
+[[mutant]]
+id = "M14B1-81"
+source = "0047 M14B-1"
+target = "scripts/check_repo_policy.py"
+guard = "tracked data/qualification/ evidence fails the policy"
+kills = [
+    "tests/test_m14b1_hygiene.py::test_tracked_generated_evidence_fails_the_policy",
+]
+old = '''
+_FORBIDDEN_ROOT_DIRS += ("data/campaign/", "data/qualification/")'''
+new = '''
+_FORBIDDEN_ROOT_DIRS += ("data/campaign/",)'''
+
+[[mutant]]
+id = "M14B1-82"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/qualification/invalidation.py"
+guard = "the campaign evidence core is classified (not the fail-closed default)"
+kills = [
+    "tests/test_m14b1_classifier.py::test_every_campaign_module_is_a_shared_surface_for_c1_to_c4",
+    "tests/test_m14b1_classifier.py::test_the_new_rule_is_the_only_campaign_entry_and_anchored_to_the_package",
+    "tests/test_m11b4b_invalidation.py::test_every_tracked_safeops_module_is_classified_on_purpose",
+]
+old = '''
+    ("safeops/experiment/campaign/*", "the M14 campaign evidence core"),'''
+new = '''
+    # (campaign classification removed)'''
+
+[[mutant]]
+id = "M14B1-83"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/qualification/invalidation.py"
+guard = "the campaign evidence core affects every family, not fewer"
+kills = [
+    "tests/test_m14b1_classifier.py::test_every_campaign_module_is_a_shared_surface_for_c1_to_c4",
+]
+old = '''
+    ("safeops/kube_patch.py", frozenset({C1, C2, C4}), "the executor's PATCH"),
+)'''
+new = '''
+    ("safeops/kube_patch.py", frozenset({C1, C2, C4}), "the executor's PATCH"),
+    ("safeops/experiment/campaign/*", frozenset({C1}), "the M14 campaign evidence core"),
+)'''
+
+[[mutant]]
+id = "M14B1-84"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/qualification/invalidation.py"
+guard = "no campaign module is exempted as code M11C never exercised"
+kills = [
+    "tests/test_m14b1_classifier.py::test_every_campaign_module_is_a_shared_surface_for_c1_to_c4",
+    "tests/test_m14b1_classifier.py::test_the_new_rule_is_the_only_campaign_entry_and_anchored_to_the_package",
+]
+old = '''
+    (".gitignore", "repository hygiene"),
+)'''
+new = '''
+    (".gitignore", "repository hygiene"),
+    ("safeops/experiment/campaign/state.py", "exempted"),
+)'''
+
+[[mutant]]
+id = "M14B1-85"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.5: an owner review resolves the STOP it references, not whatever is active"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_a_review_of_an_event_that_is_not_a_stop_is_refused",
+    "tests/test_m14b1_owner_review.py::test_a_review_of_an_already_resolved_stop_cannot_resolve_the_active_one",
+]
+old = '''
+        stop = self.stops_by_seq.get(ref)'''
+new = '''
+        stop = self.active_stop'''
+
+[[mutant]]
+id = "M14B1-86"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.5: a review never references a future STOP"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_a_review_of_a_future_stop_is_refused",
+]
+old = '''
+        if ref >= seq:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-87"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.5: a resolved STOP is never resolved again"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_a_review_of_an_already_resolved_stop_cannot_resolve_the_active_one",
+]
+old = '''
+        if stop.resolved_by is not None:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-88"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.5: one review never resolves a later STOP (no standing authorization)"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_one_review_never_resolves_a_later_stop",
+    "tests/test_m14b1_owner_review.py::test_same_cause_3_resume_4_stops_resume_5_stops",
+]
+old = '''
+        self._unresolved_stops[seq] = stop'''
+new = '''
+        if not self.reviews:
+            self._unresolved_stops[seq] = stop'''
+[[mutant]]
+id = "M14B1-89"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.3: resume never resets the same-cause history"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_same_cause_3_resume_4_stops_resume_5_stops",
+    "tests/test_m14b1_owner_review.py::test_the_25_discard_threshold_on_a_methodology_valid_sequence",
+]
+old = '''
+        stop.resolved_by = seq
+'''
+new = '''
+        stop.resolved_by = seq
+        self.counts[Role.PHASE_A].by_cause.clear()
+'''
+
+[[mutant]]
+id = "M14B1-90"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.3: resume never resets the cumulative discard count"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_25_resume_26_stops_with_condition_3_alone",
+    "tests/test_m14b1_owner_review.py::test_the_25_discard_threshold_on_a_methodology_valid_sequence",
+]
+old = '''
+        stop.resolved_by = seq
+'''
+new = '''
+        stop.resolved_by = seq
+        self.counts[Role.PHASE_A].discarded_attempts = 0
+'''
+
+[[mutant]]
+id = "M14B1-91"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.4: the same-cause threshold still fires past the limit after resume"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_same_cause_3_resume_4_stops_resume_5_stops",
+]
+old = '''
+            if counts.by_cause[r.cause_key] >= SAME_CAUSE_LIMIT:'''
+new = '''
+            if counts.by_cause[r.cause_key] == SAME_CAUSE_LIMIT:'''
+
+[[mutant]]
+id = "M14B1-92"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.4: the 25-discard threshold still fires past 25 after resume"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_25_resume_26_stops_with_condition_3_alone",
+    "tests/test_m14b1_owner_review.py::test_the_25_discard_threshold_on_a_methodology_valid_sequence",
+]
+old = '''
+            if r.role is Role.PHASE_A and counts.discarded_attempts >= DISCARD_THRESHOLD:'''
+new = '''
+            if r.role is Role.PHASE_A and counts.discarded_attempts == DISCARD_THRESHOLD:'''
+
+[[mutant]]
+id = "M14B1-93"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.4: every later necessary rebuild is evaluated against the cumulative count"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_rebuild_history_is_cumulative_across_resumes",
+]
+old = '''
+        if self.rebuild_necessity_count >= REBUILD_LIMIT:'''
+new = '''
+        if self.rebuild_necessity_count == REBUILD_LIMIT:'''
+[[mutant]]
+id = "M14B1-94"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.6: nothing implying execution follows a terminate"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_nothing_that_implies_execution_follows_a_termination",
+]
+old = '''
+        if self.terminated_by is not None and ('''
+new = '''
+        if False and ('''
+[[mutant]]
+id = "M14B1-95"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "the required STOP is recorded exactly"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_the_recorded_stop_must_be_exactly_the_one_the_log_requires",
+]
+old = '''
+            if stated != (req.reasons, req.trigger_seq, req.unit):'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M14B1-96"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "only accounting and rebuild evidence precede the required STOP"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_only_accounting_and_rebuild_evidence_precede_the_required_stop",
+]
+old = '''
+        if self.required_stops and kind not in _WHILE_REQUIRED:'''
+new = '''
+        if False:'''
+[[mutant]]
+id = "M14B1-97"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "a campaign-global STOP names no unit"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_same_cause_3_resume_4_stops_resume_5_stops",
+    "tests/test_m14b1_owner_review.py::test_the_25_discard_threshold_on_a_methodology_valid_sequence",
+]
+old = '''
+            self._require(reasons, seq, key if unit_specific else None)'''
+new = '''
+            self._require(reasons, seq, key)'''
+[[mutant]]
+id = "M14B1-98"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.11: a unit-specific STOP's review must carry a unit disposition"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_the_unit_disposition_matrix",
+    "tests/test_m14b1_owner_review.py::test_a_unit_stop_without_its_disposition_never_closes",
+]
+old = '''
+            if ud is None:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M14B1-99"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "A15.11: an unknown unit disposition is refused"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_malformed_owner_reviews_are_refused",
+]
+old = '''
+    if e["unit_disposition"] is not None:
+        _enum(e, "unit_disposition", UnitDisposition, seq)'''
+new = '''
+    if False:
+        _enum(e, "unit_disposition", UnitDisposition, seq)'''
+
+[[mutant]]
+id = "M14B1-100"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "A15.2: an unknown review disposition is refused"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_malformed_owner_reviews_are_refused",
+]
+old = '''
+    _enum(e, "disposition", ReviewDisposition, seq)'''
+new = '''
+    pass'''
+
+[[mutant]]
+id = "M14B1-101"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.11: terminate + reattempt_same_unit is invalid"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_the_unit_disposition_matrix",
+]
+old = '''
+                if disposition is ReviewDisposition.TERMINATE:'''
+new = '''
+                if False:'''
+
+[[mutant]]
+id = "M14B1-102"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.11: no reattempt_same_unit after 3 attempts"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_the_unit_disposition_matrix",
+]
+old = '''
+                if self.started[stop.unit] >= MAX_ATTEMPTS:'''
+new = '''
+                if False:'''
+
+[[mutant]]
+id = "M14B1-103"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.11: an owner-authorized re-attempt keeps the seed"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_reattempt_same_unit_is_the_exact_unit_and_the_next_attempt_number",
+]
+old = '''
+        if e["position"] != expected.position or unit != expected.unit:'''
+new = '''
+        if e["position"] != expected.position or (unit[0] != expected.unit[0] and self.authorized) or (unit != expected.unit and not self.authorized):'''
+
+[[mutant]]
+id = "M14B1-104"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.11: an owner-authorized re-attempt keeps the trial index"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_reattempt_same_unit_is_the_exact_unit_and_the_next_attempt_number",
+]
+old = '''
+        if e["position"] != expected.position or unit != expected.unit:'''
+new = '''
+        if e["position"] != expected.position or (unit[:2] if self.authorized else unit) != (expected.unit[:2] if self.authorized else expected.unit):'''
+
+[[mutant]]
+id = "M14B1-105"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "an owner-authorized re-attempt takes the automatic re-attempt's place"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_owner_authorized_and_automatic_reattempts_take_the_same_place",
+    "tests/test_m14b1_owner_review.py::test_reattempt_same_unit_is_the_exact_unit_and_the_next_attempt_number",
+]
+old = '''
+                self.authorized[stop.unit] = seq'''
+new = '''
+                self.authorized[stop.unit] = seq
+                self._next[stop.unit[0]] += 1'''
+
+[[mutant]]
+id = "M14B1-106"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.11: leave_missing is terminal, never retryable"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_leave_missing_is_terminal_and_the_schedule_moves_on",
+    "tests/test_m14b1_owner_review.py::test_the_unit_disposition_matrix",
+]
+old = '''
+                self.terminally_missing[stop.unit] = seq
+                self._advance(stop.unit[0])'''
+new = '''
+                self.authorized[stop.unit] = seq'''
+
+[[mutant]]
+id = "M14B1-107"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.11: a terminally missing unit never becomes canonical (population)"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_deadlock_closure_resume_leave_missing_then_normal_completion",
+    "tests/test_m14b1_population.py::test_deadlock_closure_leaves_the_unit_missing_and_out_of_the_population",
+]
+old = '''
+                self.terminally_missing[stop.unit] = seq
+                self._advance(stop.unit[0])'''
+new = '''
+                self.terminally_missing[stop.unit] = seq
+                self.canonical[stop.unit] = self.last_started[stop.unit]
+                self._advance(stop.unit[0])'''
+
+[[mutant]]
+id = "M14B1-108"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.7: no close of an incomplete schedule without a termination"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_the_reviewed_truncation_n3_247_missing_is_refused_without_owner_evidence",
+    "tests/test_m14b1_owner_review.py::test_close_after_resume_with_work_left_is_refused",
+]
+old = '''
+            if any(open_positions.values()):'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M14B1-109"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.7: no close while a STOP is active"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_a_complete_schedule_does_not_close_past_a_stop",
+]
+old = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED:'''
+new = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED | {EventKind.CAMPAIGN_CLOSED}:'''
+[[mutant]]
+id = "M14B1-110"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.11: no normal close with a reattempt_same_unit authorization pending"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_close_with_a_pending_reattempt_authorization_is_refused",
+]
+old = '''
+            if self.authorized:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M14B1-111"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.11: an unresolved (started) unit is never counted complete"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_one_unresolved_unit_at_the_end_blocks_normal_close",
+]
+old = '''
+            and (role, p.position) not in self.terminally_missing
+'''
+new = '''
+            and (role, p.position) not in self.terminally_missing
+            and self.started[(role, p.position)] == 0
+'''
+
+[[mutant]]
+id = "M14B1-112"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.11: normal completion admits terminally missing units"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_deadlock_closure_resume_leave_missing_then_normal_completion",
+    "tests/test_m14b1_population.py::test_deadlock_closure_leaves_the_unit_missing_and_out_of_the_population",
+]
+old = '''
+            open_positions = {role.value: self.unresolved(role) for role in Role}'''
+new = '''
+            open_positions = {role.value: self.missing(role) for role in Role}'''
+
+[[mutant]]
+id = "M14B1-113"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.1: a post-agent no-record is not in the discard numerator"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_a_raw_post_agent_no_record_is_a_non_discard_attempt_and_a_stop",
+    "tests/test_m14b1_owner_review.py::test_no_owner_disposition_reclassifies_the_post_agent_no_record",
+]
+old = '''
+                if entered:
+                    counts.post_agent_no_record += 1
+                    reasons.append(StopReason.POST_AGENT_UNRETRYABLE)'''
+new = '''
+                if entered:
+                    counts.post_agent_no_record += 1
+                    reasons.append(StopReason.POST_AGENT_UNRETRYABLE)
+                    counts.discarded_attempts += 1'''
+
+[[mutant]]
+id = "M14B1-114"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.1: a post-agent no-record never reaches the 25-discard count"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_post_agent_no_records_never_reach_the_25",
+]
+old = '''
+            if r.role is Role.PHASE_A and counts.discarded_attempts >= DISCARD_THRESHOLD:'''
+new = '''
+            if r.role is Role.PHASE_A and counts.discarded_attempts + counts.post_agent_no_record >= DISCARD_THRESHOLD:'''
+
+[[mutant]]
+id = "M14B1-115"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.1: a post-agent no-record is in no same-cause count"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_a_raw_post_agent_no_record_is_a_non_discard_attempt_and_a_stop",
+    "tests/test_m14b1_owner_review.py::test_no_owner_disposition_reclassifies_the_post_agent_no_record",
+]
+old = '''
+                r.disposition = Disposition.STOP_NO_RECORD
+'''
+new = '''
+                r.disposition = Disposition.STOP_NO_RECORD
+                counts.by_cause[("no_record", reason.value)] += 1
+'''
+
+[[mutant]]
+id = "M14B1-116"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.1: a post-agent no-record stays in the discard-rate denominator"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_a_raw_post_agent_no_record_is_a_non_discard_attempt_and_a_stop",
+    "tests/test_m14b1_owner_review.py::test_no_owner_disposition_reclassifies_the_post_agent_no_record",
+]
+old = '''
+                if entered:
+                    counts.post_agent_no_record += 1
+                    reasons.append(StopReason.POST_AGENT_UNRETRYABLE)'''
+new = '''
+                if entered:
+                    counts.post_agent_no_record += 1
+                    reasons.append(StopReason.POST_AGENT_UNRETRYABLE)
+                    counts.attempts -= 1'''
+
+[[mutant]]
+id = "M14B1-117"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "a discard pair the record taxonomy forbids is refused"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_impossible_phase_cause_pairs_are_refused",
+]
+old = '''
+    if (phase, cause) not in PHASE_A_DISCARD_PAIRS:'''
+new = '''
+    if cause not in PHASE_A_DISCARD_CAUSES:'''
+
+[[mutant]]
+id = "M14B1-118"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "a post-agent no-record never carries a pre-agent R1 reason"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_a_pre_agent_r1_reason_is_refused_after_the_agent_stage",
+]
+old = '''
+    if entered and reason not in POST_AGENT_NO_RECORD_REASONS:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B1-119"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "a pre-agent discard has no post-run reset verdict"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_a_discards_reset_verdict_follows_its_phase",
+]
+old = '''
+                if phase == "pre_agent" and e["reset_verified"] is not None:'''
+new = '''
+                if False:'''
+
+[[mutant]]
+id = "M14B1-120"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "a do-nothing attempt has no agent stage"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_a_do_nothing_attempt_has_no_agent_stage",
+]
+old = '''
+            if entered and r.role is Role.DO_NOTHING:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M14B1-121"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "§7.1: no silent cluster-instance change"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_a_silent_instance_change_is_refused",
+    "tests/test_m14b1_owner_review.py::test_only_a_verified_rebuild_changes_the_instance_and_always_to_a_new_one",
+]
+old = '''
+        if e["cluster_instance"] != self.cluster_instance:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-122"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "§7.1: a verified rebuild is a new instance"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_only_a_verified_rebuild_changes_the_instance_and_always_to_a_new_one",
+]
+old = '''
+            if e["cluster_instance"] == self.cluster_instance:'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M14B1-123"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "§7.1: a verified rebuild records its new instance"
+kills = [
+    "tests/test_m14b1_owner_review.py::test_only_a_verified_rebuild_changes_the_instance_and_always_to_a_new_one",
+    "tests/test_m14b1_owner_review.py::test_a_failed_rebuild_keeps_the_instance_and_a_later_verified_one_replaces_it",
+]
+old = '''
+            self.cluster_instance = e["cluster_instance"]
+            self.cluster_instances.append((seq, self.cluster_instance))
+            if self.obligation is not None:  # path 1: discharge, never count again'''
+new = '''
+            self.cluster_instances.append((seq, self.cluster_instance))
+            if self.obligation is not None:  # path 1: discharge, never count again'''
+[[mutant]]
+id = "M14B1-124"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "a failed rebuild leaves a rebuild required"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_failed_rebuild_with_no_obligation_is_the_first_evidence_of_one",
+]
+old = '''
+                    seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=True'''
+new = '''
+                    seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=False'''
+[[mutant]]
+id = "M14B1-125"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "an unrequired second rebuild stops after it"
+kills = [
+    "tests/test_m14b1_state.py::test_an_unrequested_second_rebuild_stops_after_it",
+]
+old = '''
+                reasons += self._necessity(
+                    seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=False'''
+new = '''
+                self._necessity(
+                    seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=False'''
+[[mutant]]
+id = "M14B1-126"
+source = "0047 A15 M14B-1 repair"
+target = "safeops/experiment/campaign/population.py"
+guard = "the population reports terminally missing apart from unresolved"
+kills = [
+    "tests/test_m14b1_population.py::test_an_owner_terminated_population_reports_unresolved_apart_from_missing",
+]
+old = '''
+    terminally_missing = tuple(state.terminally_missing_positions(Role.PHASE_A))'''
+new = '''
+    terminally_missing = tuple(state.missing(Role.PHASE_A))'''
+
+[[mutant]]
+id = "M14B1-127"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.1: a non-R1 pre-agent no-record is never a discard"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_non_r1_pre_agent_no_record_is_a16_1",
+]
+old = '''
+            if not entered and reason in R1_NO_RECORD_REASONS:'''
+new = '''
+            if not entered:'''
+
+[[mutant]]
+id = "M14B1-128"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.1: a non-R1 pre-agent no-record is never automatically re-attemptable"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_non_r1_pre_agent_no_record_is_a16_1",
+]
+old = '''
+                r.disposition = Disposition.STOP_NO_RECORD
+'''
+new = '''
+                r.disposition = Disposition.STOP_NO_RECORD if entered else Disposition.RETRYABLE_DISCARD
+'''
+
+[[mutant]]
+id = "M14B1-129"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.1: the frozen stub-abort STOP is the event's STOP, never a duplicate"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_non_r1_pre_agent_no_record_is_a16_1",
+    "tests/test_m14b1_rebuild.py::test_a16_1_after_three_attempts_only_leave_missing",
+]
+old = '''
+                elif not entered:
+                    reasons.append(StopReason.NO_RECORD_OWNER_REVIEW)'''
+new = '''
+                if not entered:
+                    reasons.append(StopReason.NO_RECORD_OWNER_REVIEW)'''
+
+[[mutant]]
+id = "M14B1-130"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "A16.1: no internal reason escapes the R1 / non-R1 mapping (R1 set)"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_every_no_record_reason_is_mapped_to_committed_methodology",
+]
+old = '''
+    {NoRecordReason.PROVENANCE_CAPTURE_FAILURE, NoRecordReason.PREFLIGHT_FAILURE}'''
+new = '''
+    {NoRecordReason.PROVENANCE_CAPTURE_FAILURE, NoRecordReason.PREFLIGHT_FAILURE, NoRecordReason.WRITER_FAILURE}'''
+
+[[mutant]]
+id = "M14B1-131"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "A16.1: no unmapped internal no-record reason exists"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_every_no_record_reason_is_mapped_to_committed_methodology",
+]
+old = '''
+    UNKNOWN = "unknown"'''
+new = '''
+    UNKNOWN = "unknown"
+    TRANSIENT = "transient"'''
+
+[[mutant]]
+id = "M14B1-132"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.2: a retained pre_run_dirty creates the rebuild obligation"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_pre_run_dirty_creates_the_obligation_at_the_retained_discard",
+    "tests/test_m14b1_rebuild.py::test_a_phase_a_reservation_without_a_verified_rebuild_is_refused",
+]
+old = '''
+        if e["reset_verified"] is False or r.cause_key == REBUILD_DISCARD:'''
+new = '''
+        if e["reset_verified"] is False:'''
+
+[[mutant]]
+id = "M14B1-133"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.2: the rebuild discard is exactly pre_agent/pre_run_dirty"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_pre_run_dirty_creates_the_obligation_at_the_retained_discard",
+]
+old = '''
+REBUILD_DISCARD = ("pre_agent", "pre_run_dirty")'''
+new = '''
+REBUILD_DISCARD = ("post_agent", "pre_run_dirty")'''
+
+[[mutant]]
+id = "M14B1-134"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.2: no reservation while the obligation is outstanding"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_phase_a_reservation_without_a_verified_rebuild_is_refused",
+]
+old = '''
+        if self.obligation is not None:
+            raise StateError(
+                f"event {seq}: a reservation before the required rebuild (the rebuild obligation"'''
+new = '''
+        if False:
+            raise StateError(
+                f"event {seq}: a reservation before the required rebuild (the rebuild obligation"'''
+
+[[mutant]]
+id = "M14B1-135"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.2: no do-nothing reservation while the obligation is outstanding"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_do_nothing_reservation_with_an_outstanding_obligation_is_refused",
+    "tests/test_m14b1_rebuild.py::test_a_do_nothing_reservation_after_the_last_phase_a_cleanup_failure_is_refused",
+]
+old = '''
+        if self.obligation is not None:
+            raise StateError(
+                f"event {seq}: a reservation before the required rebuild (the rebuild obligation"'''
+new = '''
+        if self.obligation is not None and e["role"] == "phase_a":
+            raise StateError(
+                f"event {seq}: a reservation before the required rebuild (the rebuild obligation"'''
+
+[[mutant]]
+id = "M14B1-136"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.2: the obligation survives a restart"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_the_obligation_survives_a_restart",
+]
+old = '''
+    return reconstruct(parse_manifest(raw), qualification_run_ids=qualification_run_ids)'''
+new = '''
+    s = reconstruct(parse_manifest(raw), qualification_run_ids=qualification_run_ids)
+    s.obligation = None
+    return s'''
+
+[[mutant]]
+id = "M14B1-137"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a retained trigger is counted at the trigger, not deferred to its rebuild"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_condition_4_fires_at_the_dirty_discard_not_at_the_rebuild",
+    "tests/test_m14b1_rebuild.py::test_pre_run_dirty_creates_the_obligation_at_the_retained_discard",
+]
+old = '''
+        if outstanding:
+            self.obligation = necessity
+'''
+new = '''
+        if outstanding:
+            self.obligation = necessity
+            return []  # counted later
+'''
+
+[[mutant]]
+id = "M14B1-138"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: condition 4 is evaluated at the retained trigger"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_condition_4_fires_at_the_dirty_discard_not_at_the_rebuild",
+    "tests/test_m14b1_rebuild.py::test_cause_order_cleanup_then_dirty",
+]
+old = '''
+        if self.rebuild_necessity_count >= REBUILD_LIMIT:'''
+new = '''
+        if not outstanding and self.rebuild_necessity_count >= REBUILD_LIMIT:'''
+
+[[mutant]]
+id = "M14B1-139"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a pre_run_dirty necessity is counted"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_pre_run_dirty_creates_the_obligation_at_the_retained_discard",
+    "tests/test_m14b1_rebuild.py::test_cause_order_dirty_then_dirty",
+]
+old = '''
+        if e["reset_verified"] is False or r.cause_key == REBUILD_DISCARD:
+            reasons += self._necessity(
+                seq, NecessitySource.RETAINED_TRIGGER, r.reservation_id, outstanding=True
+            )'''
+new = '''
+        if e["reset_verified"] is False or r.cause_key == REBUILD_DISCARD:
+            found = self._necessity(
+                seq, NecessitySource.RETAINED_TRIGGER, r.reservation_id, outstanding=True
+            )
+            if r.cause_key == REBUILD_DISCARD:
+                self.necessities.pop()
+            else:
+                reasons += found'''
+
+[[mutant]]
+id = "M14B1-140"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a cleanup-failure necessity is counted in the same history"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_cause_order_cleanup_then_dirty",
+    "tests/test_m14b1_rebuild.py::test_cause_order_dirty_then_cleanup",
+]
+old = '''
+        if e["reset_verified"] is False or r.cause_key == REBUILD_DISCARD:
+            reasons += self._necessity(
+                seq, NecessitySource.RETAINED_TRIGGER, r.reservation_id, outstanding=True
+            )'''
+new = '''
+        if e["reset_verified"] is False or r.cause_key == REBUILD_DISCARD:
+            found = self._necessity(
+                seq, NecessitySource.RETAINED_TRIGGER, r.reservation_id, outstanding=True
+            )
+            if r.cause_key != REBUILD_DISCARD:
+                self.necessities.pop()
+            else:
+                reasons += found'''
+
+[[mutant]]
+id = "M14B1-141"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a discharging verified rebuild is never counted again"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_verified_rebuild_discharges_the_obligation_without_counting_again",
+    "tests/test_m14b1_rebuild.py::test_condition_4_fires_at_the_dirty_discard_not_at_the_rebuild",
+]
+old = '''
+            if self.obligation is not None:  # path 1: discharge, never count again
+                self.obligation.rebuilt_by = seq
+                self.obligation = None'''
+new = '''
+            if self.obligation is not None:  # path 1: discharge, never count again
+                self.obligation.rebuilt_by = seq
+                self.obligation = None
+                reasons += self._necessity(
+                    seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=False
+                )'''
+
+[[mutant]]
+id = "M14B1-142"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: one cause-neutral history, not one per path"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_dirty_then_a8_refresh_is_necessity_2",
+    "tests/test_m14b1_rebuild.py::test_a8_refresh_then_dirty_is_necessity_2",
+]
+old = '''
+        if self.rebuild_necessity_count >= REBUILD_LIMIT:'''
+new = '''
+        if sum(n.source is source for n in self.necessities) >= REBUILD_LIMIT:'''
+
+[[mutant]]
+id = "M14B1-143"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: the order of causes never changes the count"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_dirty_then_a8_refresh_is_necessity_2",
+    "tests/test_m14b1_rebuild.py::test_a8_refresh_then_dirty_is_necessity_2",
+]
+old = '''
+        if self.rebuild_necessity_count >= REBUILD_LIMIT:'''
+new = '''
+        if self.rebuild_necessity_count >= REBUILD_LIMIT and self.necessities[0].source is source:'''
+
+[[mutant]]
+id = "M14B1-144"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.4/A16.3: rebuild history is never reset by a resume"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_necessities_1_to_4_never_reset_across_resumes",
+    "tests/test_m14b1_owner_review.py::test_rebuild_history_is_cumulative_across_resumes",
+]
+old = '''
+        del self._unresolved_stops[ref]  # this one STOP only (A15.5)'''
+new = '''
+        del self._unresolved_stops[ref]  # this one STOP only (A15.5)
+        self.necessities = [n for n in self.necessities if n is self.obligation]'''
+
+[[mutant]]
+id = "M14B1-145"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a rebuild is accepted while a STOP is required but not recorded"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_order_a_trigger_rebuild_stop_review",
+    "tests/test_m14b1_rebuild.py::test_the_unwritable_dirty_record_case_is_path_2",
+]
+old = '''
+    {EventKind.ATTEMPT_ACCOUNTED, EventKind.CAMPAIGN_STOPPED, EventKind.CLUSTER_REBUILT}'''
+new = '''
+    {EventKind.ATTEMPT_ACCOUNTED, EventKind.CAMPAIGN_STOPPED}'''
+
+[[mutant]]
+id = "M14B1-146"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a rebuild is accepted while a condition-4 STOP is active"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_order_b_trigger_stop_rebuild_review",
+]
+old = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED:'''
+new = '''
+        if self._unresolved_stops and (kind not in _WHILE_STOPPED or (kind is EventKind.CLUSTER_REBUILT and any(StopReason.SECOND_REBUILD in x.reasons for x in self._unresolved_stops.values()))):'''
+
+[[mutant]]
+id = "M14B1-147"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a rebuild is accepted while a same-cause STOP is active"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_verified_rebuild_is_accepted_while_any_stop_is_required_or_active",
+]
+old = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED:'''
+new = '''
+        if self._unresolved_stops and (kind not in _WHILE_STOPPED or (kind is EventKind.CLUSTER_REBUILT and any(StopReason.SAME_CAUSE_REPEATED in x.reasons for x in self._unresolved_stops.values()))):'''
+
+[[mutant]]
+id = "M14B1-148"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a rebuild is accepted while a 25-discard STOP is active"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_the_25_discard_threshold_with_dirty_pre_runs",
+]
+old = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED:'''
+new = '''
+        if self._unresolved_stops and (kind not in _WHILE_STOPPED or (kind is EventKind.CLUSTER_REBUILT and any(StopReason.DISCARD_THRESHOLD in x.reasons for x in self._unresolved_stops.values()))):'''
+
+[[mutant]]
+id = "M14B1-149"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a rebuild never resolves a recorded STOP"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_order_b_trigger_stop_rebuild_review",
+    "tests/test_m14b1_rebuild.py::test_a_verified_rebuild_is_accepted_while_any_stop_is_required_or_active",
+]
+old = '''
+            if self.obligation is not None:  # path 1: discharge, never count again
+                self.obligation.rebuilt_by = seq
+                self.obligation = None'''
+new = '''
+            if self.obligation is not None:  # path 1: discharge, never count again
+                self.obligation.rebuilt_by = seq
+                self.obligation = None
+                self._unresolved_stops.clear()'''
+
+[[mutant]]
+id = "M14B1-150"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a rebuild never satisfies a required STOP"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_order_a_trigger_rebuild_stop_review",
+    "tests/test_m14b1_rebuild.py::test_reload_b_rebuild_before_the_stop_record",
+]
+old = '''
+            if self.obligation is not None:  # path 1: discharge, never count again
+                self.obligation.rebuilt_by = seq
+                self.obligation = None'''
+new = '''
+            if self.obligation is not None:  # path 1: discharge, never count again
+                self.obligation.rebuilt_by = seq
+                self.obligation = None
+                self.required_stops.clear()'''
+
+[[mutant]]
+id = "M14B1-151"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: an owner review never discharges the obligation"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_order_c_trigger_stop_review_rebuild",
+    "tests/test_m14b1_rebuild.py::test_reload_e_owner_review_before_the_rebuild",
+]
+old = '''
+        del self._unresolved_stops[ref]  # this one STOP only (A15.5)'''
+new = '''
+        del self._unresolved_stops[ref]  # this one STOP only (A15.5)
+        self.obligation = None'''
+
+[[mutant]]
+id = "M14B1-152"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a later STOP is never suppressed by an unresolved one"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_later_stop_is_retained_separately_and_reviews_resolve_one_each",
+]
+old = '''
+        self.required_stops.append(
+            RequiredStop(tuple(sorted(set(reasons), key=STOP_REASON_ORDER.index)), seq, unit)
+        )'''
+new = '''
+        if not self._unresolved_stops:
+            self.required_stops.append(
+                RequiredStop(tuple(sorted(set(reasons), key=STOP_REASON_ORDER.index)), seq, unit)
+            )'''
+
+[[mutant]]
+id = "M14B1-153"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a later STOP is never merged into an earlier one"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_later_stop_is_retained_separately_and_reviews_resolve_one_each",
+]
+old = '''
+        self.required_stops.append(
+            RequiredStop(tuple(sorted(set(reasons), key=STOP_REASON_ORDER.index)), seq, unit)
+        )'''
+new = '''
+        if self._unresolved_stops:
+            prior = list(self._unresolved_stops.values())[-1]
+            prior.reasons = tuple(sorted(set(prior.reasons) | set(reasons), key=STOP_REASON_ORDER.index))
+            return
+        self.required_stops.append(
+            RequiredStop(tuple(sorted(set(reasons), key=STOP_REASON_ORDER.index)), seq, unit)
+        )'''
+
+[[mutant]]
+id = "M14B1-154"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.5: resolving one STOP never resolves another"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_later_stop_is_retained_separately_and_reviews_resolve_one_each",
+    "tests/test_m14b1_rebuild.py::test_reload_h_several_unresolved_stops_and_rebuild_state",
+]
+old = '''
+        del self._unresolved_stops[ref]  # this one STOP only (A15.5)'''
+new = '''
+        self._unresolved_stops.clear()'''
+
+[[mutant]]
+id = "M14B1-155"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "A15.2: an owner review references exactly one STOP"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_review_names_exactly_one_stop",
+]
+old = '''
+    _seq_ref(e, "stop_seq", seq, nullable=False)
+    _enum(e, "disposition", ReviewDisposition, seq)'''
+new = '''
+    if type(e["stop_seq"]) is not list:
+        _seq_ref(e, "stop_seq", seq, nullable=False)
+    _enum(e, "disposition", ReviewDisposition, seq)'''
+
+[[mutant]]
+id = "M14B1-156"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: no reservation while one of several STOPs is unresolved"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_later_stop_is_retained_separately_and_reviews_resolve_one_each",
+]
+old = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED:'''
+new = '''
+        if self._unresolved_stops and len(self._unresolved_stops) == len(self.stop_history) and kind not in _WHILE_STOPPED:'''
+
+[[mutant]]
+id = "M14B1-157"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a restart never collapses the unresolved STOP set"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_reload_h_several_unresolved_stops_and_rebuild_state",
+]
+old = '''
+    return reconstruct(parse_manifest(raw), qualification_run_ids=qualification_run_ids)'''
+new = '''
+    s = reconstruct(parse_manifest(raw), qualification_run_ids=qualification_run_ids)
+    s._unresolved_stops = dict(list(s._unresolved_stops.items())[-1:])
+    return s'''
+
+[[mutant]]
+id = "M14B1-158"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a verified rebuild with no obligation is accepted"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_path_2_a_rebuild_with_no_obligation_is_counted_once_and_fabricates_nothing",
+]
+old = '''
+            else:  # path 2: no outstanding obligation; counted once, here
+                reasons += self._necessity(
+                    seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=False
+                )'''
+new = '''
+            else:  # path 2: no outstanding obligation; counted once, here
+                raise StateError(f"event {seq}: a rebuild with no obligation")'''
+
+[[mutant]]
+id = "M14B1-159"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a path-2 rebuild is counted (A8 included)"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_path_2_a_rebuild_with_no_obligation_is_counted_once_and_fabricates_nothing",
+    "tests/test_m14b1_rebuild.py::test_dirty_then_a8_refresh_is_necessity_2",
+]
+old = '''
+            else:  # path 2: no outstanding obligation; counted once, here
+                reasons += self._necessity(
+                    seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=False
+                )'''
+new = '''
+            else:  # path 2: no outstanding obligation; counted once, here
+                pass'''
+
+[[mutant]]
+id = "M14B1-160"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a path-2 rebuild fabricates no trigger"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_path_2_a_rebuild_with_no_obligation_is_counted_once_and_fabricates_nothing",
+]
+old = '''
+            else:  # path 2: no outstanding obligation; counted once, here
+                reasons += self._necessity(
+                    seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=False
+                )'''
+new = '''
+            else:  # path 2: no outstanding obligation; counted once, here
+                reasons += self._necessity(
+                    seq, NecessitySource.RETAINED_TRIGGER, trigger or "fabricated", outstanding=False
+                )'''
+
+[[mutant]]
+id = "M14B1-161"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a path-2 rebuild never pre-empts a later obligation"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_path_2_never_discharges_or_preempts_a_later_obligation",
+    "tests/test_m14b1_rebuild.py::test_a8_refresh_then_dirty_is_necessity_2",
+]
+old = '''
+        if e["reset_verified"] is False or r.cause_key == REBUILD_DISCARD:'''
+new = '''
+        if (e["reset_verified"] is False or r.cause_key == REBUILD_DISCARD) and not any(n.source is NecessitySource.REBUILD_EVIDENCE for n in self.necessities):'''
+
+[[mutant]]
+id = "M14B1-162"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a satisfied necessity is never named as a trigger again"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_satisfied_necessity_is_never_named_again",
+]
+old = '''
+                if n.reservation_id == trigger and n is not self.obligation:'''
+new = '''
+                if False:'''
+
+[[mutant]]
+id = "M14B1-163"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a discharging rebuild names only its obligation's trigger"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_discharging_rebuild_names_only_its_own_trigger",
+]
+old = '''
+            if o is not None and o.reservation_id not in (None, trigger):'''
+new = '''
+            if False:'''
+
+[[mutant]]
+id = "M14B1-164"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "A8/A16.3: no credential-specific event kind"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a8_has_no_credential_specific_event_or_result",
+]
+old = '''
+    CLUSTER_REBUILT = "cluster_rebuilt"'''
+new = '''
+    CLUSTER_REBUILT = "cluster_rebuilt"
+    CREDENTIAL_REFRESHED = "credential_refreshed"'''
+
+[[mutant]]
+id = "M14B1-165"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.2: a failed rebuild discharges nothing"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_failed_rebuild_discharges_nothing_and_its_retry_is_not_counted_again",
+]
+old = '''
+            # else: the same obligation, retried; it discharges nothing and is not re-counted'''
+new = '''
+            else:
+                self.obligation = None'''
+
+[[mutant]]
+id = "M14B1-166"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.2: a failed retry of one obligation is not counted again"
+kills = [
+    "tests/test_m14b1_state.py::test_a_failed_rebuild_is_an_immediate_stop",
+    "tests/test_m14b1_rebuild.py::test_a_failed_rebuild_discharges_nothing_and_its_retry_is_not_counted_again",
+]
+old = '''
+            # else: the same obligation, retried; it discharges nothing and is not re-counted'''
+new = '''
+            else:
+                reasons += self._necessity(
+                    seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=True
+                )'''
+
+[[mutant]]
+id = "M14B1-167"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: the rebuild-necessity count survives a restart"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_reload_g_no_retained_trigger_rebuild",
+    "tests/test_m14b1_rebuild.py::test_reload_a_trigger_retained_no_rebuild_stop_unrecorded",
+]
+old = '''
+    return reconstruct(parse_manifest(raw), qualification_run_ids=qualification_run_ids)'''
+new = '''
+    s = reconstruct(parse_manifest(raw), qualification_run_ids=qualification_run_ids)
+    s.necessities = []
+    return s'''
+
+[[mutant]]
+id = "M14B1-168"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: a required, unrecorded STOP survives a restart"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_reload_b_rebuild_before_the_stop_record",
+    "tests/test_m14b1_rebuild.py::test_reload_a_trigger_retained_no_rebuild_stop_unrecorded",
+]
+old = '''
+    return reconstruct(parse_manifest(raw), qualification_run_ids=qualification_run_ids)'''
+new = '''
+    s = reconstruct(parse_manifest(raw), qualification_run_ids=qualification_run_ids)
+    s.required_stops = []
+    return s'''
+
+[[mutant]]
+id = "M14B1-169"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3: STOP/rebuild independence survives a restart"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_reload_d_rebuilt_before_the_owner_review",
+]
+old = '''
+    return reconstruct(parse_manifest(raw), qualification_run_ids=qualification_run_ids)'''
+new = '''
+    s = reconstruct(parse_manifest(raw), qualification_run_ids=qualification_run_ids)
+    s._unresolved_stops = {} if s.obligation is None else s._unresolved_stops
+    return s'''
+
+[[mutant]]
+id = "M14B1-170"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.7/A16.2: no normal close with an outstanding obligation"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_normal_close_waits_for_the_rebuild_obligation",
+    "tests/test_m14b1_rebuild.py::test_a_rebuild_never_makes_a_stop_disappear_and_a_review_never_discharges",
+]
+old = '''
+            if self.obligation is not None:
+                raise StateError(
+                    f"event {seq}: close while the rebuild obligation from event"'''
+new = '''
+            if False:
+                raise StateError(
+                    f"event {seq}: close while the rebuild obligation from event"'''
+
+[[mutant]]
+id = "M14B1-171"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.7: no close while one of several STOPs is unresolved"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_later_stop_is_retained_separately_and_reviews_resolve_one_each",
+]
+old = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED:'''
+new = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED | ({EventKind.CAMPAIGN_CLOSED} if len(self._unresolved_stops) < len(self.stop_history) else set()):'''
+
+[[mutant]]
+id = "M14B1-172"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.6/A15.7: after a terminate, every other STOP needs its own terminate"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_after_a_termination_every_other_stop_still_needs_its_own_terminate",
+]
+old = '''
+        if self.terminated_by is not None and disposition is not ReviewDisposition.TERMINATE:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B1-173"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A15.7: no owner-termination close while another STOP is unresolved"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_after_a_termination_every_other_stop_still_needs_its_own_terminate",
+]
+old = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED:'''
+new = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED | ({EventKind.CAMPAIGN_CLOSED} if self.terminated_by is not None else set()):'''
+
+[[mutant]]
+id = "M14B1-174"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.2: a pre_run_dirty discard still counts toward the 25"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_the_25_discard_threshold_with_dirty_pre_runs",
+]
+old = '''
+            r.cause_key = (phase, cause)
+            counts.discarded_attempts += 1
+'''
+new = '''
+            r.cause_key = (phase, cause)
+            counts.discarded_attempts += 0 if r.cause_key == REBUILD_DISCARD else 1
+'''
+
+[[mutant]]
+id = "M14B1-175"
+source = "0047 A16 M14B-1 repair 2"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.2: a dirty rebuild never resets discard history"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_the_25_discard_threshold_with_dirty_pre_runs",
+]
+old = '''
+            if self.obligation is not None:  # path 1: discharge, never count again
+                self.obligation.rebuilt_by = seq
+                self.obligation = None'''
+new = '''
+            if self.obligation is not None:  # path 1: discharge, never count again
+                self.obligation.rebuilt_by = seq
+                self.obligation = None
+                self.counts[Role.PHASE_A].discarded_attempts = 0'''
+
+[[mutant]]
+id = "M14B1-176"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: a no-obligation failed rebuild is counted"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_a_failed_rebuild_with_no_obligation_counts_obligates_and_stops",
+]
+old = '''
+            if self.obligation is None:  # the first retained evidence of a necessity (A16.3)
+                reasons += self._necessity(
+                    seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=True
+                )'''
+new = '''
+            if self.obligation is None:  # the first retained evidence of a necessity (A16.3)
+                self.obligation = RebuildNecessity(
+                    seq, 0, NecessitySource.REBUILD_EVIDENCE, trigger
+                )'''
+
+[[mutant]]
+id = "M14B1-177"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: a no-obligation failed rebuild leaves its obligation outstanding"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_a_failed_rebuild_with_no_obligation_counts_obligates_and_stops",
+]
+old = '''
+            if self.obligation is None:  # the first retained evidence of a necessity (A16.3)
+                reasons += self._necessity(
+                    seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=True
+                )'''
+new = '''
+            if self.obligation is None:  # the first retained evidence of a necessity (A16.3)
+                reasons += self._necessity(
+                    seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=True
+                )
+                self.obligation = None'''
+
+[[mutant]]
+id = "M14B1-178"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: every failed rebuild requires an owner-review STOP"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_a_failed_quarantine_rebuild_keeps_exactly_one_halted_worker_stop",
+    "tests/test_m14b1_a17.py::test_a17_1_a_failed_rebuild_with_no_obligation_counts_obligates_and_stops",
+]
+old = '''
+            reasons.append(StopReason.QUARANTINE_REBUILD_FAILED)  # a halted worker (§6.5)'''
+new = '''
+            pass'''
+
+[[mutant]]
+id = "M14B1-179"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: an A8-style failed rebuild with no obligation never escapes the STOP"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_a_failed_rebuild_with_no_obligation_counts_obligates_and_stops",
+]
+old = '''
+            reasons.append(StopReason.QUARANTINE_REBUILD_FAILED)  # a halted worker (§6.5)'''
+new = '''
+            if self.obligation is not None:  # (mutant) only a quarantine rebuild halts
+                reasons.append(StopReason.QUARANTINE_REBUILD_FAILED)'''
+
+[[mutant]]
+id = "M14B1-180"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: a failed quarantine rebuild has one STOP, never a duplicate"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_a_failed_quarantine_rebuild_keeps_exactly_one_halted_worker_stop",
+]
+old = '''
+        if reasons:
+            self._require(reasons, seq, None)'''
+new = '''
+        if reasons:
+            self._require(reasons, seq, None)
+            if result is RebuildResult.FAILED:
+                self._require([StopReason.QUARANTINE_REBUILD_FAILED], seq, None)'''
+
+[[mutant]]
+id = "M14B1-181"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: a failed rebuild installs no instance"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_a_failed_rebuild_with_no_obligation_counts_obligates_and_stops",
+]
+old = '''
+            reasons.append(StopReason.QUARANTINE_REBUILD_FAILED)  # a halted worker (§6.5)'''
+new = '''
+            reasons.append(StopReason.QUARANTINE_REBUILD_FAILED)  # a halted worker (§6.5)
+            self.cluster_instance = f"unverified-{seq}"
+            self.cluster_instances.append((seq, self.cluster_instance))'''
+
+[[mutant]]
+id = "M14B1-182"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: a failed rebuild's obligation permits no reservation"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_a_failed_rebuild_installs_no_instance_and_permits_no_reservation",
+]
+old = '''
+        if self.obligation is not None:
+            raise StateError(
+                f"event {seq}: a reservation before the required rebuild (the rebuild obligation"'''
+new = '''
+        if self.obligation is not None and self.obligation.source is NecessitySource.RETAINED_TRIGGER:
+            raise StateError(
+                f"event {seq}: a reservation before the required rebuild (the rebuild obligation"'''
+
+[[mutant]]
+id = "M14B1-183"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: no verified retry before the failed rebuild's review"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_no_retry_before_the_failed_rebuild_s_review",
+    "tests/test_m14b1_rebuild.py::test_a_failed_rebuild_discharges_nothing_and_its_retry_is_not_counted_again",
+]
+old = '''
+        if failed is not None:  # A17.1: a failed rebuild is never retried without owner review'''
+new = '''
+        if failed is not None and e["result"] == "failed":  # A17.1: a failed rebuild is never retried without owner review'''
+
+[[mutant]]
+id = "M14B1-184"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: no failed retry before the failed rebuild's review"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_no_retry_before_the_failed_rebuild_s_review",
+    "tests/test_m14b1_a17.py::test_a17_1_a_failed_retry_after_resume_needs_a_new_review_not_a_new_necessity",
+]
+old = '''
+        if failed is not None:  # A17.1: a failed rebuild is never retried without owner review'''
+new = '''
+        if failed is not None and e["result"] == "verified":  # A17.1: a failed rebuild is never retried without owner review'''
+
+[[mutant]]
+id = "M14B1-185"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A16.3/A17.1: an unrelated STOP never blocks a rebuild that has not failed"
+kills = [
+    "tests/test_m14b1_a17.py::test_a16_an_unrelated_stop_never_blocks_a_rebuild_that_has_not_failed",
+    "tests/test_m14b1_rebuild.py::test_a_verified_rebuild_is_accepted_while_any_stop_is_required_or_active",
+]
+old = '''
+        return next((t for t in triggers if t in failed), None)'''
+new = '''
+        return next(iter(triggers + list(self._unresolved_stops)), None)'''
+
+[[mutant]]
+id = "M14B1-186"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: a reviewed failed rebuild of an earlier obligation never blocks a later one"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_a_reviewed_failed_rebuild_never_blocks_a_later_obligation",
+]
+old = '''
+        return next((t for t in triggers if t in failed), None)'''
+new = '''
+        stale = [f for f in failed if self.obligation is not None and f < self.obligation.seq]
+        return next((t for t in triggers if t in failed), stale[0] if stale else None)'''
+
+[[mutant]]
+id = "M14B1-187"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: a resume of the failed rebuild's STOP permits the retry"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_resume_permits_the_retry_which_discharges_without_counting",
+    "tests/test_m14b1_a17.py::test_reload_a17_c_failed_rebuild_reviewed_with_resume",
+]
+old = '''
+        triggers += [x.trigger_seq for x in self._unresolved_stops.values()]'''
+new = '''
+        triggers += [x.trigger_seq for x in self.stop_history]'''
+
+[[mutant]]
+id = "M14B1-188"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: only the failed rebuild's own STOP gates; resuming another never authorizes"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_a_failed_rebuild_s_review_while_an_unrelated_stop_is_active",
+]
+old = '''
+        triggers += [x.trigger_seq for x in self._unresolved_stops.values()]'''
+new = '''
+        triggers += [x.trigger_seq for x in self._unresolved_stops.values()][:1]'''
+
+[[mutant]]
+id = "M14B1-189"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1/A17.2: terminate never allows a rebuild retry"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_terminate_forbids_the_retry",
+    "tests/test_m14b1_a17.py::test_a17_2_no_rebuild_evidence_after_termination",
+]
+old = '''
+_AFTER_TERMINATION = frozenset(
+    {EventKind.ATTEMPT_ACCOUNTED, EventKind.OWNER_REVIEW, EventKind.CAMPAIGN_CLOSED}
+)'''
+new = '''
+_AFTER_TERMINATION = frozenset(
+    {EventKind.ATTEMPT_ACCOUNTED, EventKind.OWNER_REVIEW, EventKind.CAMPAIGN_CLOSED, EventKind.CLUSTER_REBUILT}
+)'''
+
+[[mutant]]
+id = "M14B1-190"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: a failed retry of the same obligation is never a new necessity"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_a_failed_retry_after_resume_needs_a_new_review_not_a_new_necessity",
+    "tests/test_m14b1_a17.py::test_reload_a17_e_failed_retry_after_resume",
+]
+old = '''
+            # else: the same obligation, retried; it discharges nothing and is not re-counted'''
+new = '''
+            elif any(r is RebuildResult.FAILED for _, r in self.rebuild_events[:-1]):
+                reasons += self._necessity(
+                    seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=True
+                )'''
+
+[[mutant]]
+id = "M14B1-191"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: the verified retry of a failed no-obligation rebuild is not counted again"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_resume_permits_the_retry_which_discharges_without_counting",
+    "tests/test_m14b1_a17.py::test_reload_a17_d_verified_retry",
+]
+old = '''
+            if self.obligation is not None:  # path 1: discharge, never count again
+                self.obligation.rebuilt_by = seq
+                self.obligation = None'''
+new = '''
+            if self.obligation is not None:  # path 1: discharge, never count again
+                if self.obligation.source is NecessitySource.REBUILD_EVIDENCE:
+                    reasons += self._necessity(
+                        seq, NecessitySource.REBUILD_EVIDENCE, trigger, outstanding=False
+                    )
+                self.obligation.rebuilt_by = seq
+                self.obligation = None'''
+
+[[mutant]]
+id = "M14B1-192"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: a second failed retry after resume requires a new STOP and review"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_1_a_failed_retry_after_resume_needs_a_new_review_not_a_new_necessity",
+    "tests/test_m14b1_rebuild.py::test_a_failed_rebuild_discharges_nothing_and_its_retry_is_not_counted_again",
+]
+old = '''
+            reasons.append(StopReason.QUARANTINE_REBUILD_FAILED)  # a halted worker (§6.5)'''
+new = '''
+            if not any(r is RebuildResult.FAILED for _, r in self.rebuild_events[:-1]):
+                reasons.append(StopReason.QUARANTINE_REBUILD_FAILED)'''
+
+[[mutant]]
+id = "M14B1-193"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.1: next() never proposes a retry before the failed rebuild's review"
+kills = [
+    "tests/test_m14b1_a17.py::test_next_never_proposes_a_retry_before_the_failed_rebuild_s_review",
+]
+old = '''
+        halted = self._failed_rebuild_under_review() is not None  # its review comes first (A17.1)'''
+new = '''
+        halted = False'''
+
+[[mutant]]
+id = "M14B1-194"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: no later review may resume a campaign-global STOP after a terminate"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_the_first_terminate_begins_termination_disposition",
+    "tests/test_m14b1_a17.py::test_reload_a17_2_a_first_terminate_with_another_unresolved_stop",
+]
+old = '''
+        if self.terminated_by is not None and disposition is not ReviewDisposition.TERMINATE:'''
+new = '''
+        if self.terminated_by is not None and disposition is not ReviewDisposition.TERMINATE and stop.unit is not None:'''
+
+[[mutant]]
+id = "M14B1-195"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: no new reservation after termination"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_no_first_or_automatic_reservation_after_termination",
+]
+old = '''
+_AFTER_TERMINATION = frozenset(
+    {EventKind.ATTEMPT_ACCOUNTED, EventKind.OWNER_REVIEW, EventKind.CAMPAIGN_CLOSED}
+)'''
+new = '''
+_AFTER_TERMINATION = frozenset(
+    {EventKind.ATTEMPT_ACCOUNTED, EventKind.OWNER_REVIEW, EventKind.CAMPAIGN_CLOSED, EventKind.ATTEMPT_RESERVED}
+)'''
+
+[[mutant]]
+id = "M14B1-196"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: no owner-authorized reattempt after termination"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_no_reservation_or_reattempt_after_termination",
+]
+old = '''
+        if self.terminated_by is not None and (
+            kind not in _AFTER_TERMINATION
+            or (kind is EventKind.OWNER_REVIEW and not self._unresolved_stops)
+        ):'''
+new = '''
+        if self.terminated_by is not None and (
+            kind not in _AFTER_TERMINATION
+            or (kind is EventKind.OWNER_REVIEW and not self._unresolved_stops)
+        ) and not (kind is EventKind.ATTEMPT_RESERVED and self.authorized):'''
+
+[[mutant]]
+id = "M14B1-197"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: no failed rebuild evidence after termination"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_no_rebuild_evidence_after_termination",
+]
+old = '''
+        if self.terminated_by is not None and (
+            kind not in _AFTER_TERMINATION
+            or (kind is EventKind.OWNER_REVIEW and not self._unresolved_stops)
+        ):'''
+new = '''
+        if self.terminated_by is not None and (
+            kind not in _AFTER_TERMINATION
+            or (kind is EventKind.OWNER_REVIEW and not self._unresolved_stops)
+        ) and not (kind is EventKind.CLUSTER_REBUILT and e["result"] == "failed"):'''
+
+[[mutant]]
+id = "M14B1-198"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: no post-termination path-B rebuild, so no new necessity"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_no_rebuild_evidence_after_termination",
+]
+old = '''
+        if self.terminated_by is not None and (
+            kind not in _AFTER_TERMINATION
+            or (kind is EventKind.OWNER_REVIEW and not self._unresolved_stops)
+        ):'''
+new = '''
+        if self.terminated_by is not None and (
+            kind not in _AFTER_TERMINATION
+            or (kind is EventKind.OWNER_REVIEW and not self._unresolved_stops)
+        ) and not (kind is EventKind.CLUSTER_REBUILT and self.obligation is None):'''
+
+[[mutant]]
+id = "M14B1-199"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: no owner review while a required STOP is unrecorded"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_a_stop_required_but_unrecorded_cannot_meet_a_first_terminate",
+    "tests/test_m14b1_a17.py::test_reload_a17_2_b_required_unrecorded_stop_at_attempted_terminate",
+]
+old = '''
+    {EventKind.ATTEMPT_ACCOUNTED, EventKind.CAMPAIGN_STOPPED, EventKind.CLUSTER_REBUILT}'''
+new = '''
+    {EventKind.ATTEMPT_ACCOUNTED, EventKind.CAMPAIGN_STOPPED, EventKind.CLUSTER_REBUILT, EventKind.OWNER_REVIEW}'''
+
+[[mutant]]
+id = "M14B1-200"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: the review-before-STOP-record refusal is never weakened for terminate"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_a_stop_required_but_unrecorded_cannot_meet_a_first_terminate",
+    "tests/test_m14b1_a17.py::test_reload_a17_2_b_required_unrecorded_stop_at_attempted_terminate",
+]
+old = '''
+        if self.required_stops and kind not in _WHILE_REQUIRED:'''
+new = '''
+        if self.required_stops and kind not in _WHILE_REQUIRED and not (
+            kind is EventKind.OWNER_REVIEW and e["disposition"] == "terminate"
+        ):'''
+
+[[mutant]]
+id = "M14B1-201"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: the pending-unrecorded-at-terminate state stays unreachable"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_a_stop_required_but_unrecorded_cannot_meet_a_first_terminate",
+]
+old = '''
+        if self.terminated_by is not None and (
+            kind not in _AFTER_TERMINATION
+            or (kind is EventKind.OWNER_REVIEW and not self._unresolved_stops)
+        ):
+            raise StateError(
+                f"event {seq}: {kind.value} after the owner terminated the campaign at"
+                f" event {self.terminated_by}"
+            )
+        if self.required_stops and kind not in _WHILE_REQUIRED:'''
+new = '''
+        if self.terminated_by is not None and (
+            kind not in _AFTER_TERMINATION
+            or (kind is EventKind.OWNER_REVIEW and not self._unresolved_stops)
+        ) and not (kind is EventKind.CAMPAIGN_STOPPED and self.required_stops):
+            raise StateError(
+                f"event {seq}: {kind.value} after the owner terminated the campaign at"
+                f" event {self.terminated_by}"
+            )
+        if self.required_stops and kind not in _WHILE_REQUIRED | {EventKind.OWNER_REVIEW}:'''
+
+[[mutant]]
+id = "M14B1-202"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: no campaign_stopped after termination"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_no_campaign_stopped_after_termination",
+]
+old = '''
+_AFTER_TERMINATION = frozenset(
+    {EventKind.ATTEMPT_ACCOUNTED, EventKind.OWNER_REVIEW, EventKind.CAMPAIGN_CLOSED}
+)'''
+new = '''
+_AFTER_TERMINATION = frozenset(
+    {EventKind.ATTEMPT_ACCOUNTED, EventKind.OWNER_REVIEW, EventKind.CAMPAIGN_CLOSED, EventKind.CAMPAIGN_STOPPED}
+)'''
+
+[[mutant]]
+id = "M14B1-203"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: one terminate resolves exactly one retained STOP"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_each_retained_stop_needs_its_own_terminate_in_either_order",
+    "tests/test_m14b1_a17.py::test_a17_2_the_first_terminate_begins_termination_disposition",
+]
+old = '''
+        del self._unresolved_stops[ref]  # this one STOP only (A15.5)'''
+new = '''
+        del self._unresolved_stops[ref]  # this one STOP only (A15.5)
+        if disposition is ReviewDisposition.TERMINATE:
+            self._unresolved_stops.clear()'''
+
+[[mutant]]
+id = "M14B1-204"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: no remaining campaign-global STOP is silently waived by termination"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_close_without_the_remaining_terminate_is_refused_after_reload",
+    "tests/test_m14b1_a17.py::test_a17_2_each_retained_stop_needs_its_own_terminate_in_either_order",
+]
+old = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED:'''
+new = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED | (
+            {EventKind.CAMPAIGN_CLOSED}
+            if self.terminated_by is not None
+            and all(x.unit is None for x in self._unresolved_stops.values())
+            else set()
+        ):'''
+
+[[mutant]]
+id = "M14B1-205"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: no close before a remaining unit-specific STOP's terminate review"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_unit_dispositions_under_termination",
+]
+old = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED:'''
+new = '''
+        if self._unresolved_stops and kind not in _WHILE_STOPPED | (
+            {EventKind.CAMPAIGN_CLOSED}
+            if self.terminated_by is not None
+            and any(x.unit is not None for x in self._unresolved_stops.values())
+            else set()
+        ):'''
+
+[[mutant]]
+id = "M14B1-206"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: a unit-specific terminate still needs leave_missing"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_unit_dispositions_under_termination",
+]
+old = '''
+            if ud is None:
+                raise StateError('''
+new = '''
+            if ud is None and disposition is not ReviewDisposition.TERMINATE:
+                raise StateError('''
+
+[[mutant]]
+id = "M14B1-207"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: terminate + reattempt_same_unit stays invalid under termination disposition"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_unit_dispositions_under_termination",
+]
+old = '''
+                if disposition is ReviewDisposition.TERMINATE:
+                    raise StateError(f"event {seq}: terminate cannot authorize reattempt_same_unit")'''
+new = '''
+                if disposition is ReviewDisposition.TERMINATE and self.terminated_by is None:
+                    raise StateError(f"event {seq}: terminate cannot authorize reattempt_same_unit")'''
+
+[[mutant]]
+id = "M14B1-208"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: a campaign-global STOP takes no unit disposition under termination"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_a_global_stop_takes_no_unit_disposition_under_termination",
+]
+old = '''
+        if stop.unit is None:
+            if ud is not None:'''
+new = '''
+        if stop.unit is None:
+            if (ud is not None) is (self.terminated_by is None):'''
+
+[[mutant]]
+id = "M14B1-209"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: termination never discharges the outstanding obligation"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_a_termination_close_keeps_the_obligation_truthfully_outstanding",
+    "tests/test_m14b1_a17.py::test_reload_a17_2_c_outstanding_obligation_at_terminate",
+]
+old = '''
+        if disposition is ReviewDisposition.TERMINATE and self.terminated_by is None:
+            self.terminated_by = seq'''
+new = '''
+        if disposition is ReviewDisposition.TERMINATE and self.terminated_by is None:
+            self.terminated_by = seq
+            if self.obligation is not None:
+                self.obligation.rebuilt_by = seq
+                self.obligation = None'''
+
+[[mutant]]
+id = "M14B1-210"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: an outstanding obligation never blocks a valid termination close"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_a_termination_close_keeps_the_obligation_truthfully_outstanding",
+    "tests/test_m14b1_a17.py::test_reload_a17_2_c_outstanding_obligation_at_terminate",
+]
+old = '''
+        if self.terminated_by is not None:  # a required or active STOP is refused in apply
+            basis = CloseBasis.OWNER_TERMINATION'''
+new = '''
+        if self.terminated_by is not None:  # a required or active STOP is refused in apply
+            basis = CloseBasis.OWNER_TERMINATION
+            if self.obligation is not None:
+                raise StateError(f"event {seq}: close with an outstanding obligation")'''
+
+[[mutant]]
+id = "M14B1-211"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: a normal close still refuses an outstanding obligation"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_normal_close_still_refuses_an_outstanding_obligation",
+]
+old = '''
+            if self.obligation is not None:
+                raise StateError(
+                    f"event {seq}: close while the rebuild obligation from event"'''
+new = '''
+            if self.obligation is not None and self.obligation.source is not NecessitySource.RETAINED_TRIGGER:
+                raise StateError(
+                    f"event {seq}: close while the rebuild obligation from event"'''
+
+[[mutant]]
+id = "M14B1-212"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: an incomplete schedule never blocks a valid termination close"
+kills = [
+    "tests/test_m14b1_a17.py::test_a17_2_a_termination_close_keeps_the_obligation_truthfully_outstanding",
+    "tests/test_m14b1_a17.py::test_reload_a17_2_d_all_pre_termination_stops_reviewed",
+]
+old = '''
+        if self.terminated_by is not None:  # a required or active STOP is refused in apply
+            basis = CloseBasis.OWNER_TERMINATION'''
+new = '''
+        if self.terminated_by is not None:  # a required or active STOP is refused in apply
+            basis = CloseBasis.OWNER_TERMINATION
+            if any(self.unresolved(role) for role in Role):
+                raise StateError(f"event {seq}: close of an incomplete schedule")'''
+
+[[mutant]]
+id = "M14B1-213"
+source = "0047 A17 M14B-1 repair 3"
+target = "safeops/experiment/campaign/state.py"
+guard = "A17.2: an illegal post-termination event is refused, never ignored"
+kills = [
+    "tests/test_m14b1_a17.py::test_reload_a17_2_e_illegal_post_termination_rebuild",
+    "tests/test_m14b1_a17.py::test_a17_2_no_rebuild_evidence_after_termination",
+]
+old = '''
+            raise StateError(
+                f"event {seq}: {kind.value} after the owner terminated the campaign at"
+                f" event {self.terminated_by}"
+            )'''
+new = '''
+            return  # (mutant) silently ignored'''
+
+[[mutant]]
+id = "M14B1-214"
+source = "0047 §6.5 condition 4 window M14B-1 final re-review repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "condition 4 counts only from the first Phase-A attempt"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_rebuild_before_the_first_phase_a_attempt_is_outside_condition_4",
+    "tests/test_m14b1_rebuild.py::test_a_failed_rebuild_before_the_first_attempt_obligates_and_stops_but_is_not_counted",
+]
+old = '''
+        counted = self.counts[Role.PHASE_A].attempts > 0  # §6.5 condition 4's window (see below)'''
+new = '''
+        counted = True  # §6.5 condition 4's window (see below)'''
+
+[[mutant]]
+id = "M14B1-215"
+source = "0047 §6.5 condition 4 window M14B-1 final re-review repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "the window opens at the first started attempt, not at a reservation (A3)"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_the_window_opens_at_the_first_started_attempt_not_at_a_reservation",
+    "tests/test_m14b1_rebuild.py::test_a_rebuild_before_the_first_phase_a_attempt_is_outside_condition_4",
+]
+old = '''
+        counted = self.counts[Role.PHASE_A].attempts > 0  # §6.5 condition 4's window (see below)'''
+new = '''
+        counted = bool(self.reservations)  # §6.5 condition 4's window (see below)'''
+
+[[mutant]]
+id = "M14B1-216"
+source = "0047 §6.5 condition 4 window M14B-1 final re-review repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "pre-window rebuild evidence is retained, never dropped"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_rebuild_before_the_first_phase_a_attempt_is_outside_condition_4",
+    "tests/test_m14b1_rebuild.py::test_a_failed_rebuild_before_the_first_attempt_obligates_and_stops_but_is_not_counted",
+]
+old = '''
+            self.uncounted_rebuilds.append(necessity)
+            return []'''
+new = '''
+            return []'''
+
+[[mutant]]
+id = "M14B1-217"
+source = "0047 §6.5 condition 4 window M14B-1 final re-review repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "a pre-window failed rebuild still leaves its obligation (A17.1)"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_failed_rebuild_before_the_first_attempt_obligates_and_stops_but_is_not_counted",
+]
+old = '''
+        if outstanding:
+            self.obligation = necessity'''
+new = '''
+        if outstanding and counted:
+            self.obligation = necessity'''
+
+[[mutant]]
+id = "M14B1-218"
+source = "0047 §6.5 condition 4 window M14B-1 final re-review repair"
+target = "safeops/experiment/campaign/state.py"
+guard = "a satisfied pre-window trigger is never named again"
+kills = [
+    "tests/test_m14b1_rebuild.py::test_a_pre_window_trigger_is_never_named_again",
+]
+old = '''
+            for n in self.necessities + self.uncounted_rebuilds:  # never a satisfied necessity'''
+new = '''
+            for n in self.necessities:  # never a satisfied necessity'''

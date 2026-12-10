@@ -35,6 +35,8 @@ _ZERO_SHA = re.compile(r"0+")
 # Anchored at the repository root: `reference/` is the root tree only, so
 # docs/decisions/reference-review.md is untouched by it.
 _FORBIDDEN_ROOT_DIRS = ("data/runs/", "data/executor_audit/", ".safeops/", "reference/")
+# Generated M14 campaign and qualification evidence (decision 0047 §7, amendment A10).
+_FORBIDDEN_ROOT_DIRS += ("data/campaign/", "data/qualification/")
 
 Git = Callable[[list[str]], str]
 

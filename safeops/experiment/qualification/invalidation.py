@@ -62,6 +62,9 @@ SHARED_SURFACES: tuple[tuple[str, str], ...] = (
     ("safeops/context.py", "the runtime context harm reads"),
     ("safeops/domain.py", "shared domain types"),
     ("safeops/enums.py", "shared domain types"),
+    # The M14 campaign evidence core (decision 0047; M14B-1): schedules, manifest, state and
+    # population. Shared methodology-critical infrastructure for every family's campaign units.
+    ("safeops/experiment/campaign/*", "the M14 campaign evidence core"),
 )
 
 # §A1: code M11C never exercised. Changes here invalidate nothing by themselves.
