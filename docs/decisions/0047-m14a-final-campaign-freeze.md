@@ -1543,3 +1543,239 @@ A17 resolves exactly:
 It retunes nothing: not the 3-attempt cap, the 25-discard threshold, the same-cause threshold, the rebuild threshold, the fault set, the seed set, `k`, the model, Gate v1, the Fisher rule, the cost formula or the ordering. It does not alter A15 or A16.
 
 No M14 live outcome informed this decision.
+
+## A18 — M14B-2 freeze/admission owner clarifications — 2026-12-09
+
+**Status of this clarification.** Owner clarification recorded 2026-12-09:
+- **After the M14B-2 Phase-1 audit:** the read-only M14B-2 Phase-1 methodology audit (on `42a4256fda247134cb90fe59a8bef5c8c2134c7e`, before any M14B-2 code) found five scientifically meaningful questions that the committed text did not resolve. A18 resolves all five together. The audit's notes are outside the repository and are not authoritative; this clarification is.
+- **Before any outcome:** no Phase-A measurement unit has run, no do-nothing measurement unit has run, no final M14 qualification has run, no final-surface C1–C4 requalification has run, no authoritative `freeze.json` exists, and no provider-backed M14 campaign activity has occurred.
+- **Outcome-blind:** no campaign or qualification result informed it.
+- **No earlier text changed:** it neither rewrites nor alters A15, A16, A17, the M14B-0 owner implementation amendment or any earlier text of this decision. Every earlier byte of this decision is unchanged.
+- **Its own section:** it is a separate top-level section, not part of A15, A16 or A17.
+
+It resolves exactly five questions:
+1. what the provider-capacity check is at each admission (A18.1);
+2. where the authoritative freeze identity is anchored for admission (A18.2);
+3. which existing STOP reason, condition 5 or condition 6, each admission failure records, including in the do-nothing block (A18.3);
+4. when an R6 cost overrun fires its STOP, and how often (A18.4);
+5. whether a refused qualification admission consumes one of the three qualification attempts (A18.5).
+
+A18.6 restates how conditions 5 and 6 combine with A3. A18.7 states the narrow implementation authorization, and A18.8 the standing carry-forwards.
+
+### A18.1. Provider-capacity evidence
+
+**Owner decision (frozen here).** The frozen dedicated-provider capacity requirement of at least **$60** (§12, A9) is a **one-time, retained operational-preflight proof**.
+- It is established before the first provider-backed qualification call.
+- It is bound to the frozen provider identity (A9).
+- The frozen $60 quantity is the configured or authorized dedicated-provider capacity that the retained preflight proves. It is **not** a requirement that the remaining provider-side headroom still be at least $60 at every admission.
+
+At each later qualification or Phase-A admission, §9's "provider budget capacity" check is that:
+1. the retained ≥ $60 capacity proof exists;
+2. it belongs to the frozen provider identity;
+3. the current provider identity still equals the frozen provider identity;
+4. the applicable internal ledger (qualification or Phase A) permits the frozen $0.25 reservation (§12).
+
+No fresh live provider-side capacity or headroom lookup is required at any admission. The provider-side capacity check is operational preflight evidence, not a repeatedly sampled scientific variable.
+
+The ongoing authoritative spending controls stay exactly §12's:
+- the qualification ledger: $1.00;
+- the Phase-A ledger: $50.00;
+- the admission reservation: $0.25.
+
+If the provider later refuses a request because an external provider-side limit is reached, that runtime failure is handled under the already-frozen `provider_failure` semantics (§6.2). It never retroactively changes the retained $60 preflight proof.
+
+M14B-2 makes no live provider-capacity query.
+
+### A18.2. The authoritative freeze anchor in both manifests
+
+**Owner decision (frozen here).** The authoritative final `freeze.json` is created only at the later frozen final-freeze stage (§15.2, §19). It is not created during M14B-2 implementation. At the final-freeze stage:
+1. the authoritative `freeze.json` is created;
+2. its exact SHA-256 is computed from its actual bytes;
+3. that exact SHA-256 is retained in the opening retained evidence of every provider-backed campaign manifest operating under that freeze.
+
+- **The main campaign manifest** retains it as `campaign_opened.freeze_sha256`. That value is the authoritative campaign freeze anchor.
+- **The qualification manifest** introduced and used by M14B-3 retains the same `freeze_sha256` in its opening event.
+
+Qualification and Phase A therefore operate under the same authoritative freeze artifact.
+
+**At every later applicable admission,** the control plane:
+- reads the actual authoritative `freeze.json` used for that admission;
+- recomputes the SHA-256 from that file's bytes;
+- never accepts a caller-supplied hash as proof of freeze identity;
+- compares the recomputed SHA-256 with the SHA-256 retained in the relevant manifest's opening event;
+- requires exact equality.
+
+Where both the main and the qualification manifest values are applicable, they must agree. Any mismatch is §6.5 condition 6 and uses the existing `freeze_or_provenance_mismatch` STOP semantics.
+
+**What is not the anchor.**
+- A separate sibling binding file is not authoritative.
+- Qualification records are not the freeze anchor, because the qualification must already be admitted against the freeze before those records exist.
+
+**Compatibility.**
+- M14B-2 is authorized to make the minimal M14B-1 manifest and state extension needed for `campaign_opened.freeze_sha256` (A18.7).
+- M14B-3 is authorized, and required, to carry the same binding into the qualification manifest's opening event.
+- Historical pre-M14B-2 B1 manifests remain valid. `freeze_sha256` is never fabricated into a historical manifest. The new field is mandatory only for the final M14B-2-controlled M14 path.
+
+This decision:
+- does not create a manifest hash chain;
+- does not change existing B1 manifest semantics beyond the new final-campaign binding;
+- does not resolve the separate, non-blocking B1 manifest-tamper observation (A18.8).
+
+### A18.3. Condition 5 versus condition 6
+
+**Owner decision (frozen here).** The classification follows the frozen section a check belongs to, not informal category names.
+
+**Condition 6: the §9 non-budget admission and provenance checks.** Failures of the frozen §9 admission and provenance checks use `freeze_or_provenance_mismatch` (§6.5, condition 6). Where applicable, this includes:
+- an exact source-SHA mismatch;
+- a required clean-tree or provenance failure;
+- an authoritative freeze-identity mismatch (A18.2);
+- a frozen scientific-surface mismatch;
+- a closure-identity mismatch;
+- an image-lock identity mismatch;
+- a cluster-credential validity or lifetime failure;
+- missing authoritative cluster-credential validity evidence;
+- a credential identity or provenance mismatch, where frozen;
+- a model or provider identity mismatch;
+- a schedule or unit identity mismatch;
+- a topology or configuration mismatch;
+- any other non-budget frozen §9 admission or provenance failure.
+
+§9's credential check refers to the cluster credentials defined by the existing credential methodology (0009; §16; A8), including the reader and executor credentials used for cluster operation. These are distinct from provider billing and capacity evidence (A18.1).
+
+**The credential-lifetime boundary.** A8's requirement of at least **24 hours** of remaining cluster-credential lifetime applies at the admission of the first Phase-A unit. At that admission, the required cluster credentials must be valid, unexpired, and have at least 24 hours of remaining lifetime. At every later applicable admission, they must still be valid and unexpired; the 24-hour minimum is not reimposed. Both failures are condition 6:
+- the first Phase-A admission with less than 24 hours remaining: condition 6;
+- a later admission with expired or invalid credentials: condition 6;
+- a later admission with valid, unexpired credentials but less than 24 hours remaining: not a failure merely because the remaining lifetime is now below 24 hours.
+
+The initial 24-hour requirement is never turned into a rolling 24-hour admission threshold.
+
+**Condition 5: the §12 budget and capacity gate.** Failures of the frozen §12 budget and admission-capacity gate use `admission_or_budget` (§6.5, condition 5). This includes:
+- exhaustion of the $1.00 qualification ledger;
+- exhaustion of the $50.00 Phase-A ledger;
+- inability to reserve the frozen $0.25;
+- a missing or invalid retained dedicated-provider-capacity proof (A18.1);
+- provider capacity below the frozen ≥ $60 preflight requirement;
+- any other §12 budget or capacity-gate failure.
+
+**The do-nothing consequence.** The do-nothing block runs the same applicable non-provider §9 checks (§9: "Do-nothing attempts run the same checks, except the provider ones"), and may therefore trigger condition 6, which §6.7 Reading R4 applies to the do-nothing block. Where the do-nothing path makes no provider-backed request, only these provider-specific checks do not apply:
+- provider capacity;
+- the provider budget reservation.
+
+The §9 cluster-credential validity check still applies to do-nothing admissions, because the do-nothing block still operates on the cluster. A cluster-credential validity failure in the do-nothing block is therefore condition 6, `freeze_or_provenance_mismatch`. Cluster-credential validation is never skipped for do-nothing merely because no provider-backed request is made. The 24-hour A8 threshold remains specifically the pre-first-Phase-A requirement; no separate 24-hour threshold is introduced for do-nothing.
+
+This classification is the interpretation M14B-2 implements.
+
+### A18.4. Cost-overrun STOP timing
+
+**Owner decision (frozen here).** For a provider-backed experimental attempt, when retained authoritative cost evidence first establishes that the attempt's cost is strictly greater than **$0.25**, §6.5 condition 5 (Reading R6) becomes active **at the moment that overrun evidence is retained**. The STOP is not deferred until the next provider-backed admission. An overrun on the final Phase-A attempt is therefore still retained and owner-reviewed before normal campaign close.
+
+For each attempt:
+- the first retained authoritative evidence proving a cost above $0.25 creates one condition-5 STOP requirement;
+- a partial or provisional retained cost observation is sufficient if it already proves the amount is above $0.25 (0033 §A6's PARTIAL rule);
+- a later reconciliation for the same attempt does not create another overrun STOP merely because the amount increases;
+- the rule is one overrun STOP per overrunning attempt;
+- an owner review does not modify the immutable cost evidence;
+- `resume` resolves only that STOP (A15.3, A15.5);
+- `resume` does not reset budget or cost history;
+- the next admission is evaluated afresh;
+- concurrent STOPs remain independent.
+
+**After termination.** If cost evidence is retained only after campaign termination disposition:
+- the truthful cost evidence is retained and reported;
+- no new STOP is created;
+- execution is not reopened.
+
+This follows A17.2's post-termination boundary.
+
+### A18.5. A refused qualification admission does not consume a qualification attempt
+
+**Owner decision (frozen here).** A qualification admission refusal that occurs before the qualification attempt actually starts does not consume one of the frozen maximum of three qualification attempts (§10). A3's distinction between admission (or refusal) and attempt start applies to the qualification as well as to Phase A. Therefore:
+- a refused qualification reservation or admission leaves the qualification attempt count unchanged;
+- the applicable condition-5 or condition-6 STOP may still become required (A18.3, A18.6);
+- the retained STOP must still precede owner review;
+- after a valid owner `resume`, qualification admission is evaluated afresh;
+- only a qualification attempt that reaches the frozen qualification attempt-start boundary consumes one of the three attempts.
+
+A refused qualification admission is never counted as an attempt merely because Q-A has a maximum of three attempts. M14B-3 preserves this rule when it implements qualification execution.
+
+### A18.6. Conditions 5 and 6 together with A3
+
+**Restated for avoidance of doubt.** A condition-5 or condition-6 failure that occurs before `attempt_started` is simultaneously:
+1. an A3 admission refusal, and therefore not an experimental attempt and not a discard; and
+2. a campaign STOP condition requiring the existing B1 STOP and owner-review sequence (A15.2–A15.7, A17.2).
+
+The refusal therefore never:
+- increments the attempt count;
+- increments the discard-rate denominator;
+- increments the discard-rate numerator;
+- increments any same-cause attempt or discard counter;
+- creates a canonical experimental record;
+- consumes the scheduled unit;
+- starts the condition-4 first-attempt window.
+
+But it does require the appropriate existing STOP:
+- the STOP is retained before owner review;
+- an owner review before the retained STOP is invalid;
+- `resume` does not grandfather the failed admission;
+- after `resume`, the next admission evaluates the then-current evidence again.
+
+This rule applies to:
+- the qualification;
+- Phase A;
+- do-nothing, where an applicable condition-6 admission check fails;
+- any later admission path to which the frozen rule applies.
+
+Historical refusal events that predate the new M14B-2-aware refusal representation do not retroactively acquire STOP requirements.
+
+### A18.7. Narrow M14B-1 and M14B-3 implementation authorization
+
+**M14B-2 is authorized to make only the minimal M14B-1 evidence and state extensions necessary for:**
+1. `campaign_opened.freeze_sha256` (A18.2);
+2. persistent condition-5 and condition-6 STOP requirements generated by the new M14B-2-aware refusal codes or events (A18.3, A18.4, A18.6).
+
+**Compatibility requirements:**
+- every B1 history valid before A18 reconstructs with unchanged scientific meaning;
+- historical admission-refusal evidence never acquires retroactive STOP requirements;
+- only the new M14B-2-aware refusal representation or codes introduced for the final campaign path may create the newly persistent condition-5 or condition-6 STOP requirement;
+- existing B1 STOP, owner-review and termination semantics remain authoritative.
+
+**M14B-3 is authorized, and required, to:**
+1. retain the same authoritative `freeze_sha256` in the qualification manifest's opening event (A18.2);
+2. ensure a refused qualification admission does not consume one of the three qualification attempts (A18.5);
+3. derive the trusted qualification run-ID set from the retained qualification manifest, as already carried forward (A17.3).
+
+**A18 does not authorize:**
+- authoritative final-freeze creation now;
+- live provider work;
+- live cluster work;
+- `cluster-up`;
+- qualification execution now;
+- Phase-A execution;
+- do-nothing execution;
+- C1–C4 requalification;
+- a manifest hash-chain redesign;
+- rewriting historical evidence;
+- retroactive modification of B1 records;
+- M14B-3 or M14B-4 execution semantics beyond the narrow authorization above.
+
+The existing manifest-tamper observation remains non-blocking unless a later committed decision explicitly assigns a stronger content-integrity mechanism.
+
+### A18.8. Standing carry-forwards
+
+**The manifest-tamper observation (unchanged).** A state-consistent manual edit of the B1 manifest can still load, because B1 has no cryptographic hash chain. A18 assigns M14B-2 no hash-chain redesign. The authoritative freeze SHA-256 binding (A18.2) protects the identity of `freeze.json`, not the general integrity of the growing campaign manifest.
+
+**M14B-3** still owns:
+- qualification execution;
+- construction of the trusted qualification run-ID set;
+- production of the qualification manifest;
+- enforcement of the maximum of three actual qualification attempts, using A18.5.
+
+**M14B-4** still owns the deferred do-nothing no-record taxonomy and execution semantics. A18.3's requirement that the applicable §9 cluster-credential checks still apply to do-nothing does not settle M14B-4's no-record or retry taxonomy.
+
+**The A7 live proof.** The live proof that the node image identity matches the frozen image digest (A7) remains later operational, final-freeze and bootstrap work. M14B-2 implements only deterministic validation of supplied evidence.
+
+### A18.9. Methodology status
+
+A18 resolves exactly the five M14B-2 Phase-1 questions (A18.1–A18.5), and restates A3's relationship to conditions 5 and 6 (A18.6). It retunes nothing: not the $1.00, $50.00 or $0.25 values, the ≥ $60 capacity requirement, the 24-hour credential margin, the 3-attempt caps, the 25-discard threshold, the same-cause threshold, the rebuild threshold, the fault set, the seed set, `k`, the model, Gate v1, the Fisher rule, the cost formula or the ordering. It does not alter A15, A16 or A17.
+
+No M14 live outcome informed this decision.
