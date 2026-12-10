@@ -17390,3 +17390,1400 @@ old = '''
             for n in self.necessities + self.uncounted_rebuilds:  # never a satisfied necessity'''
 new = '''
             for n in self.necessities:  # never a satisfied necessity'''
+
+# --- M14B-2: the freeze and admission control plane (0047 A18) ---------------------------------
+
+[[mutant]]
+id = "M14B2-1"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a caller-supplied anchor is never the observed freeze identity"
+kills = [
+    "tests/test_m14b2_admission.py::test_any_byte_difference_from_the_anchor_is_condition_6",
+    "tests/test_m14b2_admission.py::test_a_different_valid_freeze_is_condition_6",
+]
+old = '''
+    observed = read.sha256
+    if len(anchors) != 1:'''
+new = '''
+    observed = anchors[0]
+    if len(anchors) != 1:'''
+
+[[mutant]]
+id = "M14B2-2"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/freeze.py"
+guard = "the freeze identity is the SHA-256 of the actual bytes read"
+kills = [
+    "tests/test_m14b2_freeze.py::test_read_freeze_hashes_exactly_the_bytes_it_reads",
+    "tests/test_m14b2_admission.py::test_any_byte_difference_from_the_anchor_is_condition_6",
+]
+old = '''
+    return ReadFreeze(raw=raw, sha256=hashlib.sha256(raw).hexdigest())'''
+new = '''
+    return ReadFreeze(raw=raw, sha256=hashlib.sha256(raw.rstrip()).hexdigest())'''
+
+[[mutant]]
+id = "M14B2-3"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a freeze whose SHA-256 differs from the anchor is refused"
+kills = [
+    "tests/test_m14b2_admission.py::test_a_different_valid_freeze_is_condition_6",
+    "tests/test_m14b2_admission.py::test_replacement_after_an_accepted_admission_is_caught_by_the_next",
+]
+old = '''
+    if observed != anchors[0]:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B2-4"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "the anchor compared is campaign_opened.freeze_sha256"
+kills = [
+    "tests/test_m14b2_admission.py::test_any_byte_difference_from_the_anchor_is_condition_6",
+    "tests/test_m14b2_admission.py::test_a_different_valid_freeze_is_condition_6",
+]
+old = '''
+            anchors=(state.freeze_sha256,),'''
+new = '''
+            anchors=(read_freeze(Path(campaign_dir)).sha256,),'''
+
+[[mutant]]
+id = "M14B2-5"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "reconstruction keeps campaign_opened.freeze_sha256"
+kills = [
+    "tests/test_m14b2_state.py::test_the_anchor_is_optional_and_marks_a_final_campaign_manifest",
+    "tests/test_m14b2_state.py::test_a_b2_refusal_requires_its_stop_and_is_not_an_attempt",
+]
+old = '''
+            self.freeze_sha256 = e.get(FREEZE_ANCHOR_FIELD)'''
+new = '''
+            self.freeze_sha256 = None'''
+
+[[mutant]]
+id = "M14B2-6"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "a malformed freeze anchor is refused"
+kills = [
+    "tests/test_m14b2_state.py::test_a_malformed_anchor_is_refused",
+]
+old = '''
+        if FREEZE_ANCHOR_FIELD in e:
+            _str(e, FREEZE_ANCHOR_FIELD, _HEX64, seq)'''
+new = '''
+        if FREEZE_ANCHOR_FIELD in e:
+            pass'''
+
+[[mutant]]
+id = "M14B2-7"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/freeze.py"
+guard = "a symlink is never read as the freeze"
+kills = [
+    "tests/test_m14b2_freeze.py::test_a_symlinked_freeze_is_refused",
+    "tests/test_m14b2_admission.py::test_a_symlink_to_the_right_bytes_is_still_refused",
+]
+old = '''
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK'''
+new = '''
+    flags = os.O_RDONLY | os.O_NONBLOCK'''
+
+[[mutant]]
+id = "M14B2-8"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/freeze.py"
+guard = "a freeze that changes while it is read is refused"
+kills = [
+    "tests/test_m14b2_freeze.py::test_a_file_changing_while_read_is_refused",
+]
+old = '''
+    if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or len('''
+new = '''
+    if False and len('''
+
+[[mutant]]
+id = "M14B2-9"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/freeze.py"
+guard = "non-canonical bytes of a freeze are refused"
+kills = [
+    "tests/test_m14b2_freeze.py::test_non_canonical_bytes_of_the_same_freeze_are_refused",
+]
+old = '''
+    if again != raw:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B2-10"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/freeze.py"
+guard = "a freeze is only ever of a clean tree"
+kills = [
+    "tests/test_m14b2_freeze.py::test_hostile_freeze_content_fails_closed",
+]
+old = '''
+    if d["tree_clean"] is not True:'''
+new = '''
+    if d["tree_clean"] is None:'''
+
+[[mutant]]
+id = "M14B2-11"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/freeze.py"
+guard = "a freeze's budgets are exactly the frozen §12 strings"
+kills = [
+    "tests/test_m14b2_freeze.py::test_hostile_freeze_content_fails_closed",
+]
+old = '''
+    if type(budgets) is not dict or budgets != FROZEN_BUDGET_STRINGS:'''
+new = '''
+    if type(budgets) is not dict:'''
+
+[[mutant]]
+id = "M14B2-12"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/freeze.py"
+guard = "a freeze image is a digest, never a tag alone"
+kills = [
+    "tests/test_m14b2_freeze.py::test_hostile_freeze_content_fails_closed",
+    "tests/test_m14b2_freeze.py::test_a_missing_malformed_or_incomplete_image_lock_is_an_error",
+]
+old = '''
+        out[ref] = _match(digest, DIGEST, f"{what}[{ref!r}]")'''
+new = '''
+        out[ref] = digest'''
+
+[[mutant]]
+id = "M14B2-13"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/freeze.py"
+guard = "a secret-shaped provider identity is refused"
+kills = [
+    "tests/test_m14b2_freeze.py::test_a_secret_shaped_provider_identity_is_refused",
+]
+old = '''
+    if _SECRET_SHAPED.search(identity):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B2-14"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "cluster credentials are condition 6, never 5"
+kills = [
+    "tests/test_m14b2_admission.py::test_a_credential_failure_is_never_condition_5",
+    "tests/test_m14b2_admission.py::test_the_check_to_condition_map_is_exactly_a18_3",
+]
+old = '''
+    Check.CLUSTER_CREDENTIALS: CONDITION_6,'''
+new = '''
+    Check.CLUSTER_CREDENTIALS: CONDITION_5,'''
+
+[[mutant]]
+id = "M14B2-15"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "provider capacity is condition 5, never 6"
+kills = [
+    "tests/test_m14b2_admission.py::test_capacity_failures_are_condition_5",
+    "tests/test_m14b2_admission.py::test_capacity_failure_is_never_condition_6_and_identity_is_never_condition_5",
+]
+old = '''
+    Check.PROVIDER_CAPACITY: CONDITION_5,'''
+new = '''
+    Check.PROVIDER_CAPACITY: CONDITION_6,'''
+
+[[mutant]]
+id = "M14B2-16"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a provider identity mismatch is condition 6, never 5"
+kills = [
+    "tests/test_m14b2_admission.py::test_each_provenance_mismatch_is_condition_6_only",
+    "tests/test_m14b2_admission.py::test_capacity_failure_is_never_condition_6_and_identity_is_never_condition_5",
+]
+old = '''
+    Check.PROVIDER_IDENTITY: CONDITION_6,'''
+new = '''
+    Check.PROVIDER_IDENTITY: CONDITION_5,'''
+
+[[mutant]]
+id = "M14B2-17"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "do-nothing still checks cluster credentials"
+kills = [
+    "tests/test_m14b2_admission.py::test_do_nothing_checks_cluster_credentials_as_condition_6",
+    "tests/test_m14b2_admission.py::test_a_do_nothing_refusal_is_recorded_with_condition_6",
+]
+old = '''
+            _freeze_checks(req, freeze, sections, fail)
+        _credentials(req, sections, fail)'''
+new = '''
+            _freeze_checks(req, freeze, sections, fail)
+        if req.role in PROVIDER_BACKED:
+            _credentials(req, sections, fail)'''
+
+[[mutant]]
+id = "M14B2-18"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "do-nothing never requires provider capacity"
+kills = [
+    "tests/test_m14b2_admission.py::test_do_nothing_skips_provider_capacity_and_budget",
+]
+old = '''
+    if req.role in PROVIDER_BACKED:
+        _capacity(req, freeze, fail)'''
+new = '''
+    _capacity(req, freeze, fail)
+    if req.role in PROVIDER_BACKED:'''
+
+[[mutant]]
+id = "M14B2-19"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "a condition-6 refusal code requires the condition-6 STOP"
+kills = [
+    "tests/test_m14b2_state.py::test_a_b2_refusal_requires_its_stop_and_is_not_an_attempt",
+    "tests/test_m14b2_flows.py::test_a_refusal_requires_and_records_its_stop_before_any_review",
+]
+old = '''
+    RefusalCode.CONDITION_6: (StopReason.FREEZE_OR_PROVENANCE_MISMATCH,),'''
+new = '''
+    RefusalCode.CONDITION_6: (StopReason.ADMISSION_OR_BUDGET,),'''
+
+[[mutant]]
+id = "M14B2-20"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a condition-5-only refusal records the condition-5 code"
+kills = [
+    "tests/test_m14b2_admission.py::test_the_capacity_proof_boundary_is_60",
+]
+old = '''
+        if reasons == (CONDITION_5,):
+            return RefusalCode.CONDITION_5'''
+new = '''
+        if reasons == (CONDITION_5,):
+            return RefusalCode.CONDITION_6'''
+
+[[mutant]]
+id = "M14B2-21"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "a do-nothing refusal is never condition 5"
+kills = [
+    "tests/test_m14b2_state.py::test_a_do_nothing_refusal_is_condition_6_only",
+]
+old = '''
+        if r.role is Role.DO_NOTHING and StopReason.ADMISSION_OR_BUDGET in reasons:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B2-22"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "before the first Phase-A start, under 24 hours is refused"
+kills = [
+    "tests/test_m14b2_admission.py::test_before_the_first_phase_a_attempt_23h59m59s_is_refused",
+]
+old = '''
+            and c.expires_at - req.now < FIRST_PHASE_A_CREDENTIAL_MINIMUM
+'''
+new = '''
+            and c.expires_at - req.now < FIRST_PHASE_A_CREDENTIAL_MINIMUM - timedelta(seconds=1)
+'''
+
+[[mutant]]
+id = "M14B2-23"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "exactly 24 hours is accepted"
+kills = [
+    "tests/test_m14b2_admission.py::test_before_the_first_phase_a_attempt_exactly_24h_is_accepted",
+    "tests/test_m14b2_flows.py::test_first_start_window_and_credential_boundary_regression",
+]
+old = '''
+            and c.expires_at - req.now < FIRST_PHASE_A_CREDENTIAL_MINIMUM
+'''
+new = '''
+            and c.expires_at - req.now <= FIRST_PHASE_A_CREDENTIAL_MINIMUM
+'''
+
+[[mutant]]
+id = "M14B2-24"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "the A8 margin is exactly 24 hours"
+kills = [
+    "tests/test_m14b2_admission.py::test_before_the_first_phase_a_attempt_23h59m59s_is_refused",
+]
+old = '''
+FIRST_PHASE_A_CREDENTIAL_MINIMUM = timedelta(hours=24)  # A8'''
+new = '''
+FIRST_PHASE_A_CREDENTIAL_MINIMUM = timedelta(hours=23)  # A8'''
+
+[[mutant]]
+id = "M14B2-25"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "a successful admission never ends the 24-hour rule"
+kills = [
+    "tests/test_m14b2_admission.py::test_a_successful_admission_without_a_start_keeps_the_24h_rule",
+    "tests/test_m14b2_admission.py::test_a_successful_admission_is_not_an_attempt_start",
+    "tests/test_m14b2_flows.py::test_first_start_window_and_credential_boundary_regression",
+    "tests/test_m14b2_flows.py::test_a_fresh_process_reconstructs_the_pre_first_attempt_credential_rule",
+]
+old = '''
+        return self.counts[Role.PHASE_A].attempts > 0
+'''
+new = '''
+        return self.counts[Role.PHASE_A].attempts > 0 or any(
+            r.role is Role.PHASE_A and r.stage is not Stage.RESERVED
+            and r.stage is not Stage.ADMISSION_REFUSED
+            for r in self.reservations.values()
+        )
+'''
+
+[[mutant]]
+id = "M14B2-26"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "the first retained Phase-A start ends the 24-hour rule"
+kills = [
+    "tests/test_m14b2_admission.py::test_after_the_first_retained_start_a_valid_credential_below_24h_is_accepted",
+    "tests/test_m14b2_flows.py::test_first_start_window_and_credential_boundary_regression",
+]
+old = '''
+        if role is AdmissionRole.PHASE_A and not state.phase_a_attempt_started'''
+new = '''
+        if role is AdmissionRole.PHASE_A'''
+
+[[mutant]]
+id = "M14B2-27"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "no rolling 24-hour threshold: the rule is the first Phase-A start only"
+kills = [
+    "tests/test_m14b2_admission.py::test_after_the_first_retained_start_a_valid_credential_below_24h_is_accepted",
+    "tests/test_m14b2_admission.py::test_a_qualification_admission_needs_only_valid_unexpired_credentials",
+    "tests/test_m14b2_admission.py::test_do_nothing_skips_provider_capacity_and_budget",
+]
+old = '''
+            req.credential_rule is CredentialRule.FIRST_PHASE_A
+'''
+new = '''
+            req.credential_rule is not None
+'''
+
+[[mutant]]
+id = "M14B2-28"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "an expired credential is refused at every admission"
+kills = [
+    "tests/test_m14b2_admission.py::test_after_the_first_start_an_expired_credential_is_refused",
+    "tests/test_m14b2_admission.py::test_do_nothing_checks_cluster_credentials_as_condition_6",
+]
+old = '''
+        elif req.now >= c.expires_at:'''
+new = '''
+        elif req.now >= c.expires_at and req.credential_rule is CredentialRule.FIRST_PHASE_A:'''
+
+[[mutant]]
+id = "M14B2-29"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "expiry is inclusive: now == expires_at is expired"
+kills = [
+    "tests/test_m14b2_admission.py::test_after_the_first_start_an_expired_credential_is_refused",
+]
+old = '''
+        elif req.now >= c.expires_at:'''
+new = '''
+        elif req.now > c.expires_at:'''
+
+[[mutant]]
+id = "M14B2-30"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a credential not yet issued is refused"
+kills = [
+    "tests/test_m14b2_admission.py::test_malformed_or_contradictory_credential_evidence_is_condition_6",
+]
+old = '''
+        if req.now < c.issued_at:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B2-31"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/evidence.py"
+guard = "a naive or offset timestamp is refused (only the Z form is read as UTC)"
+kills = [
+    "tests/test_m14b2_admission.py::test_malformed_or_contradictory_credential_evidence_is_condition_6",
+]
+old = '''
+    if type(value) is not str or _UTC.fullmatch(value) is None:
+        raise EvidenceError(f"{what} is not a UTC timestamp ending in Z (value not shown)")
+    try:
+        return datetime.fromisoformat(value[:-1]).replace(tzinfo=UTC)'''
+new = '''
+    if type(value) is not str:
+        raise EvidenceError(f"{what} is not a UTC timestamp ending in Z (value not shown)")
+    try:
+        return datetime.fromisoformat(value.removesuffix("Z")).replace(tzinfo=UTC)'''
+
+[[mutant]]
+id = "M14B2-32"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/evidence.py"
+guard = "every bootstrap-issued credential needs validity evidence"
+kills = [
+    "tests/test_m14b2_admission.py::test_malformed_or_contradictory_credential_evidence_is_condition_6",
+]
+old = '''
+    missing = sorted(set(CLUSTER_CREDENTIALS) - set(out))
+    if missing:'''
+new = '''
+    missing = sorted(set(CLUSTER_CREDENTIALS) - set(out))
+    if missing and False:'''
+
+[[mutant]]
+id = "M14B2-33"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/money.py"
+guard = "the capacity floor is $60.00"
+kills = [
+    "tests/test_m14b2_admission.py::test_the_capacity_proof_boundary_is_60",
+    "tests/test_m14b2_money.py::test_capacity_is_at_least_60",
+]
+old = '''
+PROVIDER_CAPACITY_MIN_USD = Decimal("60.00")'''
+new = '''
+PROVIDER_CAPACITY_MIN_USD = Decimal("59.99")'''
+
+[[mutant]]
+id = "M14B2-34"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/money.py"
+guard = "exactly $60.00 suffices"
+kills = [
+    "tests/test_m14b2_admission.py::test_the_capacity_proof_boundary_is_60",
+    "tests/test_m14b2_money.py::test_capacity_is_at_least_60",
+]
+old = '''
+    return capacity >= PROVIDER_CAPACITY_MIN_USD'''
+new = '''
+    return capacity > PROVIDER_CAPACITY_MIN_USD'''
+
+[[mutant]]
+id = "M14B2-35"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "capacity is the retained proof, never remaining headroom"
+kills = [
+    "tests/test_m14b2_admission.py::test_capacity_is_the_retained_proof_not_remaining_headroom",
+]
+old = '''
+    if not capacity_sufficient(proof.capacity_usd):'''
+new = '''
+    if not capacity_sufficient(proof.capacity_usd - (req.ledger.spent if req.ledger else 0)):'''
+
+[[mutant]]
+id = "M14B2-36"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/money.py"
+guard = "the Phase-A cap is $50.00"
+kills = [
+    "tests/test_m14b2_admission.py::test_the_phase_a_cap_admits_exactly_up_to_50",
+    "tests/test_m14b2_money.py::test_the_frozen_values_are_the_decisions_literals",
+]
+old = '''
+PHASE_A_CAP_USD = Decimal("50.00")'''
+new = '''
+PHASE_A_CAP_USD = Decimal("50.01")'''
+
+[[mutant]]
+id = "M14B2-37"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/money.py"
+guard = "the qualification cap is $1.00"
+kills = [
+    "tests/test_m14b2_admission.py::test_the_qualification_cap_admits_exactly_up_to_1",
+    "tests/test_m14b2_money.py::test_the_frozen_values_are_the_decisions_literals",
+]
+old = '''
+QUALIFICATION_CAP_USD = Decimal("1.00")'''
+new = '''
+QUALIFICATION_CAP_USD = Decimal("1.01")'''
+
+[[mutant]]
+id = "M14B2-38"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/money.py"
+guard = "the reservation is $0.25"
+kills = [
+    "tests/test_m14b2_money.py::test_phase_a_cap_boundary_is_exact",
+    "tests/test_m14b2_money.py::test_the_frozen_values_are_the_decisions_literals",
+    "tests/test_m14b2_state.py::test_exactly_25_cents_is_no_overrun",
+]
+old = '''
+RESERVATION_USD = Decimal("0.25")'''
+new = '''
+RESERVATION_USD = Decimal("0.24")'''
+
+[[mutant]]
+id = "M14B2-39"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/money.py"
+guard = "spend + $0.25 equal to the cap is admitted"
+kills = [
+    "tests/test_m14b2_money.py::test_phase_a_cap_boundary_is_exact",
+    "tests/test_m14b2_admission.py::test_the_phase_a_cap_admits_exactly_up_to_50",
+]
+old = '''
+    return _EXACT.add(spent, RESERVATION_USD) <= cap'''
+new = '''
+    return _EXACT.add(spent, RESERVATION_USD) < cap'''
+
+[[mutant]]
+id = "M14B2-40"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "the qualification ledger is never Phase A's"
+kills = [
+    "tests/test_m14b2_admission.py::test_the_two_ledgers_are_separate",
+]
+old = '''
+            ledger=qualification_ledger(ledger_entries),'''
+new = '''
+            ledger=qualification_ledger(ledger_entries) if campaign_state is None else phase_a_ledger(campaign_state),'''
+
+[[mutant]]
+id = "M14B2-41"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "Phase-A spend counts every finished started attempt"
+kills = [
+    "tests/test_m14b2_admission.py::test_the_phase_a_cap_admits_exactly_up_to_50",
+    "tests/test_m14b2_admission.py::test_the_phase_a_budget_never_resets_across_restart_or_resume",
+    "tests/test_m14b2_flows.py::test_a_fresh_process_reconstructs_the_post_start_rule_and_the_ledger",
+]
+old = '''
+        if r.role is Role.PHASE_A and r.stage in (Stage.STARTED, Stage.FINISHED):'''
+new = '''
+        if r.role is Role.PHASE_A and r.stage is Stage.STARTED:'''
+
+[[mutant]]
+id = "M14B2-42"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "an UNRECONCILED attempt blocks admission"
+kills = [
+    "tests/test_m14b2_admission.py::test_an_unreconciled_ledger_refuses_with_condition_5",
+]
+old = '''
+        elif accounting is Accounting.UNRECONCILED:'''
+new = '''
+        elif accounting is Accounting.UNRECONCILED and cost is None:'''
+
+[[mutant]]
+id = "M14B2-43"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "missing accounting is never $0"
+kills = [
+    "tests/test_m14b2_admission.py::test_an_unreconciled_ledger_refuses_with_condition_5",
+]
+old = '''
+            problems.append(Reason.ATTEMPT_UNACCOUNTED)'''
+new = '''
+            reconciled.append(Decimal("0"))'''
+
+[[mutant]]
+id = "M14B2-44"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "duplicate retained capacity proofs are refused"
+kills = [
+    "tests/test_m14b2_admission.py::test_capacity_failures_are_condition_5",
+]
+old = '''
+    if len(proofs) > 1:'''
+new = '''
+    if len(set(proofs)) > 1:'''
+
+[[mutant]]
+id = "M14B2-45"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "the capacity proof belongs to the frozen provider identity"
+kills = [
+    "tests/test_m14b2_admission.py::test_capacity_failures_are_condition_5",
+]
+old = '''
+    if freeze is not None and dict(proof.provider) != dict(freeze.provider):'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B2-46"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a capacity proof dated after the admission is refused"
+kills = [
+    "tests/test_m14b2_admission.py::test_capacity_failures_are_condition_5",
+]
+old = '''
+    if proof.established_at > req.now:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B2-47"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a running image the lock lacks is refused"
+kills = [
+    "tests/test_m14b2_admission.py::test_image_mismatches_are_condition_6",
+]
+old = '''
+        _differences(Check.IMAGES, images, dict(freeze.images), _IMAGES, fail)'''
+new = '''
+        _differences(Check.IMAGES, {k: v for k, v in images.items() if k in freeze.images}, dict(freeze.images), _IMAGES, fail)'''
+
+[[mutant]]
+id = "M14B2-48"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "the bound configuration must equal the frozen surface"
+kills = [
+    "tests/test_m14b2_admission.py::test_configuration_failures_are_condition_6",
+]
+old = '''
+        for path in sorted(p for p in config if config[p] != frozen[p]):'''
+new = '''
+        for path in []:'''
+
+[[mutant]]
+id = "M14B2-49"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a dirty checkout is refused"
+kills = [
+    "tests/test_m14b2_admission.py::test_each_provenance_mismatch_is_condition_6_only",
+]
+old = '''
+        if source.tree_clean is not True:'''
+new = '''
+        if source.tree_clean is None:'''
+
+[[mutant]]
+id = "M14B2-50"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "the surface must match the freeze"
+kills = [
+    "tests/test_m14b2_admission.py::test_surface_differences_are_condition_6",
+]
+old = '''
+        _differences(Check.SURFACE, surface, dict(freeze.surface), _SURFACE, fail)'''
+new = '''
+        pass'''
+
+[[mutant]]
+id = "M14B2-51"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "the unit is the frozen schedule's"
+kills = [
+    "tests/test_m14b2_admission.py::test_the_schedule_unit_check_compares_with_the_frozen_schedule",
+]
+old = '''
+    if frozen.get(position) != unit:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B2-52"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "the qualification unit is the frozen one, trial 0"
+kills = [
+    "tests/test_m14b2_admission.py::test_qualification_identity_and_anchor_checks",
+]
+old = '''
+        if req.unit != QUALIFICATION_UNIT:'''
+new = '''
+        if req.unit[0] != QUALIFICATION_UNIT[0]:'''
+
+[[mutant]]
+id = "M14B2-53"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "the qualification and campaign anchors must agree"
+kills = [
+    "tests/test_m14b2_admission.py::test_qualification_identity_and_anchor_checks",
+]
+old = '''
+    if len(anchors) != 1:'''
+new = '''
+    if False:'''
+
+[[mutant]]
+id = "M14B2-54"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "qualification and campaign identifiers never cross"
+kills = [
+    "tests/test_m14b2_admission.py::test_cross_role_identifier_reuse_fails",
+]
+old = '''
+        crossed = sorted(({attempt_id} | entry_ids) & campaign_ids)'''
+new = '''
+        crossed = []'''
+
+[[mutant]]
+id = "M14B2-55"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/evidence.py"
+guard = "local observation never follows a symlinked directory"
+kills = [
+    "tests/test_m14b2_admission.py::test_observing_files_never_follows_a_symlink",
+]
+old = '''
+                    nfd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)'''
+new = '''
+                    nfd = os.open(part, os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)'''
+
+[[mutant]]
+id = "M14B2-56"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "a final-campaign refusal is still no attempt"
+kills = [
+    "tests/test_m14b2_state.py::test_a_b2_refusal_requires_its_stop_and_is_not_an_attempt",
+    "tests/test_m14b2_flows.py::test_a_refusal_requires_and_records_its_stop_before_any_review",
+]
+old = '''
+                self._refusal_stop(e, r)
+'''
+new = '''
+                self._refusal_stop(e, r)
+                self.counts[r.role].attempts += 1
+'''
+
+[[mutant]]
+id = "M14B2-57"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "a final-campaign refusal is no discard"
+kills = [
+    "tests/test_m14b2_state.py::test_a_b2_refusal_requires_its_stop_and_is_not_an_attempt",
+    "tests/test_m14b2_flows.py::test_a_refusal_requires_and_records_its_stop_before_any_review",
+]
+old = '''
+                self._refusal_stop(e, r)
+'''
+new = '''
+                self._refusal_stop(e, r)
+                self.counts[r.role].discarded_attempts += 1
+'''
+
+[[mutant]]
+id = "M14B2-58"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "a final-campaign refusal requires its STOP"
+kills = [
+    "tests/test_m14b2_state.py::test_a_b2_refusal_requires_its_stop_and_is_not_an_attempt",
+    "tests/test_m14b2_state.py::test_refusal_then_stop_then_review_then_resume",
+]
+old = '''
+        self._require(list(reasons), seq, None)  # campaign-global: the refused unit stays next'''
+new = '''
+        pass'''
+
+[[mutant]]
+id = "M14B2-59"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "no owner review before the required STOP is retained"
+kills = [
+    "tests/test_m14b2_state.py::test_refusal_then_stop_then_review_then_resume",
+]
+old = '''
+    {EventKind.ATTEMPT_ACCOUNTED, EventKind.CAMPAIGN_STOPPED, EventKind.CLUSTER_REBUILT}
+)'''
+new = '''
+    {
+        EventKind.ATTEMPT_ACCOUNTED,
+        EventKind.CAMPAIGN_STOPPED,
+        EventKind.CLUSTER_REBUILT,
+        EventKind.OWNER_REVIEW,
+    }
+)'''
+
+[[mutant]]
+id = "M14B2-60"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "a historical refusal never acquires a STOP"
+kills = [
+    "tests/test_m14b2_state.py::test_a_historical_refusal_never_acquires_a_stop",
+    "tests/test_m14b2_state.py::test_historical_and_final_histories_side_by_side",
+]
+old = '''
+            if self.anchored:  # A3: still no attempt; A18.6: but a required STOP'''
+new = '''
+            if self.anchored or e["check"] in {c.value for c in RefusalCode}:'''
+
+[[mutant]]
+id = "M14B2-61"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "an earlier acceptance is never reused"
+kills = [
+    "tests/test_m14b2_admission.py::test_an_accepted_reservation_is_never_admitted_again",
+]
+old = '''
+    if pending.stage is not Stage.RESERVED:'''
+new = '''
+    if pending.stage not in (Stage.RESERVED, Stage.ADMISSION_ACCEPTED):'''
+
+[[mutant]]
+id = "M14B2-62"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a refusal is recorded together with its STOP"
+kills = [
+    "tests/test_m14b2_flows.py::test_a_refusal_requires_and_records_its_stop_before_any_review",
+]
+old = '''
+    if not decision.accepted:
+        raw = record_required_stop('''
+new = '''
+    if False:
+        raw = record_required_stop('''
+
+[[mutant]]
+id = "M14B2-63"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "a refusal (not only a start) never flips the 24-hour boundary"
+kills = [
+    "tests/test_m14b2_flows.py::test_first_start_window_and_credential_boundary_regression",
+    "tests/test_m14b2_flows.py::test_a_fresh_process_reconstructs_the_pre_first_attempt_credential_rule",
+]
+old = '''
+        return self.counts[Role.PHASE_A].attempts > 0
+'''
+new = '''
+        return self.counts[Role.PHASE_A].attempts > 0 or self.counts[Role.PHASE_A].refused_reservations > 0
+'''
+
+[[mutant]]
+id = "M14B2-64"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "a proven overrun requires its STOP at once"
+kills = [
+    "tests/test_m14b2_state.py::test_cost_above_25_cents_requires_one_condition_5_stop_at_once",
+]
+old = '''
+            if self.terminated_by is None:  # after termination: retained, no STOP (A17.2)
+                self._require([StopReason.ADMISSION_OR_BUDGET], seq, None)'''
+new = '''
+            if self.terminated_by is None:  # after termination: retained, no STOP (A17.2)
+                pass'''
+
+[[mutant]]
+id = "M14B2-65"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/money.py"
+guard = "exactly $0.25 is no overrun"
+kills = [
+    "tests/test_m14b2_state.py::test_exactly_25_cents_is_no_overrun",
+    "tests/test_m14b2_money.py::test_overrun_is_strictly_above_25_cents",
+]
+old = '''
+    return parse_usd(cost_usd) > RESERVATION_USD'''
+new = '''
+    return parse_usd(cost_usd) >= RESERVATION_USD'''
+
+[[mutant]]
+id = "M14B2-66"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "a partial amount above $0.25 proves the overrun"
+kills = [
+    "tests/test_m14b2_state.py::test_a_partial_amount_above_25_cents_is_enough",
+]
+old = '''
+            and r.cost_usd is not None
+'''
+new = '''
+            and r.cost_usd is not None
+            and r.accounting is not Accounting.UNRECONCILED
+'''
+
+[[mutant]]
+id = "M14B2-67"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "one overrun STOP per attempt"
+kills = [
+    "tests/test_m14b2_state.py::test_one_overrun_stop_per_attempt_even_as_reconciliation_rises",
+]
+old = '''
+            and r.overrun_seq is None
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B2-68"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "no overrun STOP after termination"
+kills = [
+    "tests/test_m14b2_state.py::test_an_overrun_after_termination_is_retained_without_a_stop",
+]
+old = '''
+            if self.terminated_by is None:  # after termination: retained, no STOP (A17.2)'''
+new = '''
+            if True:'''
+
+[[mutant]]
+id = "M14B2-69"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "a historical overrun never acquires a STOP"
+kills = [
+    "tests/test_m14b2_state.py::test_a_historical_overrun_never_acquires_a_stop",
+]
+old = '''
+            self.anchored
+            and r.overrun_seq is None
+'''
+new = '''
+            r.overrun_seq is None
+'''
+
+[[mutant]]
+id = "M14B2-70"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/state.py"
+guard = "cost evidence never lands while a reservation is unresolved"
+kills = [
+    "tests/test_m14b2_state.py::test_cost_evidence_while_a_reservation_is_pending_is_refused_in_a_final_campaign",
+]
+old = '''
+        if self.anchored and self.pending() is not None:'''
+new = '''
+        if False:'''
+
+[[mutant]]
+id = "M14B2-71"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "nothing is admitted after termination"
+kills = [
+    "tests/test_m14b2_flows.py::test_a_freeze_mismatch_then_terminate_ends_the_campaign",
+]
+old = '''
+    if state.closed is not None or state.terminated_by is not None:'''
+new = '''
+    if state.closed is not None:'''
+
+[[mutant]]
+id = "M14B2-72"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "nothing is admitted while a STOP is required or unresolved"
+kills = [
+    "tests/test_m14b2_admission.py::test_nothing_is_admitted_while_a_stop_or_a_rebuild_obligation_blocks",
+]
+old = '''
+    if state.stopped():
+        raise AdmissionError("a STOP is required or unresolved: nothing is admitted")
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B2-73"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "nothing is admitted while a rebuild obligation is outstanding"
+kills = [
+    "tests/test_m14b2_admission.py::test_nothing_is_admitted_while_a_stop_or_a_rebuild_obligation_blocks",
+    "tests/test_m14b2_flows.py::test_credential_evidence_never_discharges_a_rebuild_obligation",
+]
+old = '''
+    if state.obligation is not None:
+        raise AdmissionError("a rebuild obligation is outstanding: nothing is admitted")
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B2-74"
+source = "0047 A18 M14B-2 (redefined in repair 1: exception text no longer reaches retained evidence)"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a rejected provider identity is never echoed into retained evidence (a capacity proof for another identity)"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[capacity_proof.provider_identity-opaque]",
+]
+old = '''
+        fail(Check.PROVIDER_CAPACITY, Reason.CAPACITY_PROOF_OTHER_IDENTITY)'''
+new = '''
+        fail(Check.PROVIDER_CAPACITY, Reason.CAPACITY_PROOF_OTHER_IDENTITY, item=proof.provider["identity"])'''
+
+[[mutant]]
+id = "M14B2-75"
+source = "0047 A18 M14B-2 (redefined in repair 1: exception text no longer reaches retained evidence)"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a rejected credential's supplied lifetime is never echoed into retained evidence"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_an_expired_credentials_timestamps_are_never_retained",
+]
+old = '''
+            fail(Check.CLUSTER_CREDENTIALS, Reason.CREDENTIAL_EXPIRED, item=name)'''
+new = '''
+            fail(Check.CLUSTER_CREDENTIALS, Reason.CREDENTIAL_EXPIRED, item=f"{name} expired {c.expires_at:%Y-%m-%dT%H:%M:%S.%fZ}")'''
+
+[[mutant]]
+id = "M14B2-76"
+source = "0047 A18 M14B-2"
+target = "safeops/experiment/campaign/admission.py"
+guard = "an unanchored manifest is never admitted"
+kills = [
+    "tests/test_m14b2_admission.py::test_an_unanchored_historical_manifest_is_never_admitted",
+    "tests/test_m14b2_admission.py::test_owner_ruling_a_missing_anchor_hard_fails_admit_and_records_nothing",
+]
+old = '''
+    if not state.anchored:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B2-77"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a section's parse error text is never retained (the central parse boundary: source, surface, config, images, platform, credentials, provider)"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[source.commit-api_key]",
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[config.value-password]",
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[platform.kind_version-bearer]",
+]
+old = '''
+    except EvidenceError:  # its text may quote the supplied value: never retained
+        fail(check, Reason.INVALID_EVIDENCE)'''
+new = '''
+    except EvidenceError as exc:  # its text may quote the supplied value: never retained
+        fail(check, Reason.INVALID_EVIDENCE, expected=str(exc))'''
+
+[[mutant]]
+id = "M14B2-78"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "the evidence envelope's error text (format, format_version) is never retained"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[evidence.format-api_key]",
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[evidence.format_version-unicode]",
+]
+old = '''
+    except EvidenceError:  # its text may quote the supplied envelope: never retained
+        fail(Check.EVIDENCE, Reason.INVALID_EVIDENCE_FORMAT)'''
+new = '''
+    except EvidenceError as exc:  # its text may quote the supplied envelope: never retained
+        fail(Check.EVIDENCE, Reason.INVALID_EVIDENCE_FORMAT, expected=str(exc))'''
+
+[[mutant]]
+id = "M14B2-79"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a differing observed digest, hash or version is never retained, only the frozen key"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[images.digest_hex_shaped-opaque]",
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[platform.kubernetes_version-opaque]",
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[surface.value_hex_shaped-api_key]",
+]
+old = '''
+            fail(check, differ, item=key)'''
+new = '''
+            fail(check, differ, item=key, expected=observed[key])'''
+
+[[mutant]]
+id = "M14B2-80"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a supplied key the freeze lacks (an image reference, a surface path) is never named"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[image_lock.ref_normalized-opaque]",
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[images.ref_normalized-opaque]",
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[surface.key-opaque]",
+]
+old = '''
+    if set(observed) - set(frozen):
+        fail(check, extra)'''
+new = '''
+    for key in sorted(set(observed) - set(frozen)):
+        fail(check, extra, item=key)'''
+
+[[mutant]]
+id = "M14B2-81"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a differing bound-configuration hash is never retained, only the frozen config path"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[config.value_hex_shaped-api_key]",
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[config.value_hex_shaped-opaque]",
+]
+old = '''
+            fail(Check.CONFIG, Reason.CONFIG_HASH_MISMATCH, item=path)  # a frozen config path'''
+new = '''
+            fail(Check.CONFIG, Reason.CONFIG_HASH_MISMATCH, item=config[path])  # a frozen config path'''
+
+[[mutant]]
+id = "M14B2-82"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a mismatching provider identity is never retained"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[provider.identity-opaque]",
+]
+old = '''
+                fail(Check.PROVIDER_IDENTITY, Reason.PROVIDER_IDENTITY_MISMATCH)'''
+new = '''
+                fail(Check.PROVIDER_IDENTITY, Reason.PROVIDER_IDENTITY_MISMATCH, item=provider["identity"])'''
+
+[[mutant]]
+id = "M14B2-83"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a capacity proof's parse error text is never retained"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[capacity_proof.capacity_usd-api_key]",
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[capacity_proof.format-bearer]",
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[capacity_proof.format_version-opaque]",
+]
+old = '''
+    except EvidenceError:  # its text may quote the proof: never retained
+        fail(Check.PROVIDER_CAPACITY, Reason.CAPACITY_PROOF_INVALID)'''
+new = '''
+    except EvidenceError as exc:  # its text may quote the proof: never retained
+        fail(Check.PROVIDER_CAPACITY, Reason.CAPACITY_PROOF_INVALID, expected=str(exc))'''
+
+[[mutant]]
+id = "M14B2-84"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a proven capacity amount is never retained, only the frozen 60.00 minimum"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_an_insufficient_capacity_amount_is_never_retained_only_the_frozen_minimum",
+]
+old = '''
+        fail(Check.PROVIDER_CAPACITY, Reason.CAPACITY_INSUFFICIENT, expected="60.00")'''
+new = '''
+        fail(Check.PROVIDER_CAPACITY, Reason.CAPACITY_INSUFFICIENT, expected=f"{proof.capacity_usd}")'''
+
+[[mutant]]
+id = "M14B2-85"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "an unreadable freeze's error text, which names a host path, is never retained"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_a_nonexistent_campaign_directory_path_is_never_retained",
+    "tests/test_m14b2_retained_detail.py::test_an_unopenable_campaign_directory_path_is_never_retained",
+    "tests/test_m14b2_retained_detail.py::test_a_relative_campaign_directory_path_is_never_retained",
+]
+old = '''
+    except FreezeUnavailable:  # its text may name a host path: never retained
+        fail(Check.FREEZE, Reason.FREEZE_UNAVAILABLE)'''
+new = '''
+    except FreezeUnavailable as exc:  # its text may name a host path: never retained
+        fail(Check.FREEZE, Reason.FREEZE_UNAVAILABLE, expected=str(exc))'''
+
+[[mutant]]
+id = "M14B2-86"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "an anchored invalid freeze's error text is never retained"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[freeze.anchored_invalid_bytes-api_key]",
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[freeze.anchored_invalid_bytes-opaque]",
+]
+old = '''
+    except FreezeError:
+        fail(Check.FREEZE, Reason.FREEZE_INVALID)'''
+new = '''
+    except FreezeError as exc:
+        fail(Check.FREEZE, Reason.FREEZE_INVALID, expected=str(exc))'''
+
+[[mutant]]
+id = "M14B2-87"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "the hash of tampered freeze bytes is never retained, only the frozen anchor"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_a_tampered_freeze_hash_is_never_retained_only_the_frozen_anchor",
+]
+old = '''
+        fail(Check.FREEZE, Reason.FREEZE_HASH_MISMATCH, expected=anchors[0])'''
+new = '''
+        fail(Check.FREEZE, Reason.FREEZE_HASH_MISMATCH, expected=observed)'''
+
+[[mutant]]
+id = "M14B2-88"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a credential's time left, derived from a supplied timestamp, is never retained"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_credential_lifetimes_and_time_left_are_never_retained",
+]
+old = '''
+                expected="24h",'''
+new = '''
+                expected=str(c.expires_at - req.now),'''
+
+[[mutant]]
+id = "M14B2-89"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a supplied qualification unit is never named"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[qualification.unit-api_key]",
+    "tests/test_m14b2_retained_detail.py::test_retained_detail_never_holds_a_supplied_value[qualification.unit-opaque]",
+]
+old = '''
+        if req.unit != QUALIFICATION_UNIT:  # the supplied unit is never named
+            fail(Check.SCHEDULE_UNIT, Reason.UNIT_NOT_SCHEDULED)'''
+new = '''
+        if req.unit != QUALIFICATION_UNIT:  # the supplied unit is never named
+            fail(Check.SCHEDULE_UNIT, Reason.UNIT_NOT_SCHEDULED, item=repr(req.unit))'''
+
+[[mutant]]
+id = "M14B2-90"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a cost-overrun STOP's detail is a fixed code: record_required_stop never quotes cost evidence"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_an_overrun_stop_detail_is_fixed_and_never_quotes_the_cost",
+]
+old = '''
+        text += f": {Reason.COST_OVERRUN.value} expected<={RESERVATION_USD}"'''
+new = '''
+        text += f": {Reason.COST_OVERRUN.value} {trigger['cost_usd']}"'''
+
+[[mutant]]
+id = "M14B2-91"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/freeze.py"
+guard = "the opening anchor is the SHA-256 of exactly the freeze bytes read"
+kills = [
+    "tests/test_m14b2_freeze.py::test_opening_fields_hash_exactly_the_actual_file_bytes",
+    "tests/test_m14b2_freeze.py::test_open_campaign_anchors_the_actual_freeze_bytes",
+]
+old = '''
+        "freeze_sha256": read.sha256,'''
+new = '''
+        "freeze_sha256": hashlib.sha256(read.raw.rstrip(b"\n")).hexdigest(),'''
+
+[[mutant]]
+id = "M14B2-92"
+source = "0047 A18 M14B-2 repair 1"
+target = "safeops/experiment/campaign/freeze.py"
+guard = "opening_fields reads the freeze through the admission's safe read (no symlink, regular file, once)"
+kills = [
+    "tests/test_m14b2_freeze.py::test_opening_fields_keep_the_admission_file_read_rules",
+    "tests/test_m14b2_freeze.py::test_opening_fields_read_the_freeze_once_through_the_admission_read",
+]
+old = '''
+    read = read_freeze(Path(campaign_dir))
+    freeze = parse_freeze(read.raw)'''
+new = '''
+    raw = (Path(campaign_dir) / FREEZE_FILENAME).read_bytes()
+    read = ReadFreeze(raw=raw, sha256=hashlib.sha256(raw).hexdigest())
+    freeze = parse_freeze(read.raw)'''
+
+[[mutant]]
+id = "M14B2-93"
+source = "0047 A18 M14B-2 repair 2 (Repair-1 re-review A5)"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a future-dated capacity proof's supplied established_at is never retained"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_a_future_dated_capacity_proofs_supplied_established_at_is_never_retained[opaque]",
+    "tests/test_m14b2_retained_detail.py::test_a_future_dated_capacity_proofs_supplied_established_at_is_never_retained[api_key]",
+    "tests/test_m14b2_retained_detail.py::test_a_future_dated_capacity_proofs_supplied_established_at_is_never_retained[unicode]",
+]
+old = '''
+        fail(Check.PROVIDER_CAPACITY, Reason.CAPACITY_PROOF_FUTURE_DATED)'''
+new = '''
+        fail(Check.PROVIDER_CAPACITY, Reason.CAPACITY_PROOF_FUTURE_DATED, expected=f"{proof.established_at}")'''
+
+[[mutant]]
+id = "M14B2-94"
+source = "0047 A18 M14B-2 repair 2 (Repair-1 re-review A6)"
+target = "safeops/experiment/campaign/admission.py"
+guard = "a not-yet-issued cluster credential's supplied issued_at is never retained"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_a_not_yet_issued_credentials_supplied_issued_at_is_never_retained[opaque-reader]",
+    "tests/test_m14b2_retained_detail.py::test_a_not_yet_issued_credentials_supplied_issued_at_is_never_retained[api_key-harness]",
+    "tests/test_m14b2_retained_detail.py::test_a_not_yet_issued_credentials_supplied_issued_at_is_never_retained[unicode-executor]",
+]
+old = '''
+            fail(Check.CLUSTER_CREDENTIALS, Reason.CREDENTIAL_NOT_YET_ISSUED, item=name)'''
+new = '''
+            fail(Check.CLUSTER_CREDENTIALS, Reason.CREDENTIAL_NOT_YET_ISSUED, item=f"{name}@{c.issued_at}")'''
+
+[[mutant]]
+id = "M14B2-95"
+source = "0047 A18 M14B-2 repair 2 (Repair-1 re-review A9)"
+target = "safeops/experiment/campaign/admission.py"
+guard = "duplicate or conflicting capacity proofs: no supplied proof material is retained"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_duplicate_or_conflicting_capacity_proof_material_is_never_retained[opaque-conflicting_marked_last]",
+    "tests/test_m14b2_retained_detail.py::test_duplicate_or_conflicting_capacity_proof_material_is_never_retained[api_key-duplicate_raw]",
+    "tests/test_m14b2_retained_detail.py::test_duplicate_or_conflicting_capacity_proof_material_is_never_retained[bearer-conflicting_two_valid]",
+]
+old = '''
+            Reason.CAPACITY_PROOF_DUPLICATE if duplicate else Reason.CAPACITY_PROOF_CONFLICTING,
+        )'''
+new = '''
+            Reason.CAPACITY_PROOF_DUPLICATE if duplicate else Reason.CAPACITY_PROOF_CONFLICTING,
+            expected=proofs[-1].decode('utf-8', 'replace')[:60],
+        )'''
+
+[[mutant]]
+id = "M14B2-96"
+source = "0047 A18 M14B-2 repair 2 (Repair-1 re-review A14)"
+target = "safeops/experiment/campaign/admission.py"
+guard = "duplicate or conflicting capacity proofs: no supplied proof bytes reach a diagnostic item"
+kills = [
+    "tests/test_m14b2_retained_detail.py::test_duplicate_or_conflicting_capacity_proof_material_is_never_retained[opaque-conflicting_raw_first]",
+    "tests/test_m14b2_retained_detail.py::test_duplicate_or_conflicting_capacity_proof_material_is_never_retained[api_key-duplicate_raw]",
+    "tests/test_m14b2_retained_detail.py::test_duplicate_or_conflicting_capacity_proof_material_is_never_retained[password-duplicate_valid_triple]",
+]
+old = '''
+        duplicate = len(set(proofs)) == 1
+'''
+new = '''
+        duplicate = len(set(proofs)) == 1
+        fail(Check.PROVIDER_CAPACITY, Reason.CAPACITY_PROOF_INVALID, item=str(proofs[0][:40]))
+'''

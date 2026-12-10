@@ -19,6 +19,13 @@ and its `seq` is the STOP's identity; an `owner_review` names the one STOP it re
 integer, identifier or digest. The only free text is a STOP's `detail` and an owner review's
 `note`: inert audit metadata that no transition ever reads (A15.2).
 
+**The freeze anchor** (0047 A18.2, A18.7). A final-campaign manifest's `campaign_opened` also
+carries `freeze_sha256`: the SHA-256 of the authoritative `freeze.json`'s actual bytes, computed
+by the M14B-2 control plane (freeze.py) when it opens the campaign. Its presence is what makes a
+manifest a final-campaign manifest; a historical manifest without it keeps exactly its earlier
+meaning, and the field is never fabricated into one. It anchors the freeze file only; it is not a
+hash chain over the manifest (A18.8).
+
 **Publication.** An append republishes the whole file atomically (temporary file, fsync,
 `os.replace`, then a directory fsync). It is refused unless the file on disk is byte for byte
 the manifest the caller extended, the new bytes start with the old bytes, and the extended log
@@ -143,6 +150,31 @@ STOP_REASON_ORDER = tuple(StopReason)  # a STOP's reasons are listed in this ord
 SIGNALLED_STOPS = frozenset(
     {StopReason.ADMISSION_OR_BUDGET, StopReason.FREEZE_OR_PROVENANCE_MISMATCH}
 )
+
+# A18.2: the optional campaign_opened field that anchors a final-campaign manifest to its freeze.
+FREEZE_ANCHOR_FIELD = "freeze_sha256"
+
+
+class RefusalCode(StrEnum):
+    """The M14B-2-aware `admission_refused.check` codes (0047 A18.3, A18.6, A18.7). In a manifest
+    anchored to a freeze, every admission refusal carries one of these, and each one requires its
+    STOP: condition 5 (§12's budget and capacity gate), condition 6 (a §9 non-budget admission or
+    provenance check), or both from one refusal. A manifest without the anchor gives a `check`
+    no STOP meaning, as before A18."""
+
+    CONDITION_5 = "c5-admission-or-budget"
+    CONDITION_6 = "c6-freeze-or-provenance"
+    CONDITIONS_5_AND_6 = "c5-c6-both"
+
+
+REFUSAL_STOP_REASONS: dict[RefusalCode, tuple[StopReason, ...]] = {
+    RefusalCode.CONDITION_5: (StopReason.ADMISSION_OR_BUDGET,),
+    RefusalCode.CONDITION_6: (StopReason.FREEZE_OR_PROVENANCE_MISMATCH,),
+    RefusalCode.CONDITIONS_5_AND_6: (
+        StopReason.ADMISSION_OR_BUDGET,
+        StopReason.FREEZE_OR_PROVENANCE_MISMATCH,
+    ),
+}
 
 # A15.11: the reasons that leave one specific scheduled unit without a canonical record and
 # awaiting the owner's unit disposition. Every other reason is campaign-global.
@@ -426,6 +458,8 @@ def check_event(e: object, seq: int) -> EventKind:
     except ValueError:
         _fail(seq, f"unknown kind {kind_value!r}")
     expected = set(_COMMON) | set(FIELDS[kind])
+    if kind is EventKind.CAMPAIGN_OPENED and FREEZE_ANCHOR_FIELD in e:  # A18.2: optional anchor
+        expected.add(FREEZE_ANCHOR_FIELD)
     if set(e) != expected:
         _fail(seq, f"{kind.value} must have exactly the fields {sorted(expected)}")
     if e["format"] != MANIFEST_FORMAT or type(e["format_version"]) is not int:
@@ -449,6 +483,8 @@ def check_event(e: object, seq: int) -> EventKind:
         _str(e, "phase_a_schedule_sha256", _HEX64, seq)
         _str(e, "do_nothing_schedule_sha256", _HEX64, seq)
         _str(e, "cluster_instance", _IDENT, seq)
+        if FREEZE_ANCHOR_FIELD in e:
+            _str(e, FREEZE_ANCHOR_FIELD, _HEX64, seq)
     elif kind is EventKind.ATTEMPT_RESERVED:
         role = _enum(e, "role", Role, seq)
         _int(e, "position", 0, 10**6, seq)

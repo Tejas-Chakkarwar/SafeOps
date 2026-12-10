@@ -81,6 +81,20 @@ failed rebuild's STOP is required or unresolved: only its retained `resume` perm
 never resolves a STOP and an owner review never discharges an obligation. No reservation (Phase A or
 do-nothing) is valid while an obligation is outstanding.
 
+**Final-campaign manifests** (0047 A18.2-A18.7). A manifest whose `campaign_opened` carries
+`freeze_sha256` is anchored to the authoritative freeze, and only there do two narrow A18.7
+extensions apply; a manifest without it reconstructs exactly as before A18:
+- every `admission_refused` carries an M14B-2 refusal code (manifest.RefusalCode), and that
+  refusal itself requires its campaign-global condition-5 and/or condition-6 STOP, with the
+  refusal as its trigger (A18.6). The refusal is still no attempt (A3), and the STOP is retained
+  before any owner review. A do-nothing refusal is condition 6 only (§9, §6.7 Reading R4);
+- the first retained Phase-A cost evidence that proves an attempt's cost above the $0.25
+  reservation (money.overrun_proven; a PARTIAL amount counts) requires one campaign-global
+  condition-5 STOP at that `attempt_accounted` (A18.4, Reading R6); later accounting of the same
+  attempt never requires another, and after termination disposition the evidence is retained
+  with no STOP. Cost evidence is not retained while a reservation is unresolved, so a required
+  STOP can always be recorded.
+
 **Cluster instance** (§7.1). The opening event names the initial cluster instance, every
 reservation names the instance it observed before launch, and only a verified `cluster_rebuilt`
 changes it, always to a new one. A silent change is refused.
@@ -94,8 +108,10 @@ from enum import StrEnum
 from pathlib import Path
 
 from safeops.experiment.campaign.manifest import (
+    FREEZE_ANCHOR_FIELD,
     MAX_ATTEMPTS,
     R1_NO_RECORD_REASONS,
+    REFUSAL_STOP_REASONS,
     SIGNALLED_STOPS,
     STOP_REASON_ORDER,
     UNIT_STOP_REASONS,
@@ -106,6 +122,7 @@ from safeops.experiment.campaign.manifest import (
     NoRecordReason,
     OutcomeStatus,
     RebuildResult,
+    RefusalCode,
     ReviewDisposition,
     StopReason,
     UnitDisposition,
@@ -114,6 +131,7 @@ from safeops.experiment.campaign.manifest import (
     publish,
     serialize_event,
 )
+from safeops.experiment.campaign.money import overrun_proven
 from safeops.experiment.campaign.schedule import (
     Position,
     Role,
@@ -189,6 +207,7 @@ class Reservation:
     accounting: Accounting | None = None
     cost_usd: str | None = None
     authorized_by: int | None = None  # the owner review's seq, for an owner-authorized attempt
+    overrun_seq: int | None = None  # the accounting that first proved cost > $0.25 (A18.4)
 
 
 @dataclass
@@ -283,6 +302,7 @@ class CampaignState:
         self.plan = {Role.PHASE_A: phase_a_positions(), Role.DO_NOTHING: do_nothing_positions()}
         self.qualification_run_ids = qualification_run_ids
         self.opened: dict | None = None
+        self.freeze_sha256: str | None = None  # the final-campaign freeze anchor (A18.2)
         self.closed: dict | None = None
         self.reservations: dict[str, Reservation] = {}
         self.order: list[str] = []
@@ -311,6 +331,16 @@ class CampaignState:
         self._next = {Role.PHASE_A: 0, Role.DO_NOTHING: 0}  # resolved positions are a prefix
 
     # --- queries ---------------------------------------------------------------------------
+
+    @property
+    def anchored(self) -> bool:
+        """A final-campaign manifest: its campaign_opened carries the freeze anchor (A18.2)."""
+        return self.freeze_sha256 is not None
+
+    @property
+    def phase_a_attempt_started(self) -> bool:
+        """Whether the first Phase-A `attempt_started` is retained (A8, A18.3's boundary)."""
+        return self.counts[Role.PHASE_A].attempts > 0
 
     @property
     def required_stop(self) -> RequiredStop | None:
@@ -680,8 +710,41 @@ class CampaignState:
             raise StateError(f"event {seq}: accounting before the attempt's outcome")
         if r.accounting not in (None, Accounting.UNRECONCILED):
             raise StateError(f"event {seq}: the attempt's accounting is already final")
+        if self.anchored and self.pending() is not None:
+            raise StateError(
+                f"event {seq}: cost evidence while reservation {self._pending_id} is unresolved;"
+                " a final-campaign STOP it may require must be recordable (A18.4)"
+            )
         r.accounting = Accounting(e["accounting"])
         r.cost_usd = e["cost_usd"]
+        if (
+            self.anchored
+            and r.overrun_seq is None
+            and r.cost_usd is not None
+            and overrun_proven(r.cost_usd)
+        ):
+            r.overrun_seq = seq  # the first proof only: one overrun STOP per attempt (A18.4)
+            if self.terminated_by is None:  # after termination: retained, no STOP (A17.2)
+                self._require([StopReason.ADMISSION_OR_BUDGET], seq, None)
+
+    def _refusal_stop(self, e: dict, r: Reservation) -> None:
+        """A final-campaign refusal's own STOP requirement (A18.6). Never called for a historical
+        refusal, which keeps no STOP meaning, retroactively or otherwise (A18.7)."""
+        seq = e["seq"]
+        try:
+            code = RefusalCode(e["check"])
+        except ValueError:
+            raise StateError(
+                f"event {seq}: a final-campaign admission refusal must carry an M14B-2 refusal"
+                f" code ({', '.join(c.value for c in RefusalCode)}), not {e['check']!r}"
+            ) from None
+        reasons = REFUSAL_STOP_REASONS[code]
+        if r.role is Role.DO_NOTHING and StopReason.ADMISSION_OR_BUDGET in reasons:
+            raise StateError(
+                f"event {seq}: a do-nothing admission has no §12 budget gate; only condition 6"
+                " applies to it (§9, §6.7 Reading R4)"
+            )
+        self._require(list(reasons), seq, None)  # campaign-global: the refused unit stays next
 
     def _require(self, reasons: list[StopReason], seq: int, unit: tuple[Role, int] | None) -> None:
         """The one STOP event `seq` requires, grouping every reason it meets (A16.3)."""
@@ -917,6 +980,7 @@ class CampaignState:
                 if e[name] != schedule_sha256(role):
                     raise StateError(f"event {seq}: {name} is not the frozen schedule's hash")
             self.opened = e
+            self.freeze_sha256 = e.get(FREEZE_ANCHOR_FIELD)
             self.cluster_instance = e["cluster_instance"]
             self.cluster_instances.append((seq, self.cluster_instance))
             return
@@ -945,6 +1009,8 @@ class CampaignState:
         elif kind is EventKind.ADMISSION_REFUSED:
             r = self._move(e, frozenset({Stage.RESERVED}), Stage.ADMISSION_REFUSED)
             self.counts[r.role].refused_reservations += 1
+            if self.anchored:  # A3: still no attempt; A18.6: but a required STOP
+                self._refusal_stop(e, r)
         elif kind is EventKind.RESERVATION_ABANDONED:
             r = self._move(
                 e, frozenset({Stage.RESERVED, Stage.ADMISSION_ACCEPTED}), Stage.ABANDONED
