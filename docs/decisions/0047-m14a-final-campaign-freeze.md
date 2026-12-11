@@ -1779,3 +1779,188 @@ The existing manifest-tamper observation remains non-blocking unless a later com
 A18 resolves exactly the five M14B-2 Phase-1 questions (A18.1–A18.5), and restates A3's relationship to conditions 5 and 6 (A18.6). It retunes nothing: not the $1.00, $50.00 or $0.25 values, the ≥ $60 capacity requirement, the 24-hour credential margin, the 3-attempt caps, the 25-discard threshold, the same-cause threshold, the rebuild threshold, the fault set, the seed set, `k`, the model, Gate v1, the Fisher rule, the cost formula or the ordering. It does not alter A15, A16 or A17.
 
 No M14 live outcome informed this decision.
+
+## A19 — M14B-3 execution and qualification owner decisions — 2026-12-10
+
+**Status of this amendment.** Owner decisions recorded 2026-12-10:
+- **After M14B-1 and M14B-2:** M14B-1 and M14B-2 are complete. M14B-2 is closed at `f2d9d19094ac4ba398b8ee5db983fa3a93d843dd`.
+- **After the M14B-3 Phase-1 audit:** the complete read-only M14B-3 Phase-1 audit, on `f2d9d19`, preceded this amendment. It produced one complete batch of nine owner questions, Q1–Q9, each with a recommendation and drafted amendment text. The owner reviewed the complete batch and accepted all nine recommendations. Q3 and Q6 received explicit owner additions, recorded in A19.3 and A19.6. The audit's notes are outside the repository and are not authoritative; this amendment is.
+- **Before any implementation or outcome:** no M14B-3 implementation has begun, and no M14B-4 implementation has begun. No final freeze has occurred, no authoritative final image lock has been created, no final-surface C1–C4 requalification has run, no final qualification has run, no Phase-A measurement unit has run and no do-nothing measurement unit has run. No provider-backed final-campaign work informed these decisions.
+- **Outcome-blind:** no campaign or qualification result informed them.
+- **No earlier text changed:** it neither rewrites nor alters A1–A18 or any earlier text of this decision. Every earlier byte of this decision is unchanged. A1–A18 remain authoritative, except where A19 resolves the nine explicitly open M14B-3 implementation questions.
+- **Its own section:** it is a separate top-level section, not part of A15, A16, A17 or A18.
+- **Retunes nothing:** not the model, the fault set, the seed set, `k`, the deterministic order, the Fisher rule, Gate v1, the 3-attempt caps, the same-cause threshold, the 25-discard threshold, the rebuild threshold, the budgets or the cost formula. It rewrites no M14B-1 attempt or discard semantics, changes no M14B-2 condition-5 or condition-6 semantics (A19.5 authorizes only an atomic-persistence correction), expands no do-nothing semantics and executes no final freeze.
+
+No M14 live outcome informed this decision.
+
+It resolves exactly the nine audit questions, one subsection each:
+
+| Subsection | Audit question | Owner decision |
+|---|---|---|
+| A19.1 | Q1: qualification manifest, opening order, preconditions and storage | accepted |
+| A19.2 | Q2: a failed started qualification attempt | accepted |
+| A19.3 | Q3: crash recovery and the durable agent-stage marker | accepted, with an owner addition |
+| A19.4 | Q4: durable provider-call journal and reconciliation evidence | accepted |
+| A19.5 | Q5: atomic admission refusal and its required STOP | accepted, as a narrow M14B-2 correction |
+| A19.6 | Q6: rebuild initiation authority and restart-detected rebuilds | accepted, with owner precedence and STOP-scope additions |
+| A19.7 | Q7: the current provider identity | accepted |
+| A19.8 | Q8: final-freeze tooling | accepted |
+| A19.9 | Q9: the `safeops campaign` command surface | accepted |
+
+In each subsection the paragraph under **Owner decision** is the audit's drafted amendment text, adopted as written.
+
+### A19.1. Qualification manifest, opening order, preconditions and storage
+
+**The question (Q1).** This decision requires the qualification's own manifest (§11) and the freeze anchor in its opening event (A18.2), but did not freeze its representation, a representation of qualification STOPs and owner reviews, the order between qualification success and `campaign_opened`, or code enforcement of §19's requirement that C1–C4 are requalified before the qualification.
+
+**Owner decision (frozen here).** The pre-M14 qualification is recorded in its own append-only manifest (`safeops-m14-qualification-manifest` v1) under `data/qualification/m14/<freeze_sha256>/`, separate from and never modelled in the campaign manifest's state. Its opening event retains the freeze_sha256 derived from freeze.json's bytes. Its qualification STOPs and owner reviews follow A15.2 and A15.5 (one review resolves one STOP; dispositions resume or terminate; no unit disposition). The campaign manifest may be opened only after a retained qualification success whose freeze_sha256 equals the campaign's anchor. Qualification may be opened or admitted only when every C1–C4 family is QUALIFIED at the current HEAD.
+
+**The accepted recommendation, recorded with it.**
+- **Representation.** A separate, pure qualification manifest and fold that reuse only the campaign manifest's byte primitives (canonical JSON lines, strict parsing, atomic publication). The reviewed M14B-1 campaign state is left untouched; its roles are not extended to the qualification.
+- **Opening order.** The campaign manifest is opened only after a retained qualification success with the identical `freeze_sha256`. This keeps qualification-time rebuilds out of the campaign's cluster-instance chain, which M14B-1 lets change only through `cluster_rebuilt`. The resulting order is: successful qualification, then the pinned exact clean checkout (§9, §19), then campaign opening, then the first Phase-A unit.
+- **Code-enforced precondition.** Opening the qualification, and every qualification admission, is refused unless M11B-4b's `family_state` shows C1–C4 QUALIFIED at HEAD (the 0040 smoke precedent), so a provider-backed qualification never runs on an unqualified surface.
+- **Storage.** One qualification directory per freeze anchor. A requalification after change control (§9) never edits retained qualification evidence, and the campaign binds to the qualification directory equal to its own anchor.
+- **The expected qualification freeze hash.** It comes only from the retained qualification opening event, reconstructed from disk, never from a caller argument. At every qualification admission the control plane still recomputes the SHA-256 from the actual `freeze.json` bytes and requires exact equality (A18.2).
+- **Trusted qualification run IDs.** They derive only from the retained qualification manifest (A17.3, A18.7 item 3). A caller-supplied qualification run-ID list is never authoritative.
+- **Separation.** The qualification stays structurally separate from the canonical Phase-A population (§10, §11, A2).
+
+### A19.2. A failed started qualification attempt
+
+**The question (Q2).** §10 says "Three failed attempts, or a defect-revealing failure, stop for owner review", and carries 0031 §6's rule that a defect-revealing failure stops for independent review instead of being retried. The committed text did not say whether a failed attempt not (yet) judged defect-revealing proceeds automatically to the next attempt, or who classifies a failure as defect-revealing.
+
+**Owner decision (frozen here).** Every started qualification attempt that does not meet §10's success criteria requires a retained qualification STOP before any further qualification attempt. Its owner review decides: `resume` permits the next attempt only while fewer than three attempts have started; `terminate` closes the qualification as failed. A success closes the qualification; no later attempt is made.
+
+**The accepted recommendation, recorded with it.**
+- **Fail-closed.** No failed qualification attempt is followed automatically by another, whatever its failure class. No automatic "defect-revealing" classifier and no frozen classification table are introduced. The judgement belongs to the retained owner review, under §10 and 0031 §6.
+- **Attempt counting (A18.5, unchanged).** A refused qualification admission consumes no attempt. Only a retained actual attempt start counts toward the maximum of three. There is never a fourth started qualification attempt.
+- **Structural, not outcome selection.** The qualification stays structural (§10). It is not an effectiveness or remediation-quality gate: effectiveness and harm are never inspected, and nothing in a qualification record is used to choose anything about the campaign (§10).
+
+### A19.3. Crash recovery and the durable agent-stage marker
+
+**The question (Q3).** When a restart finds a started attempt (Phase A or qualification) with no retained outcome and no record, whether the agent stage was entered is unknown. That decides between A15.1 (a post-agent no-record, condition 7) and A16.1 (a non-R1 pre-agent no-record), and whether $0 accounting is provable.
+
+**Owner decision (frozen here).** On restart, a started attempt with no retained outcome is resolved from retained evidence only: a valid record at its reserved path supplies the outcome (recovered = true); otherwise it is a no-record attempt with reason `unknown`, after the agent stage iff the durable agent-stage marker exists or cannot be read, and its accounting is RECONCILED at $0 only when the marker proves the agent stage never began.
+
+**The accepted recommendation, recorded with it.**
+- M14B-3 writes a durable (fsynced) "agent stage entered" marker for the attempt immediately before the agent is built at stage AGENT, through a construction-path wrapper (A11).
+- Marker present: `agent_stage_entered = true`, accounting UNRECONCILED. Marker absent: `agent_stage_entered = false`, reason `unknown` (the A16.1 unit STOP), accounting RECONCILED at $0. Marker unreadable: fail closed, as present.
+- Either way the attempt is a non-discard experimental attempt with an immediate owner-review STOP (A15.1 or A16.1).
+- The qualification follows the same rule: such an attempt counts as started and has failed (A19.2).
+
+**Owner addition (frozen here).** Before any provider request is possible, the attempt's durable agent-stage-entered marker must have been successfully persisted. The M14B-3 implementation must prove this ordering directly at the real provider-call seam. Fault injection that prevents, fails or interrupts marker persistence must result in exactly zero provider calls. Therefore:
+- provider construction itself makes no request before this boundary;
+- the provider retry machinery cannot bypass the boundary;
+- the required test exercises the actual M14B-3 provider-call seam, not merely the order of helper calls;
+- an in-memory boolean is insufficient: the marker is durable, retained evidence;
+- recovery classification uses durable evidence only;
+- the absence of the marker can support a pre-agent classification, and $0 accounting, only because the implementation proves that no provider request could already have occurred.
+
+### A19.4. Durable provider-call journal and reconciliation evidence
+
+**The question (Q4).** §12 inherits 0033 §A6: an UNRECONCILED attempt keeps its SafeOps-side PARTIAL ledger, and a provider-side reconciliation records the reconciled amount, its source category and non-secret evidence. M14B-1's `attempt_accounted` has no source field. Unresolved: whether qualification and Phase-A attempts journal every provider call durably, which is needed to keep a partial ledger and to prove an overrun after a crash or a record-write failure; and where the reconciliation source category and evidence are retained.
+
+**Owner decision (frozen here).** Each provider-backed qualification and Phase-A attempt journals every provider call durably before the next request (0040's pattern). A provider-side reconciliation of an UNRECONCILED attempt is retained as a write-once reconciliation evidence document (attempt identifier, reconciled amount or UNRESOLVED, source category, non-secret reference) before its `attempt_accounted` event; the manifest event stays authoritative for state.
+
+**The accepted recommendation, recorded with it.**
+- The per-attempt journal is campaign-owned code following 0040's reviewed smoke pattern. A journal write that cannot be made durable refuses any further provider request.
+- Reconciliation evidence lives under `data/campaign/m14/reconciliations/` for Phase A, with a qualification analogue. It is written before the owner's `attempt_accounted` event and cross-checked at status, close and population. The M14B-1 manifest is unchanged: no source field is added to `attempt_accounted`.
+- The resulting authoritative accounting feeds the existing M14B-2 ledgers and A18.4 unchanged. There is no second, independent cost or budget model, and M14B-3 computes no overrun rule of its own.
+- Uncertain provider-side cost stays UNRECONCILED, with only a PARTIAL known amount, until an authoritative reconciliation; if reconciliation is impossible, the cap is treated as exhausted (§12; 0033 §A6).
+- A crash or restart never erases provider-call or accounting evidence.
+
+### A19.5. Atomic admission refusal and its required STOP
+
+**The question (Q5).** Committed M14B-2 `admit()` retains `admission_refused` and then, in a second publication, the condition-5 or condition-6 STOP that refusal directly requires. A crash between the two publications leaves the refusal retained without its STOP. The refusal's own decision cannot be re-created after the crash, and nothing but accounting, rebuild or STOP evidence may then be appended, so the manifest can never progress. A18 fixed the semantics, not the atomicity.
+
+**Owner decision (frozen here).** M14B-3 may make one narrow M14B-2 change: an admission refusal and the STOP it requires are retained in one atomic manifest publication. No refusal classification, code, detail rule or STOP semantics change.
+
+**Scope of the authorized correction (owner clarification, frozen here).** It is strictly the refusal-plus-required-STOP atomicity correction. It:
+- retains `admission_refused` and its directly required condition-5 or condition-6 STOP in one atomic whole-manifest publication;
+- keeps them as two ordered logical events;
+- preserves the existing refusal reason and code, the condition-5 or condition-6 classification (A18.3), the STOP's trigger linkage, the STOP reason and identity, and the retained-detail secrecy rules;
+- retains neither new event when the publication fails, so no crash can leave only the refusal retained;
+- preserves the reconstruction of every historical M14B-1 and M14B-2 manifest;
+- leaves every non-admission STOP mechanism unchanged;
+- is not a general M14B-1 STOP redesign.
+
+This amendment authorizes the correction; it does not implement it.
+
+### A19.6. Rebuild initiation authority and restart-detected rebuilds
+
+**The question (Q6).** Unresolved by §6.4, §16, 0022 §3, A8, A16.2, A16.3 and A17.1: whether an operator may initiate a counted rebuild with no retained trigger, for example a proactive A8 credential refresh, when no obligation is outstanding and no STOP is unresolved; and whether a physical rebuild that completed before a crash may be recorded at restart from re-verification.
+
+**Owner decision (frozen here).** Outside the runner's own quarantine lifecycle, a campaign rebuild is initiated only when a rebuild obligation is outstanding or a STOP is unresolved. A rebuild that completed physically but whose evidence was not retained before a restart is recorded only after its verification and image-lock check are repeated: verified if they pass, failed otherwise.
+
+**Owner precedence addition (frozen here).** A19.6 applies subject to A17.1 and A17.2: no retry of a failed rebuild while that failed-rebuild STOP is required or unresolved, and no rebuild or rebuild retry after the first terminate disposition.
+- No rebuild retry is permitted while the failed-rebuild STOP for that same rebuild is required or unresolved; an owner review must first validly resume it.
+- After the first `terminate` disposition, no new rebuild or rebuild retry is accepted, even if another STOP or rebuild-related condition remains outstanding.
+
+This qualifier is a consistency clarification, not a redesign.
+
+**STOP scope narrowing (owner, frozen here).** The STOP branch in A19.6's owner decision and in its accepted recommendation is narrowed to one case. With no rebuild obligation outstanding, a campaign rebuild may be initiated only while a retained, unresolved condition-6 STOP exists whose retained admission failure includes the cluster-credential check `cluster_credentials` (`Check.CLUSTER_CREDENTIALS`), as the A8 credential-refresh case. No other STOP, required or unresolved, independently authorizes a rebuild. This exclusion includes same-cause, discard-rate, cost or capacity STOPs, every other admission/provenance STOP, and a failed-rebuild STOP, whose retry is governed separately by A17.1. An outstanding rebuild obligation remains independent rebuild authority exactly as already frozen. A17.1 and A17.2 continue to take precedence. **One-shot authority.** A retained, unresolved `cluster_credentials` STOP may authorize at most one STOP-derived rebuild initiation. Before any physical cluster mutation for that rebuild begins, M14B-3 must durably bind the rebuild attempt to the STOP's retained identity, its `campaign_stopped` `seq` (the identity owner reviews reference as `stop_seq`), so that a restart can distinguish the continuation or re-verification of that same rebuild from a second rebuild request. An in-memory flag is insufficient: the binding, and the consumption it records, survive restart. Its representation is M14B-3's, subject to its implementation review; no M14B-1 STOP schema changes. Once an initiation is durably bound to that STOP, that STOP's rebuild authority is consumed. A verified rebuild does not restore it: the original STOP remains unresolved until its owner review, but cannot authorize another rebuild. If the bound rebuild fails, retry authority comes only from A17.1, after a valid `resume` of the failed-rebuild STOP, and from the resulting outstanding rebuild obligation; the original credential STOP does not authorize a new independent rebuild. Crash recovery may complete or re-verify the already-bound rebuild, subject to A17.2, but must not create another initiation from the same STOP. This one-shot consumption is per retained STOP identity, not per campaign: after the original credential STOP is validly reviewed with `resume`, a later fresh admission that again fails `cluster_credentials` and retains a new condition-6 STOP, with a new `campaign_stopped` `seq`, receives its own single STOP-derived rebuild authority.
+
+**The accepted recommendation, recorded with it.**
+- M14B-3's `campaign rebuild` runs only when M14B-1 state requires it (an outstanding obligation), or while a STOP is unresolved as owner-directed recovery, including an A8 credential refresh after a credential STOP. Unforced counted rebuilds are therefore impossible.
+- A rebuild recorded at restart is `verified` (an obligation discharge, or a no-retained-trigger rebuild counted once) only if every check passes when repeated, and `failed` (A17.1) otherwise, so automatic progress stays truthful.
+- A campaign image-lock mismatch at a bootstrap or rebuild is a failed rebuild (0022 §3, check 1).
+
+**Preserved, unchanged.** A19.6 coexists with every already-frozen A16 and A17 rule:
+- a rebuild necessity is counted when a new necessity arises (A16.3);
+- an outstanding obligation survives restart (A16.2);
+- rebuilding never resolves a STOP, and an owner review never discharges a rebuild obligation (A16.3, A17.1);
+- unrelated STOPs may coexist with a separately authorized rebuild (A16.3);
+- a failed rebuild discharges nothing, and retrying the same failed rebuild creates no new necessity (A16.2, A17.1);
+- A17.1 forbids a retry before an owner review resumes the failed-rebuild STOP, and A17.2 forbids any new rebuild after termination;
+- M14B-3 introduces no second rebuild counter.
+
+### A19.7. The current provider identity
+
+**The question (Q7).** A18.1 requires, at each admission, that the current provider identity still equals the frozen one. SafeOps cannot observe which key the environment variable holds without deriving data from the secret or using a privileged provider API, and the evidence source for the current identity was not frozen.
+
+**Owner decision (frozen here).** The current provider identity at each admission is the retained, non-secret identity declaration bound to the freeze and to the capacity proof; no value derived from key material is computed or retained. SafeOps does not claim to detect a key substitution under the same declaration; the dedicated key's provider-side attribution and the post-campaign console cross-check remain the safeguard.
+
+**The accepted recommendation, recorded with it.**
+- The declaration is a stable, retained, non-secret identity name, for example `anthropic-console-api-key-name:<name>`, written once with the capacity proof (A18.1). At each admission it is supplied together with a check that the provider environment variable is present, never with its value.
+- No provider secret is persisted, hashed or used as campaign identity (§12).
+- **Accepted limitation (owner).** Replacing the underlying credential while keeping the same declared provider identity cannot be detected.
+
+### A19.8. Final-freeze tooling
+
+**The question (Q8).** A1 assigns the image lock and `freeze.json` to M14B-2, which delivered their machinery but no command, and M14B-3 does not own the actual final freeze or image-lock creation. No piece owned the commands that create the image lock from a bootstrap observation, build `freeze.json` from a clean HEAD and write the capacity proof.
+
+**Owner decision (frozen here).** The commands that write the image lock, freeze.json and the capacity proof are implemented in M14B-4, tested offline only, and first run at the final-freeze stage (§19).
+
+**The accepted recommendation, recorded with it.**
+- No real authoritative `freeze.json`, image lock or capacity proof is generated in M14B-3.
+- M14B-3 consumes and verifies only fabricated, offline artifacts during its implementation and review; its tests never write the real `config/` image lock.
+- Their authoritative use happens only in the later frozen final-freeze sequence (§19, A18.2). No real final freeze occurs now.
+
+### A19.9. The `safeops campaign` command surface
+
+**The question (Q9).** §8 lets M14B settle the exact syntax without weakening the separation, A1 gives M14B-3 the command and orchestrator, and §11 requires the closure and population collision tests. Unresolved: the exact subcommands, whether `run` loops until a human-action condition, and whether close and population ship in M14B-3.
+
+**Owner decision (frozen here).** M14B-3 provides `safeops campaign` with subcommands status, qualify, open, run, rebuild, review, reconcile, close and population; no subcommand accepts a provenance flag, freeze hash, qualification run-id list, unit selection or override.
+
+**The accepted recommendation, recorded with it.**
+- `run` loops over the frozen schedule. Resuming is running it again. It exits at a STOP, at a rebuild that needs the operator, and at Phase-A completion.
+- `qualify` runs qualification attempts until a success or a STOP, never past a STOP and never beyond three started attempts. `open` requires the retained qualification success (A19.1). `rebuild` runs only as A19.6 permits.
+- `close` and `population` ship in M14B-3, because §11 requires the closure and population collision tests now. A normal close becomes reachable live only after M14B-4.
+- The only caller inputs are narrow identifiers: for `review`, the manifest (campaign or qualification), the referenced STOP, the disposition, a unit disposition where A15.11 requires one, and a note; for `reconcile`, the manifest, the attempt identifier, and either the reconciled amount with its source category and non-secret reference or UNRESOLVED, and a note; for `population`, the output path.
+- No subcommand accepts `is_pilot_run` or any other provenance override, an authoritative freeze hash, a trusted qualification run-ID list, a final-campaign unit, fault, seed, trial or position, an acceptance, a cost bypass, or a force or scientific-bypass option. Every command reconstructs its authority from retained state, never from caller claims.
+- The final-freeze tooling commands are not part of this surface (A19.8).
+
+### M14B-3 implementation carry-forward
+
+Not further owner decisions: the existing rules M14B-3 must keep while implementing A19.
+- Every qualification and Phase-A admission passes through the reviewed admission boundary. `admission_accepted` is never appended directly.
+- An acceptance retained before a restart is stale and is abandoned after the restart (A3); admission is then evaluated afresh.
+- Only actual retained attempt-start evidence consumes an attempt (A3, A18.5).
+- Trusted qualification run IDs, and the qualification's expected freeze hash, derive only from retained qualification state (A19.1).
+- Provider accounting feeds A18.4 (A19.4).
+- Every mandatory STOP is retained before its owner review (A15.2, A18.6).
+- A11 stands: conditions are bound once per process, and each attempt gets a fresh runner.
+- M14B-3 wires the campaign image-lock check into bootstrap and rebuild (§16; 0022 §3).
+- A17.1 and A17.2 remain controlling constraints on rebuild retry and termination (A19.6).
+- M14B-3 does not implement the do-nothing execution block (M14B-4).
+- M14B-3 does not perform the real final freeze (A19.8).
+- M14B-3 implementation and review perform no live final qualification and no campaign execution.
