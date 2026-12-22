@@ -55,7 +55,9 @@ do-nothing admissions never carry the 24-hour rule.
 
 **Recording (Phase A and do-nothing).** `admit` appends `admission_accepted`, or
 `admission_refused` with its M14B-2 refusal code; the refusal itself makes the manifest require
-the campaign-global STOP (state.py), which `admit` then records as `campaign_stopped`. Only a
+the campaign-global STOP (state.py). The refusal and that STOP are retained together, as two
+ordered events in one atomic whole-manifest publication (0047 A19.5): either both are durable or
+neither is, so no crash can leave the refusal retained without its STOP. Only a
 reservation fresh in stage `reserved` is admitted: an acceptance is never reused, and after an
 owner `resume` the next reservation is evaluated from scratch against the evidence then current.
 A qualification admission is decided here but recorded by M14B-3's qualification manifest, which
@@ -119,6 +121,8 @@ from safeops.experiment.campaign.manifest import (
     StopReason,
     make_event,
     parse_manifest,
+    publish,
+    serialize_event,
 )
 from safeops.experiment.campaign.money import (
     PHASE_A_CAP_USD,
@@ -725,6 +729,34 @@ def _stop_detail(events: list, req, decision: AdmissionDecision | None) -> str:
     return _bounded(text)
 
 
+def _required_stop_event(
+    raw: bytes,
+    *,
+    at: str,
+    qualification_run_ids: frozenset,
+    decision: AdmissionDecision | None,
+) -> dict:
+    """The `campaign_stopped` event the log `raw` currently requires (the earliest required
+    STOP: its reasons, trigger and unit exactly), with its detail built here under the
+    retained-detail rule, never taken from a caller. Builds; publishes nothing."""
+    state = load(raw, qualification_run_ids=qualification_run_ids)
+    req = state.required_stop
+    if req is None:
+        raise AdmissionError("no STOP is required")
+    events = list(parse_manifest(raw))
+    detail = _stop_detail(events, req, decision)
+    return make_event(
+        EventKind.CAMPAIGN_STOPPED,
+        len(events),
+        at,
+        reasons=[r.value for r in req.reasons],
+        trigger_seq=req.trigger_seq,
+        role=None if req.unit is None else req.unit[0].value,
+        position=None if req.unit is None else req.unit[1],
+        detail=detail,
+    )
+
+
 def record_required_stop(
     manifest_path: Path,
     old: bytes,
@@ -737,21 +769,8 @@ def record_required_stop(
     required STOP: its reasons, trigger and unit exactly). Returns the new bytes. Its detail is
     built here under the retained-detail rule, never taken from a caller: an admission
     refusal's STOP needs that refusal's `decision`, and any other STOP takes none."""
-    state = load(old, qualification_run_ids=qualification_run_ids)
-    req = state.required_stop
-    if req is None:
-        raise AdmissionError("no STOP is required")
-    events = list(parse_manifest(old))
-    detail = _stop_detail(events, req, decision)
-    event = make_event(
-        EventKind.CAMPAIGN_STOPPED,
-        len(events),
-        at,
-        reasons=[r.value for r in req.reasons],
-        trigger_seq=req.trigger_seq,
-        role=None if req.unit is None else req.unit[0].value,
-        position=None if req.unit is None else req.unit[1],
-        detail=detail,
+    event = _required_stop_event(
+        old, at=at, qualification_run_ids=qualification_run_ids, decision=decision
     )
     return append(Path(manifest_path), old, event, qualification_run_ids=qualification_run_ids)
 
@@ -774,7 +793,8 @@ def admit(
     qualification_run_ids: frozenset,
 ) -> Admission:
     """Evaluate and record the admission of the pending reservation. A refusal is recorded with
-    its M14B-2 code and is followed at once by the STOP it requires (condition 5 and/or 6)."""
+    its M14B-2 code, and the STOP it requires (condition 5 and/or 6) follows it in the same
+    atomic whole-manifest publication (A19.5): two ordered events, both durable or neither."""
     state = load(old, qualification_run_ids=qualification_run_ids)
     decision = evaluate_campaign_admission(
         state,
@@ -788,23 +808,28 @@ def admit(
     seq = len(parse_manifest(old))
     if decision.accepted:
         event = make_event(EventKind.ADMISSION_ACCEPTED, seq, at, reservation_id=reservation_id)
-    else:
-        event = make_event(
-            EventKind.ADMISSION_REFUSED,
-            seq,
-            at,
-            reservation_id=reservation_id,
-            check=decision.refusal_code.value,
-        )
-    raw = append(Path(manifest_path), old, event, qualification_run_ids=qualification_run_ids)
-    if not decision.accepted:
-        raw = record_required_stop(
-            Path(manifest_path),
-            raw,
-            at=at,
-            qualification_run_ids=qualification_run_ids,
-            decision=decision,
-        )
+        raw = append(Path(manifest_path), old, event, qualification_run_ids=qualification_run_ids)
+        return Admission(decision, raw)
+    refusal = make_event(
+        EventKind.ADMISSION_REFUSED,
+        seq,
+        at,
+        reservation_id=reservation_id,
+        check=decision.refusal_code.value,
+    )
+    # The refusal-extended log exists only in memory: its required STOP is derived from it by
+    # the same builder record_required_stop uses, then both are published at once (A19.5).
+    staged = old + serialize_event(refusal)
+    stop = _required_stop_event(
+        staged, at=at, qualification_run_ids=qualification_run_ids, decision=decision
+    )
+    raw = staged + serialize_event(stop)
+    publish(
+        Path(manifest_path),
+        old,
+        raw,
+        lambda new: load(new, qualification_run_ids=qualification_run_ids),
+    )
     return Admission(decision, raw)
 
 

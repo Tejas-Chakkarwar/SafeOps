@@ -14,7 +14,9 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 
 from safeops.agent.loop import Agent
 from safeops.agent.output import AgentOutput
@@ -54,7 +56,7 @@ from safeops.gate.shadow import ShadowGateScorer
 from safeops.models.adapter import ModelCallRecorder
 from safeops.stubs import NotImplementedStage
 from safeops.tools.reader import ToolContext
-from safeops.topology import ServiceTopology, load_topology_condition
+from safeops.topology import ServiceTopology, TopologyCondition, load_topology_condition
 from safeops.verify.effectiveness import EffectivenessVerifier
 from safeops.verify.harm import HarmChecker
 
@@ -104,6 +106,7 @@ class TrajectoryCountMismatch(RuntimeError):
 
 __all__ = [
     "AttributionUnverified",
+    "BoundConditions",
     "ExecutionInfrastructureFailure",
     "InjectionProvenanceMismatch",
     "ExperimentRunner",
@@ -112,7 +115,9 @@ __all__ = [
     "ProviderFailure",
     "RunUnit",
     "TrajectoryCountMismatch",
+    "bind_conditions",
     "build_runner",
+    "wire_runner",
 ]
 
 
@@ -175,11 +180,17 @@ class ExperimentRunner:
         self._new_run_id = uuid.uuid4
         self._monotonic = time.monotonic  # elapsed time; never serialized
 
-    def run(self, unit: RunUnit) -> None:
+    def run(self, unit: RunUnit, *, run_id: str | None = None) -> None:
         """One attempted run. Exactly one record per attempted unit (decision 0017 §1, R1),
         and once the agent has produced a trajectory or an action was attempted, a record
-        however the run ends (R2)."""
+        however the run ends (R2). `run_id`: a run id already reserved for this attempt by the
+        M14 campaign or qualification manifest (0047 A11), used exactly as given; None (every
+        ordinary run) allocates one here, as before."""
         env = self.environment
+        if run_id is not None and (
+            type(run_id) is not str or run_id != str(uuid.UUID(run_id, version=4))
+        ):
+            raise ValueError("a reserved run_id is a canonical lowercase version-4 UUID string")
 
         if self._halt is not None:  # a failed quarantine halted this worker (review L2)
             raise self._halt
@@ -189,7 +200,7 @@ class ExperimentRunner:
         # run_id is allocated once, here, and never regenerated: the shadow gates seed
         # random-p from it (Rule 24), recovery diagnostics name it, and the record and its
         # filename carry it (M5 review, item 1).
-        run_id = str(self._new_run_id())
+        run_id = str(self._new_run_id()) if run_id is None else run_id
         self.current_run_id = run_id  # for diagnostics outside the record (recovery reasons)
         data: dict = {
             "run_id": run_id,
@@ -731,12 +742,21 @@ def _cause(exc: BaseException, data: dict, aborted: bool) -> str:
     return "infrastructure_failure"
 
 
-def build_runner() -> ExperimentRunner:
-    """Wire the default components. Constructing them has no side effects: no provider client,
-    no Kubernetes credential resolved, no Kubectl built."""
-    from safeops.agent.loop import agent_factory
+@dataclass(frozen=True)
+class BoundConditions:
+    """The experimental condition one process loads and binds once (0047 A11; decision 0025's
+    topology-once rule): the cluster configuration, the feature policy, the topology condition
+    and the adapter's provenance. Pure values: holding them resolves no credential."""
+
+    cluster: ClusterConfig
+    policy: object  # safeops.features.policy.Policy
+    condition: TopologyCondition
+    adapter: dict  # safeops.models.request.surface_provenance()
+
+
+def bind_conditions() -> BoundConditions:
+    """Load the frozen conditions once. Reads configuration files only."""
     from safeops.cluster import load_cluster_config
-    from safeops.faults.spec import FAULTS_DIR
     from safeops.models.request import surface_provenance
 
     # One cluster configuration, read once (Milestone 9B-2 post-closure review): a pure value,
@@ -746,17 +766,41 @@ def build_runner() -> ExperimentRunner:
     # config/cluster.yaml again during a run. Each builds its phase's Kubectl, and so resolves
     # that phase's credential, lazily at its first cluster use, never here.
     cluster = load_cluster_config()
-    # One generator, shared: the injector and the effectiveness verifier both measure on the
-    # load this run started (decisions 0015, 0024).
-    workload = WorkloadGenerator(cluster=cluster)
     # One policy condition, loaded once: the extractor, the shadow scorer and the record
     # writer (provenance and write-time checks) share these exact objects (decision 0025 D§7.1).
     policy = load_policy()
-    extractor = RiskFeatureExtractor(policy)
-    shadow_gates = ShadowGateScorer(policy)
     # One topology condition, read once: the runtime context's topology, the record's
     # topology_hash and the write-time check all come from these bytes (M8A-2 topology fix).
     condition = load_topology_condition()
+    return BoundConditions(cluster, policy, condition, surface_provenance())
+
+
+def wire_runner(
+    bound: BoundConditions,
+    *,
+    is_pilot_run: bool,
+    runs_dir: Path | None,
+    audit_root: Path | None,
+    agent_factory: Callable[[ModelCallRecorder, ToolContext], Agent] | None,
+) -> ExperimentRunner:
+    """A fresh runner over already-bound conditions (0047 A11): every client-holding component
+    is new, and none reloads a configuration file. Constructing them has no side effects: no
+    provider client, no Kubernetes credential resolved, no Kubectl built. `is_pilot_run` has no
+    default (0047 §8: no ambiguous true/false default); `runs_dir` and `audit_root` None mean
+    the ordinary defaults; `agent_factory` None means the production factory."""
+    if type(is_pilot_run) is not bool:
+        raise TypeError("is_pilot_run must be stated explicitly as a bool")
+    if not isinstance(bound, BoundConditions):
+        raise TypeError("wire_runner takes the process's BoundConditions")
+    from safeops.agent.loop import agent_factory as production_agent_factory
+    from safeops.faults.spec import FAULTS_DIR
+
+    cluster, policy, condition = bound.cluster, bound.policy, bound.condition
+    # One generator, shared: the injector and the effectiveness verifier both measure on the
+    # load this run started (decisions 0015, 0024).
+    workload = WorkloadGenerator(cluster=cluster)
+    extractor = RiskFeatureExtractor(policy)
+    shadow_gates = ShadowGateScorer(policy)
     # The executor shares both: the same loaded action semantics and the same bound topology,
     # with the configured namespace (a file read, no Kubernetes call). Its transports are the
     # concrete safeops-executor writer and safeops-reader reader, and one audit sink is shared
@@ -765,7 +809,7 @@ def build_runner() -> ExperimentRunner:
     from safeops.executor.audit import JsonlExecutorAudit
     from safeops.executor.kubernetes import KubernetesReaderTransport, KubernetesWriterTransport
 
-    audit = JsonlExecutorAudit()
+    audit = JsonlExecutorAudit(audit_root)
     executor = ActionExecutor(
         semantics=policy.action_semantics,
         topology=condition.topology,
@@ -786,7 +830,7 @@ def build_runner() -> ExperimentRunner:
         alerts=AlertGenerator(namespace=cluster.namespace),
         # The real investigation, built per run at the agent stage (Milestone 9B-2). Wiring
         # builds no adapter and no provider client: agent_factory() only returns the factory.
-        agent_factory=agent_factory(),
+        agent_factory=production_agent_factory() if agent_factory is None else agent_factory,
         parser=ProposalParser(),
         extractor=extractor,
         shadow_gates=shadow_gates,
@@ -795,12 +839,26 @@ def build_runner() -> ExperimentRunner:
         effectiveness=EffectivenessVerifier(workload=workload),
         harm=HarmChecker(),
         records=RunRecordWriter(  # one spec source for both
+            runs_dir=runs_dir,
             faults_dir=FAULTS_DIR,
             provenance=ProvenanceSource(
-                topology_hash=condition.sha256, adapter=surface_provenance(), cluster=cluster
+                topology_hash=condition.sha256,
+                adapter=bound.adapter,
+                cluster=cluster,
+                is_pilot_run=is_pilot_run,
             ),
             read_path=ReadPathCheck(extractor, shadow_gates, condition),
         ),
         topology=condition.topology,
         cluster=cluster,
+    )
+
+
+def build_runner() -> ExperimentRunner:
+    """Wire the default components for an ordinary (pilot) run: the conditions bound now, the
+    ordinary record and audit directories, `is_pilot_run = true` (0047 §8: ordinary `safeops run`
+    never writes false). Constructing them has no side effects: no provider client, no
+    Kubernetes credential resolved, no Kubectl built."""
+    return wire_runner(
+        bind_conditions(), is_pilot_run=True, runs_dir=None, audit_root=None, agent_factory=None
     )

@@ -187,11 +187,19 @@ def test_the_cli_has_no_campaign_command() -> None:
     assert "campaign" not in get_command(app).commands
 
 
+# M14B-3a (0047 §8, A2): the dedicated campaign command family's final-path wiring is the one
+# and only place that writes `is_pilot_run = false`; ordinary `safeops run` never does.
+FINAL_PATH_WIRING = REPO_ROOT / "safeops/experiment/campaign/execution/wiring.py"
+
+
 def test_no_code_writes_is_pilot_run_false() -> None:
-    for path in (REPO_ROOT / "safeops").rglob("*.py"):
+    sites = []
+    for path in sorted((REPO_ROOT / "safeops").rglob("*.py")):
         text = path.read_text().replace(" ", "")
-        assert "is_pilot_run=False" not in text, path
-        assert '"is_pilot_run":False' not in text, path
+        n = text.count("is_pilot_run=False") + text.count('"is_pilot_run":False')
+        if n:
+            sites.append((path, n))
+    assert sites == [(FINAL_PATH_WIRING, 1)]
 
 
 def test_campaign_roles_and_statuses_stay_out_of_gate_v1_enums() -> None:

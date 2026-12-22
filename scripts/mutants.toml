@@ -5876,10 +5876,12 @@ guard = "build_runner constructs no provider client"
 kills = [
     "tests/test_m9b2_loop.py::test_build_runner_constructs_no_provider_client",
 ]
+# Re-pointed by M14B-3a (0047 A11): build_runner's body moved into bind_conditions/wire_runner;
+# the same guard and kill test, on the equivalent text.
 old = '''
-        agent_factory=agent_factory(),'''
+        agent_factory=production_agent_factory() if agent_factory is None else agent_factory,'''
 new = '''
-        agent_factory=agent_factory(client=__import__("safeops.models.adapter", fromlist=["make_client"]).make_client()),'''
+        agent_factory=production_agent_factory(client=__import__("safeops.models.adapter", fromlist=["make_client"]).make_client()) if agent_factory is None else agent_factory,'''
 
 [[mutant]]
 id = "M9B2-28"
@@ -5889,8 +5891,10 @@ guard = "build_runner wires the per-run factory, not a runner-lifetime Agent"
 kills = [
     "tests/test_m9b2_loop.py::test_build_runner_constructs_no_provider_client",
 ]
+# Re-pointed by M14B-3a (0047 A11): build_runner's body moved into bind_conditions/wire_runner;
+# the same guard and kill test, on the equivalent text.
 old = '''
-        agent_factory=agent_factory(),'''
+        agent_factory=production_agent_factory() if agent_factory is None else agent_factory,'''
 new = '''
         agent=Agent(adapter=None, recorder=None, tool_context=None),'''
 
@@ -6005,11 +6009,14 @@ guard = "build_runner gives the version provenance the bound cluster config"
 kills = [
     "tests/test_m9b2_cluster_binding.py::test_the_version_provenance_builds_from_the_bound_config",
 ]
+# Re-pointed by M14B-3a (0047 A11): build_runner's body moved into bind_conditions/wire_runner;
+# the same guard and kill test, on the equivalent text.
 old = '''
-                topology_hash=condition.sha256, adapter=surface_provenance(), cluster=cluster
+                adapter=bound.adapter,
+                cluster=cluster,
 '''
 new = '''
-                topology_hash=condition.sha256, adapter=surface_provenance()
+                adapter=bound.adapter,
 '''
 
 [[mutant]]
@@ -6046,13 +6053,15 @@ guard = "build_runner resolves no Kubernetes credential"
 kills = [
     "tests/test_m9b2_cluster_binding.py::test_build_runner_resolves_no_kubernetes_credential",
 ]
+# Re-pointed by M14B-3a (0047 A11): build_runner's body moved into bind_conditions/wire_runner;
+# the same guard and kill test, on the equivalent text.
 old = '''
     cluster = load_cluster_config()
-    # One generator'''
+    # One policy condition'''
 new = '''
     cluster = load_cluster_config()
     Kubectl(cluster, Phase.READER)
-    # One generator'''
+    # One policy condition'''
 
 [[mutant]]
 id = "M9B2-40"
@@ -11824,15 +11833,18 @@ import safeops.experiment.smoke.protocol  # noqa: F401
 [[mutant]]
 id = "M11B4C-110"
 source = "0040 second owner amendment M11B-4c"
-target = "safeops/experiment/records.py"
+target = "safeops/experiment/runner.py"
 guard = "the smoke record is is_pilot_run = true"
 kills = [
     "tests/test_m11b4c_review2.py::test_the_smoke_record_is_a_pre_freeze_pilot_run_kept_out_of_the_campaign",
 ]
+# Re-pointed by M14B-3a (0047 A11, §8): build_runner (the smoke's production_runner) now states
+# is_pilot_run=True explicitly instead of relying on ProvenanceSource's default, so the smoke's
+# pilot flag is decided here; the same guard and kill test, on the equivalent text.
 old = '''
-        is_pilot_run: bool = True,'''
+        bind_conditions(), is_pilot_run=True, runs_dir=None, audit_root=None, agent_factory=None'''
 new = '''
-        is_pilot_run: bool = False,'''
+        bind_conditions(), is_pilot_run=False, runs_dir=None, audit_root=None, agent_factory=None'''
 
 # --- Decision 0041: the M11C C4 §12 repair (continuous collector, whole-interval audit) -------
 
@@ -18271,12 +18283,15 @@ guard = "a refusal is recorded together with its STOP"
 kills = [
     "tests/test_m14b2_flows.py::test_a_refusal_requires_and_records_its_stop_before_any_review",
 ]
+# Re-pointed by M14B-3a (0047 A19.5): the two-publication code it targeted was replaced by the
+# atomic publication; the same guard and kill test, on the equivalent text (refusal kept alone).
 old = '''
-    if not decision.accepted:
-        raw = record_required_stop('''
+    staged = old + serialize_event(refusal)
+'''
 new = '''
-    if False:
-        raw = record_required_stop('''
+    staged = old + serialize_event(refusal)
+    return Admission(decision, append(Path(manifest_path), old, refusal, qualification_run_ids=qualification_run_ids))
+'''
 
 [[mutant]]
 id = "M14B2-63"
@@ -18786,4 +18801,932 @@ old = '''
 new = '''
         duplicate = len(set(proofs)) == 1
         fail(Check.PROVIDER_CAPACITY, Reason.CAPACITY_PROOF_INVALID, item=str(proofs[0][:40]))
+'''
+
+# --- M14B-3a (decision 0047 A19; the B3a candidate) --------------------------------------------
+
+[[mutant]]
+id = "M14B3A-1"
+source = "0047 A19.5 M14B-3a"
+target = "safeops/experiment/campaign/admission.py"
+guard = "Q5: a refusal is never published alone; its required STOP is in the same publication"
+kills = [
+    "tests/test_m14b3a_q5_atomicity.py::test_a_refusal_and_its_stop_are_published_once_in_order[c6]",
+]
+old = '''
+    raw = staged + serialize_event(stop)
+'''
+new = '''
+    raw = staged
+'''
+
+[[mutant]]
+id = "M14B3A-2"
+source = "0047 A19.5 M14B-3a"
+target = "safeops/experiment/campaign/admission.py"
+guard = "Q5: the refusal precedes its STOP (two ordered logical events)"
+kills = [
+    "tests/test_m14b3a_q5_atomicity.py::test_a_refusal_and_its_stop_are_published_once_in_order[c6]",
+]
+old = '''
+    raw = staged + serialize_event(stop)
+'''
+new = '''
+    raw = old + serialize_event({**stop, "seq": seq}) + serialize_event({**refusal, "seq": seq + 1})
+'''
+
+[[mutant]]
+id = "M14B3A-3"
+source = "0047 A19.5 M14B-3a"
+target = "safeops/experiment/campaign/admission.py"
+guard = "Q5: one whole-manifest publication, never refusal then STOP in two publications"
+kills = [
+    "tests/test_m14b3a_q5_atomicity.py::test_failing_any_one_rename_never_retains_a_refusal_alone[2]",
+    "tests/test_m14b3a_q5_atomicity.py::test_a_refusal_and_its_stop_are_published_once_in_order[c6]",
+]
+old = '''
+    raw = staged + serialize_event(stop)
+    publish(
+        Path(manifest_path),
+        old,
+        raw,
+        lambda new: load(new, qualification_run_ids=qualification_run_ids),
+    )
+'''
+new = '''
+    publish(Path(manifest_path), old, staged, lambda new: load(new, qualification_run_ids=qualification_run_ids))
+    raw = staged + serialize_event(stop)
+    publish(Path(manifest_path), staged, raw, lambda new: load(new, qualification_run_ids=qualification_run_ids))
+'''
+
+[[mutant]]
+id = "M14B3A-4"
+source = "0047 A19.5 M14B-3a"
+target = "safeops/experiment/campaign/admission.py"
+guard = "Q5: the condition classification is unchanged (cluster credentials are condition 6)"
+kills = [
+    "tests/test_m14b3a_q5_atomicity.py::test_the_refusal_code_and_condition_mapping_are_unchanged[c6]",
+]
+old = '''
+    Check.CLUSTER_CREDENTIALS: CONDITION_6,
+'''
+new = '''
+    Check.CLUSTER_CREDENTIALS: CONDITION_5,
+'''
+
+[[mutant]]
+id = "M14B3A-5"
+source = "0047 A19.5 M14B-3a"
+target = "safeops/experiment/campaign/admission.py"
+guard = "Q5: the atomic refusal keeps the retained-detail rule (no supplied section value retained)"
+kills = [
+    "tests/test_m14b3a_q5_atomicity.py::test_the_atomic_refusal_never_retains_supplied_secret_material",
+]
+old = '''
+        fail(check, Reason.INVALID_EVIDENCE)
+        return None
+'''
+new = '''
+        fail(check, Reason.INVALID_EVIDENCE, expected=str(sections[name])[:120])
+        return None
+'''
+
+[[mutant]]
+id = "M14B3A-6"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "Q2: a refused qualification admission consumes no attempt (A18.5)"
+kills = [
+    "tests/test_m14b3a_qualification_manifest.py::test_a_refused_admission_consumes_no_attempt",
+]
+old = '''
+        self._move(e, frozenset({QStage.RESERVED}), QStage.REFUSED)
+'''
+new = '''
+        self._move(e, frozenset({QStage.RESERVED}), QStage.REFUSED)
+        self.started += 1
+'''
+
+[[mutant]]
+id = "M14B3A-7"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "Q2: an accepted but never started admission consumes no attempt (A3, A18.5)"
+kills = [
+    "tests/test_m14b3a_qualification_manifest.py::test_an_accepted_but_never_started_admission_consumes_no_attempt",
+]
+old = '''
+        self._move(e, frozenset({QStage.RESERVED}), QStage.ACCEPTED)
+'''
+new = '''
+        self._move(e, frozenset({QStage.RESERVED}), QStage.ACCEPTED)
+        self.started += 1
+'''
+
+[[mutant]]
+id = "M14B3A-8"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "Q2: never a fourth started qualification attempt (§10, A19.2)"
+kills = [
+    "tests/test_m14b3a_qualification_manifest.py::test_three_failures_then_resume_is_refused_and_terminate_closes_failed",
+    "tests/test_m14b3a_qualification_flow.py::test_three_failed_attempts_then_terminate_closes_failed",
+]
+old = '''
+MAX_QUALIFICATION_ATTEMPTS = 3  # 0047 §10
+'''
+new = '''
+MAX_QUALIFICATION_ATTEMPTS = 4  # 0047 §10
+'''
+
+[[mutant]]
+id = "M14B3A-9"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "Q2: a failed started attempt stops for owner review, never continues automatically"
+kills = [
+    "tests/test_m14b3a_qualification_manifest.py::test_a_failed_attempt_stops_and_never_continues_automatically",
+    "tests/test_m14b3a_qualification_flow.py::test_a_no_action_attempt_fails_and_stops_for_review",
+]
+old = '''
+            self._require([QStopReason.ATTEMPT_FAILED], e["seq"])
+'''
+new = '''
+            pass
+'''
+
+[[mutant]]
+id = "M14B3A-10"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "Q1: trusted qualification run ids are every retained reservation's, from the manifest only"
+kills = [
+    "tests/test_m14b3a_qualification_manifest.py::test_trusted_run_ids_come_only_from_the_retained_manifest",
+]
+old = '''
+        return frozenset(self.run_ids)
+'''
+new = '''
+        return frozenset(a.run_id for a in self.attempts.values() if a.stage is QStage.FINISHED)
+'''
+
+[[mutant]]
+id = "M14B3A-11"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "Q1/§11: the qualification run ids reach the Phase-A population (never empty or caller-chosen)"
+kills = [
+    "tests/test_m14b3a_qualification_flow.py::test_a_phase_a_shaped_false_record_stays_eligible_and_the_qualification_one_does_not",
+]
+old = '''
+    return loaded.state.trusted_run_ids()
+'''
+new = '''
+    return frozenset()
+'''
+
+[[mutant]]
+id = "M14B3A-12"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "Q1: the expected freeze hash is the retained opening anchor, never the observed bytes' hash"
+kills = [
+    "tests/test_m14b3a_qualification_manifest.py::test_a_tampered_freeze_is_a_condition_6_refusal_against_the_retained_anchor",
+    "tests/test_m14b3a_qualification_flow.py::test_a_tampered_freeze_after_opening_is_refused_against_the_retained_anchor",
+]
+old = '''
+        qualification_anchor=state.freeze_sha256,  # retained, read back from disk
+'''
+new = '''
+        qualification_anchor=read_freeze(Path(campaign_dir)).sha256,
+'''
+
+[[mutant]]
+id = "M14B3A-13"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "Q1: a C1-C4 state evaluated at another commit is stale"
+kills = [
+    "tests/test_m14b3a_qualification_manifest.py::test_the_family_gate_fails_closed[stale]",
+    "tests/test_m14b3a_qualification_manifest.py::test_every_admission_rechecks_c1_to_c4_and_records_nothing_on_failure[stale]",
+]
+old = '''
+    if surface.evaluated_commit is None or surface.evaluated_commit != head:
+'''
+new = '''
+    if surface.evaluated_commit is None:
+'''
+
+[[mutant]]
+id = "M14B3A-14"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "Q1/§9: a HEAD that changed after opening is a provenance failure, never admitted"
+# Re-pointed by M14B-3a Repair 1 (F-1). Prior fault: a moved HEAD was not seen, so a later
+# admission could pass. The check moved from family_gate to provenance_gate (same text, same
+# guard); a moved HEAD is now a condition-6 refusal through the M14B-2 evaluator, so its kill
+# tests are the provenance-first regressions (a moved HEAD whose families are not QUALIFIED must
+# not be refused as a family failure; disagreeing observations must never be accepted).
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f1_moved_head_with_no_family_qualified_at_the_new_head_is_still_condition_6",
+    "tests/test_m14b3a_repair1.py::test_f1_disagreeing_provenance_observations_fail_closed_with_nothing_recorded",
+]
+old = '''
+    elif head != frozen_commit:
+'''
+new = '''
+    elif False:
+'''
+
+[[mutant]]
+id = "M14B3A-15"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/wiring.py"
+guard = "A2: the qualification's final path writes is_pilot_run false (Q-A)"
+kills = [
+    "tests/test_m14b3a_execution.py::test_conditions_bind_once_across_attempts_and_each_attempt_gets_a_fresh_runner",
+    "tests/test_m14b3a_qualification_flow.py::test_a_successful_qualification_end_to_end",
+]
+old = '''
+        is_pilot_run=False,
+'''
+new = '''
+        is_pilot_run=True,
+'''
+
+[[mutant]]
+id = "M14B3A-16"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/runner.py"
+guard = "§8: ordinary safeops run keeps its pilot provenance"
+kills = [
+    "tests/test_m14b3a_execution.py::test_ordinary_runs_keep_their_pilot_provenance_and_storage",
+]
+old = '''
+        bind_conditions(), is_pilot_run=True, runs_dir=None, audit_root=None, agent_factory=None
+'''
+new = '''
+        bind_conditions(), is_pilot_run=False, runs_dir=None, audit_root=None, agent_factory=None
+'''
+
+[[mutant]]
+id = "M14B3A-17"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/wiring.py"
+guard = "A11: a runner is never reused across attempts (the lifecycle guard)"
+kills = [
+    "tests/test_m14b3a_execution.py::test_a_reused_runner_is_refused",
+]
+old = '''
+        if any(runner is old for old in self._seen):
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B3A-18"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/wiring.py"
+guard = "A11: each attempt gets a freshly wired runner"
+kills = [
+    "tests/test_m14b3a_execution.py::test_conditions_bind_once_across_attempts_and_each_attempt_gets_a_fresh_runner",
+]
+old = '''
+    return wire_runner(
+        conditions.bound(),
+'''
+new = '''
+    cached = getattr(conditions, '_runner', None)
+    if cached is not None:
+        return cached
+    conditions._runner = wire_runner(
+        conditions.bound(),
+'''
+
+[[mutant]]
+id = "M14B3A-19"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/wiring.py"
+guard = "A11: conditions are bound once per process, never per attempt"
+kills = [
+    "tests/test_m14b3a_execution.py::test_conditions_bind_once_across_attempts_and_each_attempt_gets_a_fresh_runner",
+    "tests/test_m14b3a_qualification_flow.py::test_one_process_binds_once_and_builds_one_runner_per_attempt",
+]
+old = '''
+        if self._bound is None:
+'''
+new = '''
+        if True:
+'''
+
+[[mutant]]
+id = "M14B3A-20"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/wiring.py"
+guard = "A11/A19.1: the qualification route never writes into ordinary run storage"
+kills = [
+    "tests/test_m14b3a_execution.py::test_conditions_bind_once_across_attempts_and_each_attempt_gets_a_fresh_runner",
+    "tests/test_m14b3a_execution.py::test_the_qualification_route_never_writes_into_ordinary_run_storage",
+]
+old = '''
+        runs_dir=wiring.records_dir,
+'''
+new = '''
+        runs_dir=None,
+'''
+
+[[mutant]]
+id = "M14B3A-21"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/provider.py"
+guard = "Q3: every provider request (retries included) passes the request gate first"
+kills = [
+    "tests/test_m14b3a_execution.py::test_a_marker_removed_after_persisting_stops_the_next_request",
+    "tests/test_m14b3a_execution.py::test_the_gate_refuses_without_a_durable_marker_even_with_a_client",
+]
+# (An earlier definition, calling the inner stream() before the check, is equivalent: the SDK's
+# messages.stream() only builds a lazy manager and sends nothing until it is entered.)
+old = '''
+        self._client.gate.check()
+        return self._client.inner.messages.stream(**kwargs)'''
+new = '''
+        return self._client.inner.messages.stream(**kwargs)'''
+
+[[mutant]]
+id = "M14B3A-22"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/provider.py"
+guard = "Q3: a marker persistence failure ends the agent stage before any client exists"
+kills = [
+    "tests/test_m14b3a_execution.py::test_a_marker_persistence_failure_makes_exactly_zero_provider_requests[write]",
+    "tests/test_m14b3a_execution.py::test_a_marker_persistence_failure_makes_exactly_zero_provider_requests[fsync]",
+]
+old = '''
+        marker.persist()  # A19.3: durable BEFORE any client, adapter or agent exists
+'''
+new = '''
+        try:
+            marker.persist()
+        except Exception:
+            pass
+'''
+
+[[mutant]]
+id = "M14B3A-23"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/provider.py"
+guard = "Q3: every request requires the durable marker"
+kills = [
+    "tests/test_m14b3a_execution.py::test_the_gate_refuses_without_a_durable_marker_even_with_a_client",
+    "tests/test_m14b3a_execution.py::test_an_in_memory_flag_alone_never_opens_the_gate",
+]
+old = '''
+        if not self.marker.durable():
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B3A-24"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/durable.py"
+guard = "Q3: an unreadable marker fails closed as present (agent stage entered)"
+kills = [
+    "tests/test_m14b3a_execution.py::test_marker_states_classify_a_restart",
+    "tests/test_m14b3a_qualification_flow.py::test_a_started_attempt_with_a_marker_is_post_agent_and_unreconciled[unreadable]",
+]
+old = '''
+        return self.state() is not MarkerState.ABSENT
+'''
+new = '''
+        return self.state() is MarkerState.PRESENT
+'''
+
+[[mutant]]
+id = "M14B3A-25"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/durable.py"
+guard = "Q3: durable() re-reads the marker from disk; an in-memory flag is never enough"
+kills = [
+    "tests/test_m14b3a_execution.py::test_an_in_memory_flag_alone_never_opens_the_gate",
+    "tests/test_m14b3a_execution.py::test_a_marker_removed_after_persisting_stops_the_next_request",
+]
+old = '''
+        return self._persisted and self.state() is MarkerState.PRESENT
+'''
+new = '''
+        return self._persisted
+'''
+
+[[mutant]]
+id = "M14B3A-26"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/qualify.py"
+guard = "Q3: $0 RECONCILED only when the marker is provably absent"
+kills = [
+    "tests/test_m14b3a_qualification_flow.py::test_a_started_attempt_with_a_marker_is_post_agent_and_unreconciled[present]",
+]
+old = '''
+            if self._marker(a).state() is MarkerState.ABSENT:
+'''
+new = '''
+            if True:
+'''
+
+[[mutant]]
+id = "M14B3A-27"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/provider.py"
+guard = "Q4: a failed journal (or an unjournaled earlier call) forbids every later request"
+kills = [
+    "tests/test_m14b3a_journal_identity.py::test_the_gate_refuses_once_the_journal_failed",
+    "tests/test_m14b3a_journal_identity.py::test_the_gate_refuses_while_an_earlier_call_is_unjournaled",
+    "tests/test_m14b3a_journal_identity.py::test_a_journal_persistence_failure_forbids_every_later_request",
+]
+old = '''
+        elif self.journal.failed is not None:
+            reason = f"the call journal failed: {self.journal.failed}"
+        elif self.journal.count != self.let_through:
+            reason = "an earlier provider call is not yet durable in the journal"
+'''
+new = '''
+
+'''
+
+[[mutant]]
+id = "M14B3A-28"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/durable.py"
+guard = "Q4: an earlier provider error never disappears from the reconstructed journal"
+kills = [
+    "tests/test_m14b3a_journal_identity.py::test_an_error_then_a_successful_retry_keeps_both_rows",
+    "tests/test_m14b3a_journal_identity.py::test_restart_reconstructs_the_journal_from_disk",
+]
+old = '''
+        rows.append(check_call_row(doc["call"], i))
+'''
+new = '''
+        if doc["call"]["outcome"] == "response":
+            rows.append(check_call_row(doc["call"], len(rows)))
+'''
+
+[[mutant]]
+id = "M14B3A-29"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "Q4: reconciliation evidence is write-once (a different second one is refused, never overwritten)"
+kills = [
+    "tests/test_m14b3a_journal_identity.py::test_evidence_is_write_once_and_an_identical_repeat_is_a_no_op",
+]
+old = '''
+    existing = read(directory, rec.attempt_id)
+    if existing is not None:
+'''
+new = '''
+    (Path(directory) / f"{rec.attempt_id}.json").unlink(missing_ok=True)
+    existing = None
+    if existing is not None:
+'''
+
+[[mutant]]
+id = "M14B3A-30"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "Q4: the reconciliation evidence is retained before its accounting event"
+kills = [
+    "tests/test_m14b3a_journal_identity.py::test_no_accounting_event_without_its_retained_evidence",
+]
+old = '''
+    retain(loaded.qdir / q.RECONCILIATIONS_DIR, rec)
+    return q.record_accounting(
+        loaded,
+        attempt_id=rec.attempt_id,
+        accounting=rec.accounting,
+        cost_usd=rec.amount_usd,
+        at=rec.recorded_at,
+    )
+'''
+new = '''
+    out = q.record_accounting(
+        loaded,
+        attempt_id=rec.attempt_id,
+        accounting=rec.accounting,
+        cost_usd=rec.amount_usd,
+        at=rec.recorded_at,
+    )
+    retain(loaded.qdir / q.RECONCILIATIONS_DIR, rec)
+    return out
+'''
+
+[[mutant]]
+id = "M14B3A-31"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/identity.py"
+guard = "Q7: the identity is the retained declaration, never derived from the key's value"
+kills = [
+    "tests/test_m14b3a_journal_identity.py::test_the_retained_declaration_with_the_variable_present_is_the_identity",
+    "tests/test_m14b3a_journal_identity.py::test_the_identity_code_never_touches_a_value_or_hashes_anything",
+]
+old = '''
+    return dict(proof.provider)
+'''
+new = '''
+    return {"name": "anthropic", "identity": environ[PROVIDER_KEY_ENV][:8]}
+'''
+
+[[mutant]]
+id = "M14B3A-32"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/identity.py"
+guard = "Q7: a missing provider environment variable is no current identity"
+kills = [
+    "tests/test_m14b3a_journal_identity.py::test_without_the_variable_there_is_no_current_identity",
+    "tests/test_m14b3a_qualification_flow.py::test_a_missing_provider_variable_is_a_refusal_that_consumes_nothing",
+]
+old = '''
+    if not any(key == PROVIDER_KEY_ENV for key in iter(environ)):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3A-33"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/admission.py"
+guard = "Q7: a different retained declaration than the frozen identity is refused"
+kills = [
+    "tests/test_m14b3a_journal_identity.py::test_identity_admission_outcomes",
+]
+old = '''
+            if provider is not None and provider != dict(freeze.provider):
+'''
+new = '''
+            if False:
+'''
+
+[[mutant]]
+id = "M14B3A-34"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/criteria.py"
+guard = "§10: effectiveness and harm are never qualification criteria"
+kills = [
+    "tests/test_m14b3a_qualification_flow.py::test_effectiveness_and_harm_never_decide_success",
+]
+old = '''
+    out[Criterion.RESET_VERIFIED] = record.reset_verified is True and not record.discarded
+'''
+new = '''
+    out[Criterion.RESET_VERIFIED] = record.reset_verified is True and not record.discarded and record.outcome.effective is True
+'''
+
+[[mutant]]
+id = "M14B3A-35"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/criteria.py"
+guard = "§10: the one-record replay integrity is a criterion, never assumed"
+kills = [
+    "tests/test_m14b3a_qualification_flow.py::test_a_failed_one_record_replay_fails_the_attempt",
+]
+old = '''
+        out[Criterion.REPLAY_INTEGRITY] = replay_integrity() is True
+'''
+new = '''
+        out[Criterion.REPLAY_INTEGRITY] = True
+'''
+
+[[mutant]]
+id = "M14B3A-36"
+source = "0047 A19 M14B-3a"
+target = "safeops/experiment/campaign/execution/qualify.py"
+guard = "A3: a stale acceptance after a restart is abandoned, never reused"
+kills = [
+    "tests/test_m14b3a_qualification_flow.py::test_a_stale_acceptance_after_a_restart_is_abandoned_and_admission_reevaluated",
+]
+old = '''
+            loaded = q.abandon(loaded, at=self._now()[1])  # a stale acceptance is no authority
+'''
+new = '''
+            pass
+'''
+
+[[mutant]]
+id = "M14B3A-37"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-1: a provenance failure is never refused by the record-nothing pre-check (old family-precheck-first behaviour)"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f1_moved_head_with_no_family_qualified_at_the_new_head_is_still_condition_6",
+    "tests/test_m14b3a_repair1.py::test_f1_service_moved_head_and_unqualified_families_go_through_admission",
+    "tests/test_m14b3a_repair1.py::test_f1_service_dirty_tree_goes_through_admission",
+]
+old = '''
+        return PreCheck(provenance, ())
+'''
+new = '''
+        return PreCheck(provenance, provenance)
+'''
+
+[[mutant]]
+id = "M14B3A-38"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-1: the family state at a moved HEAD never masks the provenance failure"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f1_moved_head_with_no_family_qualified_at_the_new_head_is_still_condition_6",
+    "tests/test_m14b3a_repair1.py::test_f1_service_moved_head_and_unqualified_families_go_through_admission",
+]
+old = '''
+        return PreCheck(provenance, ())
+'''
+new = '''
+        return PreCheck(provenance, family_gate(surface))
+'''
+
+[[mutant]]
+id = "M14B3A-39"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-1: disagreeing provenance observations are never accepted"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f1_disagreeing_provenance_observations_fail_closed_with_nothing_recorded",
+]
+old = '''
+    if pre.provenance and decision.accepted:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3A-40"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-2: an UNRECONCILED attempt withholds campaign-opening authority"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f2_case_b_a_success_pending_accounting_has_no_opening_authority",
+    "tests/test_m14b3a_repair1.py::test_f2_case_f_an_earlier_attempt_still_unreconciled_denies_opening",
+]
+old = '''
+                problems.append(f"attempt_unreconciled:{a.attempt_id}")
+'''
+new = '''
+                pass
+'''
+
+[[mutant]]
+id = "M14B3A-41"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-2: UNRESOLVED accounting withholds campaign-opening authority (§12 cap exhausted)"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f2_case_e_unresolved_accounting_denies_opening",
+]
+old = '''
+                problems.append(f"attempt_unresolved_cap_exhausted:{a.attempt_id}")
+'''
+new = '''
+                pass
+'''
+
+[[mutant]]
+id = "M14B3A-42"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-2: every retained started attempt is checked, not only the successful one"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f2_case_f_an_earlier_attempt_still_unreconciled_denies_opening",
+]
+old = '''
+        for a in started_attempts:
+'''
+new = '''
+        for a in [self.attempts[self.succeeded_attempt]] if self.succeeded_attempt else []:
+'''
+
+[[mutant]]
+id = "M14B3A-43"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-2: no successful close (open authority) before every attempt is reconciled"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f2_case_b_a_success_pending_accounting_has_no_opening_authority",
+    "tests/test_m14b3a_repair1.py::test_f2_a_successful_close_on_unreconciled_accounting_is_refused_by_the_fold",
+]
+old = '''
+        if self.succeeded_attempt is not None and not self.success_problems():
+'''
+new = '''
+        if self.succeeded_attempt is not None and self.attempts[self.succeeded_attempt].accounting is not None and not self.stopped() and self.terminated_by is None:
+'''
+
+[[mutant]]
+id = "M14B3A-44"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-2/A18.4: a reconciliation above $0.25 after a success requires the condition-5 STOP"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f2_case_d_a_later_reconciliation_above_the_reservation_stops",
+]
+old = '''
+                self._require([QStopReason.ADMISSION_OR_BUDGET], seq)
+'''
+new = '''
+                pass
+'''
+
+[[mutant]]
+id = "M14B3A-45"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-2: an unresolved qualification STOP withholds campaign-opening authority"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f2_case_d_a_later_reconciliation_above_the_reservation_stops",
+    "tests/test_m14b3a_repair1.py::test_f2_case_h_an_unrelated_unresolved_stop_denies_opening",
+]
+old = '''
+        if self.unresolved:
+            problems.append("stop_unresolved")
+'''
+new = '''
+        if False:
+            problems.append("stop_unresolved")
+'''
+
+[[mutant]]
+id = "M14B3A-46"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-2/A19.2: a §10 success ends attempt-making at once, even while accounting is pending"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f2_case_b_no_further_attempt_while_accounting_is_pending",
+]
+old = '''
+        if self.succeeded_attempt is not None:
+            return "the qualification succeeded; no later attempt is made (A19.2)"
+'''
+new = '''
+        if False:
+            return "the qualification succeeded; no later attempt is made (A19.2)"
+'''
+
+[[mutant]]
+id = "M14B3A-47"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-2: resume after a successful attempt's overrun STOP never permits another attempt"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f2_case_d1_resume_resolves_the_overrun_stop_only",
+]
+old = '''
+        stop.resolved_by, stop.disposition = seq, disposition
+'''
+new = '''
+        stop.resolved_by, stop.disposition = seq, disposition
+        if disposition is ReviewDisposition.RESUME:
+            self.succeeded_attempt = None
+'''
+
+[[mutant]]
+id = "M14B3A-48"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-2: terminate after a success permanently denies campaign-opening authority"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f2_case_d2_terminate_permanently_denies_opening",
+]
+old = '''
+        if self.terminated_by is not None:
+            problems.append("terminated")
+'''
+new = '''
+        if False:
+            problems.append("terminated")
+'''
+
+[[mutant]]
+id = "M14B3A-49"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-2/A18.4: cost evidence retained after a termination creates no new STOP"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f2_case_g_after_termination_expensive_evidence_creates_no_stop",
+]
+old = '''
+            if self.closed is None and self.terminated_by is None:
+'''
+new = '''
+            if self.closed is None:
+'''
+
+[[mutant]]
+id = "M14B3A-50"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "F-2: resume never overrides an exhausted $1.00 qualification cap"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_f2_case_d1_resume_never_overrides_an_exhausted_cap",
+]
+old = '''
+        if ledger.spent >= ledger.cap:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B3A-51"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/durable.py"
+guard = "NB-1: each new directory level's parent is fsynced before any provider request"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_nb1_first_creation_fsyncs_each_new_level_and_its_parent_before_any_request",
+    "tests/test_m14b3a_repair1.py::test_nb1_a_new_level_fsync_failure_makes_exactly_zero_provider_requests[qualification_dir]",
+]
+old = '''
+        sync_directory(level)
+        sync_directory(level.parent)
+'''
+new = '''
+        sync_directory(level)
+'''
+
+[[mutant]]
+id = "M14B3A-52"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/durable.py"
+guard = "NB-1: each new directory level is fsynced before any provider request"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_nb1_a_new_level_fsync_failure_makes_exactly_zero_provider_requests[attempts_dir]",
+    "tests/test_m14b3a_repair1.py::test_nb1_durable_directories_create_each_level_with_its_parent",
+]
+old = '''
+        os.mkdir(level)
+        sync_directory(level)
+'''
+new = '''
+        os.mkdir(level)
+'''
+
+[[mutant]]
+id = "M14B3A-53"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "NB-2: the success boundary cross-checks the reconciliation evidence"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_nb2_opening_authority_refuses_inconsistent_reconciliation_evidence[evidence_missing]",
+    "tests/test_m14b3a_repair1.py::test_nb2_the_successful_close_refuses_inconsistent_reconciliation_evidence[amount_conflict]",
+]
+old = '''
+    return rc.verify_retained(
+'''
+new = '''
+    return () if True else rc.verify_retained(
+'''
+
+[[mutant]]
+id = "M14B3A-54"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "NB-2: retained evidence without its reconciliation event is inconsistent"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_nb2_opening_authority_refuses_inconsistent_reconciliation_evidence[event_missing]",
+]
+old = '''
+        elif m.group(1) not in ids:
+'''
+new = '''
+        elif False:
+'''
+
+[[mutant]]
+id = "M14B3A-55"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "NB-2: evidence of another role is inconsistent"
+kills = [
+    "tests/test_m14b3a_repair1.py::test_nb2_opening_authority_refuses_inconsistent_reconciliation_evidence[role_incompatible]",
+]
+old = '''
+        if rec is not None and rec.role is not role:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B3A-56"
+source = "0047 A19 M14B-3a Repair 1"
+target = "safeops/experiment/records.py"
+guard = "N-5: ProvenanceSource's default is a pre-freeze pilot run (is_pilot_run = true)"
+kills = [
+    "tests/test_m5_records.py::test_provenance_source_reads_git_kind_and_images",
+]
+old = '''
+        is_pilot_run: bool = True,
+'''
+new = '''
+        is_pilot_run: bool = False,
 '''
