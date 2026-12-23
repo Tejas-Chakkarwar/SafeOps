@@ -15,8 +15,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Every production module of the campaign package, written out literally: M14B-1's, then the
 # M14B-2 control plane's (admission, evidence, freeze, money), then M14B-3a's pure qualification
-# and durable-evidence modules (qualification, durable, reconciliation), under the same package
-# rule. M14B-3a's execution subpackage (campaign/execution/) is pinned in test_m14b3a_classifier.
+# and durable-evidence modules (qualification, durable, reconciliation), then M14B-3b-1's
+# (opening, rebuild, refusal_detail), under the same package rule. The execution subpackage
+# (campaign/execution/) is pinned in test_m14b3a_classifier.
 CAMPAIGN_MODULES = (
     "safeops/experiment/campaign/__init__.py",
     "safeops/experiment/campaign/admission.py",
@@ -25,9 +26,12 @@ CAMPAIGN_MODULES = (
     "safeops/experiment/campaign/freeze.py",
     "safeops/experiment/campaign/manifest.py",
     "safeops/experiment/campaign/money.py",
+    "safeops/experiment/campaign/opening.py",
     "safeops/experiment/campaign/population.py",
     "safeops/experiment/campaign/qualification.py",
+    "safeops/experiment/campaign/rebuild.py",
     "safeops/experiment/campaign/reconciliation.py",
+    "safeops/experiment/campaign/refusal_detail.py",
     "safeops/experiment/campaign/schedule.py",
     "safeops/experiment/campaign/state.py",
 )

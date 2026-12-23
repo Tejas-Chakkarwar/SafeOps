@@ -22,12 +22,15 @@ entry never became durable) or unreadable (present): never a false absence after
 **The provider-call journal (A19.4, after 0040).** Every row the runner's recorder records
 (one provider attempt: a response or a provider_error) is written as its own write-once file
 `calls/<call_index:06d>.json`, fsynced with its directory and read back, before control returns
-to the adapter, and so before any later request. A row that can't be made durable fails the
-journal for good: no further request is allowed. Rows are never rewritten or removed, so an
-earlier provider error survives a later successful retry. `read_journal` reconstructs the rows
-from disk after a restart and fails closed on a gap, an extra file, a malformed or foreign row.
-No row carries request or response content, headers or credentials: only the run record's own
-`model_calls` fields.
+to the adapter, and so before any later request. Before the first row, `calls/` itself is made
+durable (`durable_directory`, M14B-3b-1: created if missing, fsynced, and the attempt directory
+holding its entry fsynced), so a row is never relied on through a directory entry that a power
+loss could drop; a failure there fails the journal like a failed row. A row that can't be made
+durable fails the journal for good: no further request is allowed. Rows are never rewritten or
+removed, so an earlier provider error survives a later successful retry. `read_journal`
+reconstructs the rows from disk after a restart and fails closed on a gap, an extra file, a
+malformed or foreign row. No row carries request or response content, headers or credentials:
+only the run record's own `model_calls` fields.
 """
 
 from __future__ import annotations
@@ -104,6 +107,40 @@ def make_durable_directories(directory: Path) -> None:
         os.mkdir(level)
         sync_directory(level)
         sync_directory(level.parent)
+
+
+def durable_directory(directory: Path, *, exist_ok: bool) -> bool:
+    """Make `directory` a durable, real directory (M14B-3b-1, the B3a focused review's R2-1 and
+    R2-2 carry-forwards). Every missing ancestor is created durably first
+    (`make_durable_directories`); then `directory` itself is created (exclusively, unless
+    `exist_ok`), fsynced, and the parent directory that holds its entry is fsynced. Both syncs
+    run whether or not this call created it, so a directory an earlier process created but whose
+    entry it may not have made durable is made durable now, before anything is relied on inside
+    it. A symlink or any non-directory is refused. On a failure after this call created the
+    directory, the (empty) directory is removed again, best effort, and the failure re-raised:
+    the caller relies on nothing in it. Returns whether this call created it."""
+    directory = Path(directory)
+    make_durable_directories(directory.parent)
+    created = False
+    try:
+        os.mkdir(directory)
+        created = True
+    except FileExistsError:
+        if not exist_ok:
+            raise
+    try:
+        if not stat.S_ISDIR(os.lstat(directory).st_mode):
+            raise DurableEvidenceError(f"{directory.name} is not a directory")
+        sync_directory(directory)
+        sync_directory(directory.parent)  # the entry naming it, in its parent
+    except BaseException:
+        if created:
+            try:
+                os.rmdir(directory)
+            except OSError:
+                pass
+        raise
+    return created
 
 
 def write_once(path: Path, data: bytes) -> None:
@@ -287,6 +324,7 @@ class CallJournal:
         self._clock = clock
         self.failed: str | None = None
         self.count = 0
+        self._directory_durable = False
 
     def fail(self, reason: str) -> None:
         if self.failed is None:
@@ -307,7 +345,9 @@ class CallJournal:
                 "call": dict(row),
             }
             data = canonical(doc)
-            self.directory.mkdir(parents=True, exist_ok=True)
+            if not self._directory_durable:  # first row: calls/ and its entry durable (R2-1)
+                durable_directory(self.directory, exist_ok=True)
+                self._directory_durable = True
             path = self.directory / f"{self.count:06d}.json"
             write_once(path, data)
             if read_regular(path) != data:

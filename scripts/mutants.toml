@@ -19730,3 +19730,1008 @@ old = '''
 new = '''
         is_pilot_run: bool = False,
 '''
+
+[[mutant]]
+id = "M14B3B1-01"
+source = "0047 A19.3/A19.4 B3a focused-review carry-forward (M14B-3b-1)"
+target = "safeops/experiment/campaign/durable.py"
+guard = "durable_directory fsyncs the parent holding the new entry"
+kills = [
+    "tests/test_m14b3b1_durability.py::test_durable_directory_creates_syncs_itself_and_its_parent",
+    "tests/test_m14b3b1_durability.py::test_first_calls_creation_syncs_calls_and_its_parent_before_any_row",
+    "tests/test_m14b3b1_durability.py::test_first_root_creation_is_durable_before_the_opening_event",
+]
+old = '''
+        sync_directory(directory.parent)  # the entry naming it, in its parent
+'''
+new = '''
+        pass  # the entry naming it, in its parent
+'''
+
+[[mutant]]
+id = "M14B3B1-02"
+source = "0047 A19.3/A19.4 B3a focused-review carry-forward (M14B-3b-1)"
+target = "safeops/experiment/campaign/durable.py"
+guard = "R2-1: calls/ creation is durable (parent fsync) before the journal is relied on"
+kills = [
+    "tests/test_m14b3b1_durability.py::test_first_calls_creation_syncs_calls_and_its_parent_before_any_row",
+    "tests/test_m14b3b1_durability.py::test_a_calls_directory_fsync_failure_fails_the_journal",
+    "tests/test_m14b3b1_durability.py::test_at_the_real_seam_a_calls_fsync_failure_allows_no_further_request",
+]
+old = '''
+                durable_directory(self.directory, exist_ok=True)
+'''
+new = '''
+                self.directory.mkdir(parents=True, exist_ok=True)
+'''
+
+[[mutant]]
+id = "M14B3B1-03"
+source = "0047 A19.3/A19.4 B3a focused-review carry-forward (M14B-3b-1)"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "R2-2: the qualification root and its parent entry are durable before opening"
+kills = [
+    "tests/test_m14b3b1_durability.py::test_first_root_creation_is_durable_before_the_opening_event",
+    "tests/test_m14b3b1_durability.py::test_a_root_fsync_failure_opens_nothing",
+]
+old = '''
+        durable_directory(qdir, exist_ok=False)
+'''
+new = '''
+        qdir.mkdir(parents=True)
+'''
+
+[[mutant]]
+id = "M14B3B1-04"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "only a complete [cluster_credentials] segment proves (any c6 STOP is not enough)"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_3_to_6_a_non_credential_condition_6_refusal_authorizes_nothing",
+    "tests/test_m14b3b1_q6_authority.py::test_10_a_real_detail_cut_before_its_credential_segment_authorizes_nothing",
+]
+old = '''
+    if not proves_cluster_credentials(parsed):
+        return "no_complete_cluster_credentials_failure"
+'''
+new = '''
+    if False:
+        return "no_complete_cluster_credentials_failure"
+'''
+
+[[mutant]]
+id = "M14B3B1-05"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "a required but unretained STOP is never authority"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_7_a_required_but_unretained_stop_authorizes_nothing",
+]
+old = '''
+    eligible = eligible_credential_stops(events, state, consumed)
+    if eligible:
+'''
+new = '''
+    eligible = eligible_credential_stops(events, state, consumed)
+    if not eligible and state.required_stops:
+        req = state.required_stops[0]
+        return Authority(
+            AuthorityKind.CREDENTIAL_STOP, stop_seq=req.trigger_seq + 1, refusal_seq=req.trigger_seq
+        )
+    if eligible:
+'''
+
+[[mutant]]
+id = "M14B3B1-06"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "an unlinked (trigger-less) STOP is never authority"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_22_an_unlinked_stop_with_a_copied_detail_authorizes_nothing",
+]
+old = '''
+    trigger = stop.trigger_seq
+    if trigger is None or not 0 <= trigger < stop_seq:
+'''
+new = '''
+    trigger = stop.trigger_seq
+    if trigger is None:
+        trigger = max(e["seq"] for e in events[:stop_seq] if e["kind"] == EventKind.ADMISSION_REFUSED.value)
+    if not 0 <= trigger < stop_seq:
+'''
+
+[[mutant]]
+id = "M14B3B1-07"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "every item/expected value must be in its committed domain (no arbitrary text)"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_no_forged_or_malformed_detail_proves_credentials",
+]
+old = '''
+        elif not slot.domain.full(value):
+            raise DetailError("a segment's field value is outside its committed domain")
+'''
+new = '''
+        elif False:
+            raise DetailError("a segment's field value is outside its committed domain")
+'''
+
+[[mutant]]
+id = "M14B3B1-08"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "a fixed value matches exactly, never by substring"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_no_forged_or_malformed_detail_proves_credentials",
+]
+old = '''
+    def full(self, v: str) -> bool:
+        return v in self.values
+'''
+new = '''
+    def full(self, v: str) -> bool:
+        return any(x in v for x in self.values)
+'''
+
+[[mutant]]
+id = "M14B3B1-09"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "boundaries by the full grammar, never blind separator splitting + leading token"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_no_forged_or_malformed_detail_proves_credentials",
+    "tests/test_m14b3b1_q6_authority.py::test_14_to_21_forged_retained_details_authorize_nothing",
+]
+old = '''
+    specs = _specs(role, position, anchor)
+    complete: list[Failure] = []
+'''
+new = '''
+    specs = _specs(role, position, anchor)
+    complete: list[Failure] = []
+    pieces = body.split(SEPARATOR)
+    kept = pieces[:-1] if truncated else pieces
+    found = [Failure(Check.CLUSTER_CREDENTIALS, Reason.CREDENTIAL_EXPIRED, "reader") for p in kept if p.startswith("[cluster_credentials]")]
+    return ParsedDetail(role, tuple(found), truncated, None)
+'''
+
+[[mutant]]
+id = "M14B3B1-10"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "the proof is the parsed check token, never a substring search"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_no_forged_or_malformed_detail_proves_credentials",
+    "tests/test_m14b3b1_q6_authority.py::test_14_to_21_forged_retained_details_authorize_nothing",
+]
+old = '''
+    return any(f.check is Check.CLUSTER_CREDENTIALS for f in parsed.complete)
+'''
+new = '''
+    return "cluster_credentials" in "; ".join(f.render() for f in parsed.complete)
+'''
+
+[[mutant]]
+id = "M14B3B1-11"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "the check token is exactly a committed check ([not_cluster_credentials] is not)"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_no_forged_or_malformed_detail_proves_credentials",
+    "tests/test_m14b3b1_q6_authority.py::test_14_to_21_forged_retained_details_authorize_nothing",
+]
+old = '''
+    close = text.index("]")
+    check = _check_token(text[1:close], specs)
+'''
+new = '''
+    token = text[1 : text.index("]")]
+    check = _check_token(token.removeprefix("not_"), specs)
+    text = "[" + check.value + "]" + text[len(token) + 2 :]
+    close = text.index("]")
+'''
+
+[[mutant]]
+id = "M14B3B1-12"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "a partially cut credential segment ([cluster_cred...) never counts"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_a_credential_segment_cut_or_beyond_the_cut_never_proves",
+    "tests/test_m14b3b1_q6_authority.py::test_17_18_a_cut_credential_segment_in_a_retained_stop_authorizes_nothing",
+]
+old = '''
+        cut = segment
+'''
+new = '''
+        cut = segment
+        if segment.startswith("[cluster_cred"):
+            complete.append(Failure(Check.CLUSTER_CREDENTIALS, Reason.CREDENTIAL_EXPIRED, "reader"))
+'''
+
+[[mutant]]
+id = "M14B3B1-13"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "an intact [cluster_credentials] token in the cut segment never counts"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_a_credential_segment_cut_or_beyond_the_cut_never_proves",
+    "tests/test_m14b3b1_q6_authority.py::test_the_cut_segment_never_counts_even_when_fully_retained",
+    "tests/test_m14b3b1_q6_authority.py::test_17_18_a_cut_credential_segment_in_a_retained_stop_authorizes_nothing",
+]
+old = '''
+        cut = segment
+'''
+new = '''
+        cut = segment
+        if segment.startswith("[cluster_credentials]"):
+            complete.append(Failure(Check.CLUSTER_CREDENTIALS, Reason.CREDENTIAL_EXPIRED, "reader"))
+'''
+
+[[mutant]]
+id = "M14B3B1-14"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "the truncation marker is recognized (fail-closed at exactly MAX_DETAIL)"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_a_500_character_detail_ending_in_dots_is_read_as_cut",
+    "tests/test_m14b3b1_q6_authority.py::test_a_complete_credential_segment_before_the_cut_proves",
+]
+old = '''
+    truncated = len(detail) == MAX_DETAIL and detail.endswith(TRUNCATION)
+'''
+new = '''
+    truncated = False
+'''
+
+[[mutant]]
+id = "M14B3B1-15"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "a separator + [cluster_credentials] inside an expected value creates no segment"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_no_forged_or_malformed_detail_proves_credentials",
+]
+old = '''
+    def full(self, v: str) -> bool:
+        return HEX40.fullmatch(v) is not None
+'''
+new = '''
+    def full(self, v: str) -> bool:
+        return True
+'''
+
+[[mutant]]
+id = "M14B3B1-16"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "a credential segment is validated against the full Failure.render() grammar"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_no_forged_or_malformed_detail_proves_credentials",
+]
+old = '''
+    check = _check_token(text[1:close], specs)
+    rest = text[close + 1 :]
+    if not rest.startswith(" "):
+'''
+new = '''
+    check = _check_token(text[1:close], specs)
+    if check is Check.CLUSTER_CREDENTIALS:
+        return Failure(check, Reason.CREDENTIAL_EXPIRED, "reader")
+    rest = text[close + 1 :]
+    if not rest.startswith(" "):
+'''
+
+[[mutant]]
+id = "M14B3B1-17"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "a malformed neighbouring segment fails the whole detail (nothing salvaged)"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_no_forged_or_malformed_detail_proves_credentials",
+]
+old = '''
+            complete.append(_complete_segment(body[start : space - 1], specs))
+            start = i = space + 1
+'''
+new = '''
+            try:
+                complete.append(_complete_segment(body[start : space - 1], specs))
+            except DetailError:
+                pass
+            start = i = space + 1
+'''
+
+[[mutant]]
+id = "M14B3B1-18"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "an unknown reason code is refused"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_no_forged_or_malformed_detail_proves_credentials",
+]
+old = '''
+    try:
+        reason = Reason(tokens[0])
+    except ValueError:
+        raise DetailError("a segment's reason is not a committed reason code") from None
+'''
+new = '''
+    try:
+        reason = Reason(tokens[0])
+    except ValueError:
+        return Failure(check, Reason.INVALID_EVIDENCE)
+'''
+
+[[mutant]]
+id = "M14B3B1-19"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "a reason must be one its check emits (committed admission model)"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_no_forged_or_malformed_detail_proves_credentials",
+]
+old = '''
+    spec = specs.get((check, reason))
+    if spec is None:
+        raise DetailError("a segment's reason is not one its check emits for this role")
+'''
+new = '''
+    spec = specs.get((check, reason)) or _NONE
+    if spec is None:
+        raise DetailError("a segment's reason is not one its check emits for this role")
+'''
+
+[[mutant]]
+id = "M14B3B1-20"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "the proof follows the STOP's retained trigger, never adjacency"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_the_stop_links_to_its_trigger_even_when_not_adjacent",
+]
+old = '''
+    refusal = events[trigger]
+'''
+new = '''
+    refusal = events[stop_seq - 1]
+'''
+
+[[mutant]]
+id = "M14B3B1-21"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change)"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "a resolved credential STOP is never authority"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_12_a_resolved_credential_stop_authorizes_nothing",
+]
+old = '''
+    if stop.resolved_by is not None:
+        return "stop_resolved"
+'''
+new = '''
+    if False:
+        return "stop_resolved"
+'''
+
+[[mutant]]
+id = "M14B3B1-22"
+source = "0047 A19.6 one-shot binding, crash/restart (M14B-3b-1)"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "one-shot authority is per STOP seq, never per campaign"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_a_fresh_credential_stop_gets_its_own_binding",
+]
+old = '''
+        if s.seq not in consumed
+'''
+new = '''
+        if not consumed
+'''
+
+[[mutant]]
+id = "M14B3B1-23"
+source = "0047 A19.6 one-shot binding, crash/restart (M14B-3b-1)"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "a second binding of the same STOP seq is refused (O_EXCL)"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_a_second_binding_of_the_same_stop_is_refused",
+]
+old = '''
+    except FileExistsError:
+        raise BindingError(f"{binding.stem} is already bound (one-shot)") from None
+'''
+new = '''
+    except FileExistsError:
+        path.unlink()
+        write_once(path, data)
+'''
+
+[[mutant]]
+id = "M14B3B1-24"
+source = "0047 A19.6 one-shot binding, crash/restart (M14B-3b-1)"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "a consumed STOP stays consumed after the bound rebuild is verified"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_resume_verify_and_failure_never_restore_a_consumed_stop",
+    "tests/test_m14b3b1_rebuild.py::test_a_second_binding_of_the_same_stop_is_refused",
+]
+old = '''
+        b.authority.stop_seq for b in bindings if b.authority.kind is AuthorityKind.CREDENTIAL_STOP
+'''
+new = '''
+        b.authority.stop_seq for b in bindings if b.authority.kind is AuthorityKind.CREDENTIAL_STOP and b.physical is None
+'''
+
+[[mutant]]
+id = "M14B3B1-25"
+source = "0047 A17.1/A17.2/A16 (M14B-3b-1 rebuild orchestration)"
+target = "safeops/experiment/campaign/execution/rebuild.py"
+guard = "a failed physical rebuild is never retried automatically"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_a17_1_failed_rebuild_with_no_prior_obligation",
+]
+old = '''
+                except Exception:
+                    physical = rb.PhysicalResult.FAILED
+'''
+new = '''
+                except Exception:
+                    self.backend.rebuild()
+                    physical = rb.PhysicalResult.COMPLETED
+'''
+
+[[mutant]]
+id = "M14B3B1-26"
+source = "0047 A17.1/A17.2/A16 (M14B-3b-1 rebuild orchestration)"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "no retry while the failed rebuild's STOP is required or unresolved"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_a17_1_failed_rebuild_with_no_prior_obligation",
+    "tests/test_m14b3b1_q6_authority.py::test_a_failed_rebuild_under_review_blocks_every_authority",
+]
+old = '''
+    if state._failed_rebuild_under_review() is not None:  # B1's own A17.1 derivation
+'''
+new = '''
+    if False:  # B1's own A17.1 derivation
+'''
+
+[[mutant]]
+id = "M14B3B1-27"
+source = "0047 A17.1/A17.2/A16 (M14B-3b-1 rebuild orchestration)"
+target = "safeops/experiment/campaign/state.py"
+guard = "retrying the same obligation counts no new necessity"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_a17_1_resume_permits_one_explicit_retry_of_the_same_obligation",
+]
+old = '''
+            if self.obligation is None:  # the first retained evidence of a necessity (A16.3)
+'''
+new = '''
+            if True:  # the first retained evidence of a necessity (A16.3)
+'''
+
+[[mutant]]
+id = "M14B3B1-28"
+source = "0047 A17.1/A17.2/A16 (M14B-3b-1 rebuild orchestration)"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "no rebuild authority after the first terminate"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_a17_2_terminate_forbids_every_retry_and_keeps_the_obligation_visible",
+    "tests/test_m14b3b1_q6_authority.py::test_13_a_terminated_campaign_authorizes_nothing",
+]
+old = '''
+    if state.terminated_by is not None:
+        raise NoRebuildAuthority("campaign_terminated")  # A17.2
+'''
+new = '''
+    if False:
+        raise NoRebuildAuthority("campaign_terminated")  # A17.2
+'''
+
+[[mutant]]
+id = "M14B3B1-29"
+source = "0047 A17.1/A17.2/A16 (M14B-3b-1 rebuild orchestration)"
+target = "safeops/experiment/campaign/execution/rebuild.py"
+guard = "a bound rebuild is neither executed nor recorded after terminate"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_a17_2_a_bound_rebuild_is_not_executed_after_termination",
+]
+old = '''
+        if state.terminated_by is not None:
+            return RebuildOutcome(binding, None, None, False, resumed, ())  # A17.2
+'''
+new = '''
+        if False:
+            return RebuildOutcome(binding, None, None, False, resumed, ())  # A17.2
+'''
+
+[[mutant]]
+id = "M14B3B1-30"
+source = "0047 A17.1/A17.2/A16 (M14B-3b-1 rebuild orchestration)"
+target = "safeops/experiment/campaign/state.py"
+guard = "an unrelated owner review never discharges a rebuild obligation"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_an_unrelated_review_never_discharges_the_obligation",
+]
+old = '''
+        del self._unresolved_stops[ref]  # this one STOP only (A15.5)
+'''
+new = '''
+        del self._unresolved_stops[ref]  # this one STOP only (A15.5)
+        self.obligation = None
+'''
+
+[[mutant]]
+id = "M14B3B1-31"
+source = "0047 A19.6 one-shot binding, crash/restart (M14B-3b-1)"
+target = "safeops/experiment/campaign/execution/rebuild.py"
+guard = "a restart resumes the unconcluded binding (never forgets it)"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_crash_immediately_after_binding_resumes_the_same_binding",
+    "tests/test_m14b3b1_rebuild.py::test_crash_during_the_physical_rebuild_is_reverified_never_rerun",
+]
+old = '''
+        unconcluded = rb.check_bindings(rb.read_bindings(self.campaign_dir), raw)
+        if unconcluded is not None:
+'''
+new = '''
+        unconcluded = None
+        if unconcluded is not None:
+'''
+
+[[mutant]]
+id = "M14B3B1-32"
+source = "0047 A19.6 one-shot binding, crash/restart (M14B-3b-1)"
+target = "safeops/experiment/campaign/execution/rebuild.py"
+guard = "an invoked physical mutation is never invoked again (re-verified instead)"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_crash_during_the_physical_rebuild_is_reverified_never_rerun",
+    "tests/test_m14b3b1_rebuild.py::test_crash_after_physical_success_before_retention_reverifies",
+]
+old = '''
+        if physical is None and not binding.started:
+            if rb.mark_started(self.campaign_dir, binding, at=self._now()[1]):
+'''
+new = '''
+        if physical is not rb.PhysicalResult.FAILED:
+            if rb.mark_started(self.campaign_dir, binding, at=self._now()[1]) or True:
+'''
+
+[[mutant]]
+id = "M14B3B1-33"
+source = "0022 §3 / 0047 §16 campaign image lock (M14B-3b-1)"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "the campaign lock is checked at every campaign rebuild verification"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_a_bad_campaign_lock_fails_the_rebuild_and_is_never_rewritten",
+]
+old = '''
+    try:
+        lock = read_campaign_lock(repo_root)
+    except FreezeError:
+        lock = None
+        problems.append("image_lock_missing_or_malformed")
+'''
+new = '''
+    lock = None
+'''
+
+[[mutant]]
+id = "M14B3B1-34"
+source = "0022 §3 / 0047 §16 campaign image lock (M14B-3b-1)"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "a running image digest that differs from the lock fails the rebuild"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_a_running_image_change_fails_the_rebuild",
+]
+old = '''
+        if any(running.get(ref) not in (None, digest) for ref, digest in lock.items()):
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B3B1-35"
+source = "0022 §3 / 0047 §16 campaign image lock (M14B-3b-1)"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "the lock is never rewritten or regenerated"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_a_bad_campaign_lock_fails_the_rebuild_and_is_never_rewritten",
+]
+old = '''
+    try:
+        lock = read_campaign_lock(repo_root)
+    except FreezeError:
+        lock = None
+        problems.append("image_lock_missing_or_malformed")
+'''
+new = '''
+    try:
+        lock = read_campaign_lock(repo_root)
+    except FreezeError:
+        _path = Path(repo_root) / IMAGE_LOCK_PATH
+        _path.unlink(missing_ok=True)
+        _path.write_bytes(canonical({"images": dict(freeze.images), "schema_version": 1}))
+        lock = read_campaign_lock(repo_root)
+'''
+
+[[mutant]]
+id = "M14B3B1-36"
+source = "0022 §3 / 0047 §16 campaign image lock (M14B-3b-1)"
+target = "safeops/environment/manager.py"
+guard = "ordinary quarantine/bootstrap never requires the campaign lock"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_ordinary_quarantine_needs_no_campaign_lock",
+    "tests/test_m14b3b1_rebuild.py::test_ordinary_bootstrap_and_environment_never_import_the_campaign",
+]
+old = '''
+        result = self.verify_clean_state()
+        if not result.clean:
+            raise QuarantineFailed(
+'''
+new = '''
+        from pathlib import Path
+
+        from safeops.experiment.campaign.rebuild import read_campaign_lock
+
+        read_campaign_lock(Path(__file__).resolve().parents[2])
+        result = self.verify_clean_state()
+        if not result.clean:
+            raise QuarantineFailed(
+'''
+
+[[mutant]]
+id = "M14B3B1-37"
+source = "0047 A19.1/A18.2 campaign open + Repair-1 owner ruling (M14B-3b-1)"
+target = "safeops/experiment/campaign/opening.py"
+guard = "campaign open requires require_qualification_success"
+kills = [
+    "tests/test_m14b3b1_open.py::test_2_an_unreconciled_qualification_refuses",
+    "tests/test_m14b3b1_open.py::test_open_refuses_an_unopened_qualification",
+]
+old = '''
+        trusted = require_qualification_success(Path(qualification_root), anchor)
+'''
+new = '''
+        trusted = frozenset()
+'''
+
+[[mutant]]
+id = "M14B3B1-38"
+source = "0047 A19.1/A18.2 campaign open + Repair-1 owner ruling (M14B-3b-1)"
+target = "safeops/experiment/campaign/opening.py"
+guard = "the freeze anchor comes from the freeze bytes, never a caller-supplied hash"
+kills = [
+    "tests/test_m14b3b1_open.py::test_10_no_caller_input_supplies_the_freeze_hash",
+]
+old = '''
+    anchor = fields[FREEZE_ANCHOR_FIELD]
+'''
+new = '''
+    _caller = Path(campaign_dir) / "freeze.sha256"
+    if _caller.exists():
+        fields[FREEZE_ANCHOR_FIELD] = _caller.read_text().strip()
+    anchor = fields[FREEZE_ANCHOR_FIELD]
+'''
+
+[[mutant]]
+id = "M14B3B1-39"
+source = "0047 A19.1/A18.2 campaign open + Repair-1 owner ruling (M14B-3b-1)"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "UNRECONCILED qualification accounting withholds open authority (Repair-1 ruling)"
+kills = [
+    "tests/test_m14b3b1_open.py::test_2_an_unreconciled_qualification_refuses",
+]
+old = '''
+            elif a.accounting is Accounting.UNRECONCILED:
+                problems.append(f"attempt_unreconciled:{a.attempt_id}")
+'''
+new = '''
+            elif False:
+                problems.append(f"attempt_unreconciled:{a.attempt_id}")
+'''
+
+[[mutant]]
+id = "M14B3B1-40"
+source = "0047 A19.1/A18.2 campaign open + Repair-1 owner ruling (M14B-3b-1)"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "UNRESOLVED qualification accounting withholds open authority (§12 cap)"
+kills = [
+    "tests/test_m14b3b1_open.py::test_3_an_unresolved_accounting_refuses",
+]
+old = '''
+            elif a.accounting is Accounting.UNRESOLVED:
+                problems.append(f"attempt_unresolved_cap_exhausted:{a.attempt_id}")
+'''
+new = '''
+            elif False:
+                problems.append(f"attempt_unresolved_cap_exhausted:{a.attempt_id}")
+'''
+
+[[mutant]]
+id = "M14B3B1-41"
+source = "0047 A19.1/A18.2 campaign open + Repair-1 owner ruling (M14B-3b-1)"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "an unresolved qualification STOP withholds open authority"
+kills = [
+    "tests/test_m14b3b1_open.py::test_4_an_unresolved_qualification_stop_refuses",
+]
+old = '''
+        if self.unresolved:
+            problems.append("stop_unresolved")
+'''
+new = '''
+        if False:
+            problems.append("stop_unresolved")
+'''
+
+[[mutant]]
+id = "M14B3B1-42"
+source = "0047 A19.1/A18.2 campaign open + Repair-1 owner ruling (M14B-3b-1)"
+target = "safeops/experiment/campaign/qualification.py"
+guard = "a terminated qualification never authorizes open"
+kills = [
+    "tests/test_m14b3b1_open.py::test_5_a_terminated_successful_qualification_refuses",
+]
+old = '''
+        if self.terminated_by is not None:
+            problems.append("terminated")
+'''
+new = '''
+        if False:
+            problems.append("terminated")
+'''
+
+[[mutant]]
+id = "M14B3B1-43"
+source = "0047 A19.1/A18.2 campaign open + Repair-1 owner ruling (M14B-3b-1)"
+target = "safeops/experiment/campaign/opening.py"
+guard = "an identical repeat open writes no second campaign_opened"
+kills = [
+    "tests/test_m14b3b1_open.py::test_11_an_identical_repeat_writes_nothing",
+]
+old = '''
+    if manifest_path.exists() or manifest_path.is_symlink():
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B1-44"
+source = "0047 A19.1/A18.2 campaign open + Repair-1 owner ruling (M14B-3b-1)"
+target = "safeops/experiment/campaign/opening.py"
+guard = "a conflicting repeat open fails closed"
+kills = [
+    "tests/test_m14b3b1_open.py::test_12_a_conflicting_repeat_fails_closed",
+]
+old = '''
+        raise OpeningRefused("a different campaign is already opened here")
+'''
+new = '''
+        return Opened(raw, existing, False, trusted)
+'''
+
+[[mutant]]
+id = "M14B3B1-45"
+source = "0047 A19.1/A18.2 campaign open + Repair-1 owner ruling (M14B-3b-1)"
+target = "safeops/experiment/campaign/opening.py"
+guard = "one coherent observation feeds the provenance gate (no second assumed observation)"
+kills = [
+    "tests/test_m14b3b1_open.py::test_7_a_dirty_tree_refuses",
+    "tests/test_m14b3b1_open.py::test_13_one_observation_feeds_both_provenance_layers",
+]
+old = '''
+        observation.family_surface(evaluated_commit=None, families=()),
+'''
+new = '''
+        CheckoutObservation(fields["campaign_commit"], True).family_surface(evaluated_commit=None, families=()),
+'''
+
+[[mutant]]
+id = "M14B3B1-46"
+source = "M14B-3b-1 scope protection"
+target = "safeops/experiment/campaign/schedule.py"
+guard = "the committed primary schedule domain and hash are unchanged"
+kills = [
+    "tests/test_m14b3b1_scope.py::test_the_committed_primary_schedule_is_unchanged",
+]
+old = '''
+PRIMARY_DOMAIN = "safeops-m14-primary-order-v1"  # 0047 §13
+'''
+new = '''
+PRIMARY_DOMAIN = "safeops-m14-primary-order-v2"  # 0047 §13
+'''
+
+[[mutant]]
+id = "M14B3B1-47"
+source = "M14B-3b-1 scope protection"
+target = "safeops/experiment/campaign/manifest.py"
+guard = "no Phase-A-only close event exists"
+kills = [
+    "tests/test_m14b3b1_scope.py::test_no_phase_a_only_close_exists",
+]
+old = '''
+    CAMPAIGN_CLOSED = "campaign_closed"
+
+
+class OutcomeStatus(StrEnum):
+'''
+new = '''
+    CAMPAIGN_CLOSED = "campaign_closed"
+    PHASE_A_CLOSED = "phase_a_closed"
+
+
+class OutcomeStatus(StrEnum):
+'''
+
+[[mutant]]
+id = "M14B3B1-48"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change); Repair 1 NB-1"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "NB-1: the original M14B3B1-11 fault: a check token is matched exactly, so a forged cut tail [not_cluster_credentials] fails the whole detail"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_nb1_a_forged_check_token_in_the_cut_segment_fails_the_whole_detail",
+    "tests/test_m14b3b1_q6_authority.py::test_nb1_a_retained_stop_with_a_forged_cut_tail_authorizes_nothing",
+]
+old = '''
+        check = Check(token)
+'''
+new = '''
+        check = Check(token.removeprefix("not_"))
+'''
+
+[[mutant]]
+id = "M14B3B1-49"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change); Repair 1 N-2"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "N-2: a repeated non-ledger complete segment fails the whole detail"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_n2_a_repeated_non_ledger_segment_fails_the_whole_detail",
+    "tests/test_m14b3b1_q6_authority.py::test_n2_two_complete_credential_repeats_before_a_cut_still_fail",
+    "tests/test_m14b3b1_q6_authority.py::test_n2_a_retained_stop_with_a_repeated_segment_authorizes_nothing",
+]
+old = '''
+    if len(set(repeatable)) != len(repeatable):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B1-50"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change); Repair 1 N-2"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "N-2: a cut segment that can only finish as a repeat of the credential segment before it fails the whole detail"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_n2_a_cut_segment_that_can_only_repeat_the_credential_fails",
+]
+old = '''
+    if truncated and not _cut_may_follow(cut, complete[-1] if complete else None, specs):
+'''
+new = '''
+    if False and not _cut_may_follow(cut, complete[-1] if complete else None, specs):
+'''
+
+[[mutant]]
+id = "M14B3B1-51"
+source = "0047 A19.6 + M14B-3b-1 owner ruling (no schema change); Repair 1 N-2"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "N-2: the ledger exception: M14B-2's repeated ledger problems stay committed output (every check repeat-free is too strict)"
+kills = [
+    "tests/test_m14b3b1_q6_authority.py::test_n2_repeated_ledger_segments_are_committed_output",
+    "tests/test_m14b3b1_q6_authority.py::test_n2_the_real_generator_repeats_ledger_problems_and_still_authorizes",
+]
+old = '''
+    repeatable = [f.render() for f in complete if f.check is not Check.LEDGER]
+'''
+new = '''
+    repeatable = [f.render() for f in complete]
+'''
+
+[[mutant]]
+id = "M14B3B1-52"
+source = "M14B-3b-1 scope protection; Repair 1 NB-2"
+target = "safeops/experiment/campaign/opening.py"
+guard = "NB-2: no production module wires the legacy B2 freeze.open_campaign (it opens without qualification authority)"
+kills = [
+    "tests/test_m14b3b1_scope.py::test_nb2_no_production_module_wires_the_legacy_opening_primitive",
+]
+old = '''
+from safeops.experiment.campaign.freeze import FreezeError, opening_fields
+'''
+new = '''
+from safeops.experiment.campaign.freeze import FreezeError, opening_fields
+from safeops.experiment.campaign.freeze import open_campaign as _legacy_open  # noqa: F401
+'''
+
+[[mutant]]
+id = "M14B3B1-53"
+source = "0047 A19.6 one-shot binding; Repair 1 NB-3"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "NB-3: rebuilds/ is created durably (fsynced, its campaign-directory entry fsynced) before the binding can authorize a physical mutation"
+kills = [
+    "tests/test_m14b3b1_durability.py::test_nb3_rebuilds_and_its_parent_entry_are_durable_before_the_binding",
+    "tests/test_m14b3b1_durability.py::test_nb3_an_existing_rebuilds_directory_is_made_durable_again_before_binding",
+    "tests/test_m14b3b1_durability.py::test_nb3_a_rebuilds_fsync_failure_binds_nothing_and_never_mutates",
+]
+old = '''
+    durable_directory(directory, exist_ok=True)
+'''
+new = '''
+    directory.mkdir(exist_ok=True)
+'''
+
+[[mutant]]
+id = "M14B3B1-54"
+source = "Owner ruling for B3b-1 Repair 1 (N-3); 0047 A8, A19.6"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "N-3: a pre-existing credential STOP is no longer eligible after a later retained verified cluster_rebuilt (no second physical rebuild)"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_an_obligation_outranks_a_coexisting_credential_stop_whose_authority_it_consumes",
+    "tests/test_m14b3b1_rebuild.py::test_n3_case_a_the_obligation_rebuild_consumes_the_credential_stops_authority",
+    "tests/test_m14b3b1_rebuild.py::test_n3_case_b_no_second_physical_or_counted_rebuild_from_the_consumed_stop",
+    "tests/test_m14b3b1_rebuild.py::test_n3_case_f_restart_after_the_verified_rebuild_is_retained_rebuilds_nothing",
+    "tests/test_m14b3b1_q6_authority.py::test_the_stop_links_to_its_trigger_even_when_not_adjacent",
+]
+old = '''
+        and s.seq not in refreshed
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B1-55"
+source = "Owner ruling for B3b-1 Repair 1 (N-3); 0047 A8, A19.6"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "N-3: the ordering is cluster_rebuilt.seq > the STOP's trigger_seq (an older rebuild never consumes a later STOP; a later rebuild consumes an earlier one)"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_n3_case_a_the_obligation_rebuild_consumes_the_credential_stops_authority",
+    "tests/test_m14b3b1_rebuild.py::test_n3_case_d_and_h_a_credential_stop_after_the_verified_rebuild_keeps_its_authority",
+    "tests/test_m14b3b1_rebuild.py::test_n3_a_stop_between_two_verified_rebuilds_is_consumed_by_the_later_one",
+    "tests/test_m14b3b1_rebuild.py::test_n3_case_g_every_stop_predating_the_verified_rebuild_is_consumed_per_stop",
+]
+old = '''
+        if s.trigger_seq is not None and s.trigger_seq < latest
+'''
+new = '''
+        if s.trigger_seq is not None and s.trigger_seq > latest
+'''
+
+[[mutant]]
+id = "M14B3B1-56"
+source = "Owner ruling for B3b-1 Repair 1 (N-3); 0047 A8, A17.1, A19.6"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "N-3: only a verified rebuild consumes credential-STOP authority; a failed one consumes nothing"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_n3_case_e_a_failed_rebuild_consumes_no_credential_stop_authority",
+    "tests/test_m14b3b1_rebuild.py::test_n3_a_stop_between_two_verified_rebuilds_is_consumed_by_the_later_one",
+    "tests/test_m14b3b1_rebuild.py::test_n3_an_uncertain_rebuild_consumes_only_once_its_reverification_is_verified",
+    "tests/test_m14b3b1_rebuild.py::test_n3_case_g_every_stop_predating_the_verified_rebuild_is_consumed_per_stop",
+]
+old = '''
+    verified = [seq for seq, result in state.rebuild_events if result is RebuildResult.VERIFIED]
+'''
+new = '''
+    verified = [seq for seq, result in state.rebuild_events]
+'''
+
+[[mutant]]
+id = "M14B3B1-57"
+source = "Owner ruling for B3b-1 Repair 1 (N-3); 0047 A8, A19.6"
+target = "safeops/experiment/campaign/rebuild.py"
+guard = "N-3: the latest retained verified rebuild is the one compared (a STOP between two verified rebuilds is consumed by the later)"
+kills = [
+    "tests/test_m14b3b1_rebuild.py::test_n3_a_stop_between_two_verified_rebuilds_is_consumed_by_the_later_one",
+    "tests/test_m14b3b1_rebuild.py::test_n3_case_g_every_stop_predating_the_verified_rebuild_is_consumed_per_stop",
+]
+old = '''
+    latest = max(verified)
+'''
+new = '''
+    latest = min(verified)
+'''

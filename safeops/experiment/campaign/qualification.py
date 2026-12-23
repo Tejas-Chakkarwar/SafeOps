@@ -89,6 +89,7 @@ from safeops.experiment.campaign.admission import (
     evaluate_qualification_admission,
     qualification_ledger,
 )
+from safeops.experiment.campaign.durable import durable_directory
 from safeops.experiment.campaign.freeze import parse_freeze, read_freeze
 from safeops.experiment.campaign.manifest import (
     MAX_DETAIL,
@@ -997,7 +998,15 @@ def open_qualification(
     qdir = qualification_dir(root, read_bytes.sha256)
     if qdir.exists() or qdir.is_symlink():
         raise QualificationRefused("a qualification under this freeze anchor already exists")
-    qdir.mkdir(parents=True)
+    try:
+        # M14B-3b-1 (the B3a focused review's R2-2): the directory and its entry in its parent
+        # are durable before the opening event is published into it; a failure leaves no
+        # directory this call created, and nothing is opened.
+        durable_directory(qdir, exist_ok=False)
+    except FileExistsError:
+        raise QualificationRefused(
+            "a qualification under this freeze anchor already exists"
+        ) from None
     try:
         event = make_event(
             QEventKind.OPENED,

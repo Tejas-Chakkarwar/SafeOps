@@ -19,11 +19,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 EXECUTION = REPO_ROOT / "safeops/experiment/campaign/execution"
 B3A_EXECUTION_MODULES = (
     "safeops/experiment/campaign/execution/__init__.py",
+    "safeops/experiment/campaign/execution/checkout.py",  # M14B-3b-1, the same package rule
     "safeops/experiment/campaign/execution/criteria.py",
     "safeops/experiment/campaign/execution/identity.py",
     "safeops/experiment/campaign/execution/pricing.py",
     "safeops/experiment/campaign/execution/provider.py",
     "safeops/experiment/campaign/execution/qualify.py",
+    "safeops/experiment/campaign/execution/rebuild.py",  # M14B-3b-1, the same package rule
     "safeops/experiment/campaign/execution/wiring.py",
 )
 B3A_CORE_MODULES = (
