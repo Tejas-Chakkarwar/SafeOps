@@ -27,6 +27,7 @@ CAMPAIGN_MODULES = (
     "safeops/experiment/campaign/manifest.py",
     "safeops/experiment/campaign/money.py",
     "safeops/experiment/campaign/opening.py",
+    "safeops/experiment/campaign/oplock.py",  # M14B-3b-2a, the same package rule
     "safeops/experiment/campaign/population.py",
     "safeops/experiment/campaign/qualification.py",
     "safeops/experiment/campaign/rebuild.py",

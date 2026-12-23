@@ -51,6 +51,7 @@ from safeops.experiment.campaign.manifest import (
     ManifestError,
     make_event,
 )
+from safeops.experiment.campaign.oplock import campaign_function
 from safeops.experiment.campaign.qualification import (
     FamilySurface,
     QualificationError,
@@ -94,6 +95,7 @@ class Opened:
     trusted_run_ids: frozenset[str]  # the qualification's, from its retained manifest
 
 
+@campaign_function  # B3b-2a N-8: under the exclusive campaign operation lock
 def open_campaign(
     *,
     manifest_path: Path,

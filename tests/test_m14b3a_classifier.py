@@ -22,9 +22,11 @@ B3A_EXECUTION_MODULES = (
     "safeops/experiment/campaign/execution/checkout.py",  # M14B-3b-1, the same package rule
     "safeops/experiment/campaign/execution/criteria.py",
     "safeops/experiment/campaign/execution/identity.py",
+    "safeops/experiment/campaign/execution/phase_a.py",  # M14B-3b-2a, the same package rule
     "safeops/experiment/campaign/execution/pricing.py",
     "safeops/experiment/campaign/execution/provider.py",
     "safeops/experiment/campaign/execution/qualify.py",
+    "safeops/experiment/campaign/execution/quarantine.py",  # M14B-3b-2a, the same package rule
     "safeops/experiment/campaign/execution/rebuild.py",  # M14B-3b-1, the same package rule
     "safeops/experiment/campaign/execution/wiring.py",
 )

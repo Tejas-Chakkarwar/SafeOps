@@ -20735,3 +20735,1348 @@ old = '''
 new = '''
     latest = min(verified)
 '''
+
+# --- M14B-3b-2a (Phase-A library orchestration, lock, N-R1..N-R3, N-4(a)) ---
+
+[[mutant]]
+id = "M14B3B2A-1"
+source = "B3b-1 focused re-review N-R1 (mandatory B3b-2a entry work)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "N-R1: a cut 'X;' (a complete copy of the non-ledger segment before it plus ';') fails"
+kills = [
+    "tests/test_m14b3b2a_entry.py::test_nr1_a_cut_complete_copy_plus_the_separators_first_character_fails",
+    "tests/test_m14b3b2a_entry.py::test_nr1_a_retained_d1_stop_detail_authorizes_nothing",
+]
+old = '''
+    if cut == floor[1] + SEPARATOR[0]:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B2A-2"
+source = "B3b-1 focused re-review N-R2 (mandatory B3b-2a entry work)"
+target = "safeops/experiment/campaign/refusal_detail.py"
+guard = "N-R2 (review mutant RR2): a genuine open-domain prefix cut parses"
+kills = [
+    "tests/test_m14b3b2a_entry.py::test_nr2_the_reviews_genuine_image_lock_cut_parses",
+    "tests/test_m14b3b2a_entry.py::test_nr2_genuine_open_domain_prefix_cuts_over_the_frozen_surface_parse",
+]
+old = '''
+                    if known.startswith(cut) or cut.startswith(known):
+'''
+new = '''
+                    if known.startswith(cut):
+'''
+
+[[mutant]]
+id = "M14B3B2A-3"
+source = "B3b-1 focused re-review N-R3 (load-bearing in B3b-2a)"
+target = "safeops/experiment/campaign/opening.py"
+guard = "N-R3: importlib.import_module of the freeze module reaching the legacy primitive is seen"
+kills = [
+    "tests/test_m14b3b2a_scope.py::test_nr3_no_production_module_reaches_the_legacy_primitive",
+    "tests/test_m14b3b2a_scope.py::test_nr3_production_holds_no_reexport_and_no_dynamic_import",
+    "tests/test_m14b3b1_scope.py::test_nb2_no_production_module_wires_the_legacy_opening_primitive",
+]
+old = '''
+    """The campaign is not opened now. Nothing was written."""
+'''
+new = '''
+    """The campaign is not opened now. Nothing was written."""
+
+
+def _legacy():
+    import importlib
+
+    return importlib.import_module("safeops.experiment.campaign.freeze").open_campaign
+'''
+
+[[mutant]]
+id = "M14B3B2A-4"
+source = "B3b-1 focused re-review N-R3 (load-bearing in B3b-2a)"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "N-R3: an annotated alias of the freeze module reaching the legacy primitive is seen"
+kills = [
+    "tests/test_m14b3b2a_scope.py::test_nr3_no_production_module_reaches_the_legacy_primitive",
+    "tests/test_m14b3b1_scope.py::test_nb2_no_production_module_wires_the_legacy_opening_primitive",
+]
+old = '''
+class PhaseARefused(Exception):
+'''
+new = '''
+def _legacy():
+    from safeops.experiment.campaign import freeze
+
+    f: object = freeze
+    return f.open_campaign
+
+
+class PhaseARefused(Exception):
+'''
+
+[[mutant]]
+id = "M14B3B2A-5"
+source = "B3b-1 focused re-review N-R3 (load-bearing in B3b-2a)"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "N-R3: make_event(kind=EventKind.CAMPAIGN_OPENED) by keyword outside opening.py is seen"
+kills = [
+    "tests/test_m14b3b2a_scope.py::test_nr3_only_freeze_and_opening_build_campaign_opened",
+    "tests/test_m14b3b1_scope.py::test_nb2_only_the_frozen_primitive_and_the_b3b1_opening_build_campaign_opened",
+]
+old = '''
+class PhaseARefused(Exception):
+'''
+new = '''
+def _opened(at):
+    return make_event(kind=EventKind.CAMPAIGN_OPENED, seq=0, at=at)
+
+
+class PhaseARefused(Exception):
+'''
+
+[[mutant]]
+id = "M14B3B2A-6"
+source = "B3b-1 focused re-review N-R3 (load-bearing in B3b-2a)"
+target = "safeops/experiment/campaign/__init__.py"
+guard = "N-R3: a package re-export of the legacy primitive is seen"
+kills = [
+    "tests/test_m14b3b2a_scope.py::test_nr3_production_holds_no_reexport_and_no_dynamic_import",
+    "tests/test_m14b3b2a_scope.py::test_nr3_no_production_module_reaches_the_legacy_primitive",
+]
+old = '''
+M14B pieces (0047 amendment A1).
+"""
+'''
+new = '''
+M14B pieces (0047 amendment A1).
+"""
+
+from safeops.experiment.campaign.freeze import open_campaign as open_campaign  # noqa: F401
+'''
+
+[[mutant]]
+id = "M14B3B2A-7"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "N-8: a Phase-A step holds the campaign lock (absent)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_run_is_refused_while_another_process_runs",
+    "tests/test_m14b3b2a_phase_a.py::test_inside_a_run_no_second_operation_can_start",
+]
+old = '''
+    @campaign_operation
+    def step(self) -> RunReport:
+'''
+new = '''
+    def step(self) -> RunReport:
+'''
+
+[[mutant]]
+id = "M14B3B2A-8"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "N-8: the lock is taken before any mutation (recovery included), not after it begins"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_locked_operation_writes_nothing_even_when_recovery_is_due",
+]
+old = '''
+    @campaign_operation
+    def step(self) -> RunReport:
+'''
+new = '''
+    def _late(method):  # the lock taken only after recovery has already written
+        def locked(self):
+            self._recover()
+            return campaign_operation(method)(self)
+
+        return locked
+
+    @_late
+    def step(self) -> RunReport:
+'''
+
+[[mutant]]
+id = "M14B3B2A-9"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/oplock.py"
+guard = "N-8: the campaign lock is held for the whole operation (no early release)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_inside_a_run_no_second_operation_can_start",
+]
+old = '''
+        with campaign_lock(self.campaign_dir):
+            return method(self, *args, **kwargs)
+
+    locked.__campaign_lock__ = CAMPAIGN
+    return locked
+
+
+def campaign_function'''
+new = '''
+        with campaign_lock(self.campaign_dir):
+            pass
+        return method(self, *args, **kwargs)
+
+    locked.__campaign_lock__ = CAMPAIGN
+    return locked
+
+
+def campaign_function'''
+
+[[mutant]]
+id = "M14B3B2A-10"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/oplock.py"
+guard = "hierarchy: campaign lock outermost, then the qualification lock (inverted order refused)"
+kills = [
+    "tests/test_m14b3b2a_lock.py::test_the_qualification_service_acquires_in_hierarchy_order",
+    "tests/test_m14b3b2a_lock.py::test_the_qualification_decorator_takes_the_campaign_lock_first",
+]
+old = '''
+        with campaign_lock(self.campaign_dir):
+            with qualification_lock(self.root, campaign_dir=self.campaign_dir):
+'''
+new = '''
+        with qualification_lock(self.root, campaign_dir=self.campaign_dir):
+            with campaign_lock(self.campaign_dir):
+'''
+
+[[mutant]]
+id = "M14B3B2A-11"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/oplock.py"
+guard = "N-8: exclusive creation (a concurrent run would otherwise proceed)"
+kills = [
+    "tests/test_m14b3b2a_lock.py::test_another_process_holding_the_lock_refuses_this_one",
+    "tests/test_m14b3b2a_phase_a.py::test_run_is_refused_while_another_process_runs",
+]
+old = '''
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+'''
+new = '''
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+'''
+
+[[mutant]]
+id = "M14B3B2A-12"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/rebuild.py"
+guard = "N-8: a campaign rebuild holds the campaign lock (a concurrent rebuild would proceed)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_rebuild_is_refused_while_a_run_operates_and_vice_versa",
+    "tests/test_m14b3b2a_phase_a.py::test_inside_a_run_no_second_operation_can_start",
+    "tests/test_m14b3b2a_lock.py::test_the_campaign_rebuild_and_opening_are_campaign_operations",
+]
+old = '''
+    @campaign_operation  # B3b-2a N-8: the whole rebuild under the exclusive campaign lock
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2A-13"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/oplock.py"
+guard = "hierarchy: the qualification lock only inside its campaign's lock"
+kills = [
+    "tests/test_m14b3b2a_lock.py::test_the_qualification_lock_alone_is_refused_at_once",
+    "tests/test_m14b3b2a_lock.py::test_two_processes_in_the_hierarchy_never_deadlock",
+]
+old = '''
+    if not stack or stack[-1] != (CAMPAIGN, campaign_lock_path(campaign_dir)):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B2A-14"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/oplock.py"
+guard = "explicit already-held behaviour (never re-entrant)"
+kills = [
+    "tests/test_m14b3b2a_lock.py::test_an_already_held_lock_is_refused_explicitly",
+]
+old = '''
+    if any(kind == CAMPAIGN for kind, _ in stack):
+        raise LockAlreadyHeld'''
+new = '''
+    if False:
+        raise LockAlreadyHeld'''
+
+[[mutant]]
+id = "M14B3B2A-15"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/oplock.py"
+guard = "no stale-lock auto-break"
+kills = [
+    "tests/test_m14b3b2a_lock.py::test_a_left_lock_is_never_broken",
+]
+old = '''
+    except FileExistsError as exc:
+        raise OperationLocked('''
+new = '''
+    except FileExistsError as exc:
+        path.unlink()
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        if False:
+            raise OperationLocked('''
+
+[[mutant]]
+id = "M14B3B2A-16"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/oplock.py"
+guard = "the lock is released on exception"
+kills = [
+    "tests/test_m14b3b2a_lock.py::test_an_exception_releases_every_lock",
+]
+old = '''
+    _push(kind, path)
+    try:
+        yield token
+    finally:
+'''
+new = '''
+    _push(kind, path)
+    if True:
+        yield token
+    if True:
+'''
+
+[[mutant]]
+id = "M14B3B2A-17"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "N-8: an owner review holds the campaign lock"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_review_and_reconcile_are_refused_while_a_rebuild_operates",
+]
+old = '''
+    @campaign_operation
+    def review(
+'''
+new = '''
+    def review(
+'''
+
+[[mutant]]
+id = "M14B3B2A-18"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "B1's next position is reserved exactly (a wrong position is never reserved)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_the_first_attempt_is_the_committed_schedules_position_0",
+    "tests/test_m14b3b2a_phase_a.py::test_canonical_records_follow_the_committed_order",
+]
+old = '''
+                position=position.position,
+                fault_id=position.fault_id,
+'''
+new = '''
+                position=position.position + 1,
+                fault_id=position.fault_id,
+'''
+
+[[mutant]]
+id = "M14B3B2A-19"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "no position is skipped (the committed schedule's next unresolved position)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_canonical_records_follow_the_committed_order",
+]
+old = '''
+        position = nxt.position  # B1's own: the committed schedule's next unresolved position
+'''
+new = '''
+        position = state.plan[Role.PHASE_A][min(nxt.position.position + 1, 249)]
+'''
+
+[[mutant]]
+id = "M14B3B2A-20"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "the committed order is never reordered (trial index)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_the_first_attempt_is_the_committed_schedules_position_0",
+]
+old = '''
+                trial_index=position.trial_index,
+                attempt_number=nxt.attempt_number,
+                run_id=run_id,
+'''
+new = '''
+                trial_index=(position.trial_index + 1) % 5,
+                attempt_number=nxt.attempt_number,
+                run_id=run_id,
+'''
+
+[[mutant]]
+id = "M14B3B2A-21"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "no caller-selected position is accepted"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_no_operation_accepts_a_unit_position_run_id_or_override",
+]
+old = '''
+    def step(self) -> RunReport:
+'''
+new = '''
+    def step(self, position: int | None = None) -> RunReport:
+'''
+
+[[mutant]]
+id = "M14B3B2A-22"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "the runner runs exactly the reserved unit (no seed replacement)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_the_first_attempt_is_the_committed_schedules_position_0",
+    "tests/test_m14b3b2a_phase_a.py::test_a_phase_a_record_routes_to_campaign_runs_with_false",
+]
+old = '''
+            runner.run(RunUnit(fault_id, fault_seed, trial_index), run_id=r.run_id)
+'''
+new = '''
+            runner.run(RunUnit(fault_id, fault_seed + 1, trial_index), run_id=r.run_id)
+'''
+
+[[mutant]]
+id = "M14B3B2A-23"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "a record at the reserved path is Phase-A ownership only on the final path (is_pilot_run)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_pilot_record_at_the_reserved_path_is_never_phase_a_ownership",
+]
+old = '''
+            or record.provenance.is_pilot_run is not False  # only the final path's record
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2A-24"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "Phase-A records go to the campaign's runs/ storage"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_phase_a_record_routes_to_campaign_runs_with_false",
+]
+old = '''
+RECORDS_DIR = "runs"'''
+new = '''
+RECORDS_DIR = "records"'''
+
+[[mutant]]
+id = "M14B3B2A-25"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "trusted qualification run ids come from the retained qualification manifest"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_qualification_run_id_is_never_a_phase_a_reservation",
+]
+old = '''
+            return q.require_qualification_success(self.qualification_root, anchor)
+'''
+new = '''
+            q.require_qualification_success(self.qualification_root, anchor)
+            return frozenset()
+'''
+
+[[mutant]]
+id = "M14B3B2A-26"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "a post-agent no-record is never relabelled into an automatic retry"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_post_agent_no_record_stops_and_is_never_retried_automatically",
+]
+old = '''
+                    "reason": NoRecordReason.UNKNOWN.value,
+                    "agent_stage_entered": self._marker(r).agent_stage_entered(),
+'''
+new = '''
+                    "reason": NoRecordReason.PREFLIGHT_FAILURE.value,
+                    "agent_stage_entered": False,
+'''
+
+[[mutant]]
+id = "M14B3B2A-27"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "a non-R1 pre-agent no-record is never relabelled R1 (no automatic retry)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_non_r1_pre_agent_no_record_stops_with_zero_cost",
+]
+old = '''
+                    "reason": NoRecordReason.UNKNOWN.value,
+'''
+new = '''
+                    "reason": NoRecordReason.PREFLIGHT_FAILURE.value,
+'''
+
+[[mutant]]
+id = "M14B3B2A-28"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/state.py"
+guard = "a fourth attempt is never authorized (reattempt_same_unit after 3 attempts)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_three_attempts_then_attempts_exhausted_and_only_leave_missing",
+]
+old = '''
+                if self.started[stop.unit] >= MAX_ATTEMPTS:
+'''
+new = '''
+                if self.started[stop.unit] > MAX_ATTEMPTS:
+'''
+
+[[mutant]]
+id = "M14B3B2A-29"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "resume never resets counters (the attempt number follows retained history)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_legitimate_pre_agent_discard_is_retried_automatically_on_the_same_unit",
+    "tests/test_m14b3b2a_phase_a.py::test_reattempt_same_unit_after_reconciliation_runs_the_exact_unit_next",
+]
+old = '''
+                attempt_number=nxt.attempt_number,
+                run_id=run_id,
+'''
+new = '''
+                attempt_number=1,
+                run_id=run_id,
+'''
+
+[[mutant]]
+id = "M14B3B2A-30"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "an unresolved STOP ends the run (never ignored)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_post_agent_no_record_stops_and_is_never_retried_automatically",
+    "tests/test_m14b3b2a_phase_a.py::test_three_attempts_then_attempts_exhausted_and_only_leave_missing",
+]
+old = '''
+        if nxt.action is Action.STOPPED:
+            return Exit.STOPPED, None, nxt
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2A-31"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "a pending reattempt_same_unit runs before the schedule advances"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_reattempt_same_unit_after_reconciliation_runs_the_exact_unit_next",
+    "tests/test_m14b3b2a_phase_a.py::test_restart_after_a_stop_review_and_pending_reattempt",
+]
+old = '''
+        position = nxt.position  # B1's own: the committed schedule's next unresolved position
+'''
+new = '''
+        position = (
+            nxt.position
+            if nxt.authorization.value != "owner_review"
+            else state.plan[Role.PHASE_A][nxt.position.position + 1]
+        )
+'''
+
+[[mutant]]
+id = "M14B3B2A-32"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "A3: a stale reservation or acceptance is abandoned after a restart, never reused"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_restart_after_reservation_or_admission_abandons_it",
+]
+old = '''
+        if pending is not None and pending.stage in (Stage.RESERVED, Stage.ADMISSION_ACCEPTED):
+'''
+new = '''
+        if pending is not None and pending.stage in ():
+'''
+
+[[mutant]]
+id = "M14B3B2A-33"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "one review resolves exactly one STOP (never all)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_review_never_resolves_a_second_stop",
+]
+old = '''
+        try:
+            raw = self._append(
+                raw,
+                EventKind.OWNER_REVIEW,
+                trusted,
+                stop_seq=stop_seq,
+'''
+new = '''
+        for extra in [s.seq for s in _state.unresolved_stops if s.seq != stop_seq]:
+            raw = self._append(raw, EventKind.OWNER_REVIEW, trusted, stop_seq=extra,
+                disposition=disposition.value, unit_disposition=None if unit_disposition is None
+                else unit_disposition.value, note=note)
+        try:
+            raw = self._append(
+                raw,
+                EventKind.OWNER_REVIEW,
+                trusted,
+                stop_seq=stop_seq,
+'''
+
+[[mutant]]
+id = "M14B3B2A-34"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "a review executes nothing"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_reattempt_same_unit_after_reconciliation_runs_the_exact_unit_next",
+]
+old = '''
+            raise PhaseARefused(f"the review is refused: {exc}") from None
+        return self._load(raw)[1]
+'''
+new = '''
+            raise PhaseARefused(f"the review is refused: {exc}") from None
+        self._step()
+        return self._load(raw)[1]
+'''
+
+[[mutant]]
+id = "M14B3B2A-35"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "after terminate the run reports termination and launches nothing"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_terminate_ends_all_scientific_progression",
+]
+old = '''
+        if state.terminated_by is not None:
+            return Exit.TERMINATED, None, nxt
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2A-36"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "conflicting reconciliation evidence is refused (write-once evidence first)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_conflicting_reconciliation_evidence_is_refused",
+]
+old = '''
+            raw = rc.reconcile_campaign(
+'''
+new = '''
+            rc.retain = lambda directory, rec: rec  # conflicting evidence ignored
+            raw = rc.reconcile_campaign(
+'''
+
+[[mutant]]
+id = "M14B3B2A-37"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "a no-record attempt after the agent stage stays UNRECONCILED (the accounting blocker)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_post_agent_no_record_stops_and_is_never_retried_automatically",
+    "tests/test_m14b3b2a_phase_a.py::test_an_unreconciled_attempt_blocks_admission_until_reconciled",
+]
+old = '''
+            return Priced(Accounting.UNRECONCILED, known.cost_usd, len(rows))
+'''
+new = '''
+            return Priced(Accounting.RECONCILED, known.cost_usd or "0", len(rows))
+'''
+
+[[mutant]]
+id = "M14B3B2A-38"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "every required STOP (an overrun's too) is retained when evidence is settled"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_three_attempts_then_attempts_exhausted_and_only_leave_missing",
+    "tests/test_m14b3b2a_phase_a.py::test_a_post_agent_no_record_stops_and_is_never_retried_automatically",
+]
+old = '''
+        return rb.record_stops(
+            self.manifest_path, raw, at=self._now()[1], qualification_run_ids=trusted
+        )
+
+    def _quarantine_result'''
+new = '''
+        return raw
+
+    def _quarantine_result'''
+
+[[mutant]]
+id = "M14B3B2A-39"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "no Phase-A attempt beside an unconcluded B3b-1 binding (B3b-1 authority not bypassed)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_an_unconcluded_b3b1_binding_blocks_phase_a",
+]
+old = '''
+        if rb.check_bindings(rb.read_bindings(self.campaign_dir), raw) is not None:
+            return Exit.REBUILD_IN_PROGRESS, None, nxt  # never launch beside a bound rebuild
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2A-40"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "a rebuild is recorded only for a retained runner quarantine invocation"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_canonical_records_follow_the_committed_order",
+    "tests/test_m14b3b2a_phase_a.py::test_a_legitimate_pre_agent_discard_is_retried_automatically_on_the_same_unit",
+]
+old = '''
+        for binding in unrecorded_quarantines(self.campaign_dir, raw):  # the one record (CW-1)
+            rid = binding.reservation_id
+'''
+new = '''
+        for rid in reconstruct(parse_manifest(raw), qualification_run_ids=trusted).order:
+            if own_record(parse_manifest(raw), (), rid) is not None:
+                continue
+'''
+
+[[mutant]]
+id = "M14B3B2A-41"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "N-4(a): the runner's quarantine applies B3b-1 verify_rebuild"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_quarantine_verification_failure_is_a_failed_rebuild",
+    "tests/test_m14b3b2a_phase_a.py::test_the_runner_quarantine_seam_runs_the_established_rebuild_then_verify_rebuild",
+]
+old = '''
+        self.problems, self.instance = self.verifier.verify_rebuild(self.state)
+'''
+new = '''
+        self.problems, self.instance = (), self.verifier.observe().cluster_instance
+'''
+
+[[mutant]]
+id = "M14B3B2A-42"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "N-4(a): the pre-qualification refresh applies B3b-1 verify_bootstrap"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_the_pre_qualification_refresh_uses_verify_bootstrap",
+]
+old = '''
+        return self.verifier.verify_bootstrap(freeze_sha256)
+'''
+new = '''
+        return ()
+'''
+
+[[mutant]]
+id = "M14B3B2A-43"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "N-4(a): the production runner's quarantine goes through the environment rebuild seam"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_the_production_runner_routes_quarantine_through_the_campaign_seam",
+]
+old = '''
+    runner.environment = wiring.quarantine.environment(conditions.bound())
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2A-44"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "N-4(a): a runner whose quarantine bypasses the campaign seam is refused"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_runner_whose_quarantine_bypasses_the_campaign_seam_is_refused",
+]
+old = '''
+        if getattr(runner.environment, "_rebuild", None) != quarantine.rebuild:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B3B2A-45"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "A19.6: an unrecorded quarantine is re-verified at restart before it is recorded"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_restart_after_an_unrecorded_quarantine_whose_reverification_fails",
+]
+old = '''
+            problems, instance = self.verifier.verify_rebuild(state)
+'''
+new = '''
+            problems, instance = (), self.verifier.observe().cluster_instance
+'''
+
+[[mutant]]
+id = "M14B3B2A-46"
+source = "M14B-3b-2a"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "the runner's quarantine is invoked at most once per attempt (durable started marker)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_the_runner_quarantine_seam_runs_the_established_rebuild_then_verify_rebuild",
+]
+old = '''
+        except FileExistsError:
+            raise QuarantineFailed("this attempt's quarantine was already invoked") from None
+'''
+new = '''
+        except FileExistsError:
+            pass
+'''
+
+# --- M14B-3b-2a Repair 1 (owner rulings R1 and environment; ENV-N1; CW-1 A19.6 recovery) -------
+
+[[mutant]]
+id = "M14B3B2A-R1-ENV-R1"
+source = "M14B-3b-2a Repair 1"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "ENV-N1: the seam's environment is runner.environment by identity (not the old callable-only check)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_env_b_c_a_seam_bound_to_another_environment_is_refused",
+]
+old = '''
+        return self.env is not None and self.env is environment
+'''
+new = '''
+        return getattr(environment, "_rebuild", None) == self.rebuild
+'''
+
+[[mutant]]
+id = "M14B3B2A-R1-CW-R1"
+source = "M14B-3b-2a Repair 1"
+target = "safeops/experiment/campaign/execution/rebuild.py"
+guard = "CW-1: campaign rebuild recovers an unresolved runner-quarantine binding instead of mutating again"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_p6_rebuild_first_recovers_the_runner_quarantine_without_a_second_rebuild",
+    "tests/test_m14b3b2a_phase_a.py::test_cw_crash_matrix",
+]
+old = '''
+        recovered = self._recover_quarantine(raw)
+        if recovered is not None:
+            return recovered
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2A-R1-CW-R2"
+source = "M14B-3b-2a Repair 1"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "CW-1: Phase-A never reserves while a runner-quarantine binding is unrecorded"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_run_never_reserves_beside_an_unrecorded_runner_quarantine",
+]
+old = '''
+        if unrecorded_quarantines(self.campaign_dir, raw):  # A19.6: recovery first (CW-1)
+            return Exit.REBUILD_IN_PROGRESS, None, nxt
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2A-R1-CW-R2b"
+source = "M14B-3b-2a Repair 1"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "CW-1/P7: Phase-A run recovers the runner-quarantine binding before any progression"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_p7_run_first_recovers_before_any_reservation",
+]
+old = '''
+        for binding in unrecorded_quarantines(self.campaign_dir, raw):  # the one record (CW-1)
+'''
+new = '''
+        for binding in ():  # the one record (CW-1)
+'''
+
+[[mutant]]
+id = "M14B3B2A-R1-CW-R3"
+source = "M14B-3b-2a Repair 1"
+target = "safeops/experiment/campaign/execution/rebuild.py"
+guard = "A19.6: recovery re-verifies, never repeats the physical mutation"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_p6_rebuild_first_recovers_the_runner_quarantine_without_a_second_rebuild",
+    "tests/test_m14b3b2a_phase_a.py::test_cw_crash_matrix",
+]
+old = '''
+        now, at = self._now()
+        try:
+            observation = self.backend.observe()
+'''
+new = '''
+        now, at = self._now()
+        self.backend.rebuild()  # remutate instead of re-verifying
+        try:
+            observation = self.backend.observe()
+'''
+
+[[mutant]]
+id = "M14B3B2A-R1-CW-R4"
+source = "M14B-3b-2a Repair 1"
+target = "safeops/experiment/campaign/execution/rebuild.py"
+guard = "CW-1: the recovered rebuild is retained in B1's authoritative rebuild/necessity accounting"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_p6_rebuild_first_recovers_the_runner_quarantine_without_a_second_rebuild",
+    "tests/test_m14b3b2a_phase_a.py::test_p6_rebuild_first_whose_reverification_fails_is_a17",
+]
+old = '''
+        raw = append(self.manifest_path, raw, event, qualification_run_ids=ids)
+'''
+new = '''
+        raw = raw  # the recovered result is never retained
+'''
+
+[[mutant]]
+id = "M14B3B2A-R1-CW-R5"
+source = "M14B-3b-2a Repair 1"
+target = "safeops/experiment/campaign/execution/rebuild.py"
+guard = "CW-1: run and rebuild consult the one authoritative runner-quarantine binding"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_run_and_rebuild_consult_the_one_authoritative_record",
+    "tests/test_m14b3b2a_phase_a.py::test_p6_rebuild_first_recovers_the_runner_quarantine_without_a_second_rebuild",
+]
+old = '''
+        pending = qu.unrecorded_quarantines(self.campaign_dir, raw)
+'''
+new = '''
+        pending = qu.unrecorded_quarantines(self.campaign_dir / rb.REBUILDS_DIR, raw)
+'''
+
+[[mutant]]
+id = "M14B3B2A-R1-CW-R6"
+source = "M14B-3b-2a Repair 1"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "CW-1: the binding is durable and read back before the physical mutation"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_binding_that_cannot_be_made_durable_mutates_nothing",
+]
+old = '''
+        if read_regular(path) != data:
+            raise QuarantineFailed("the quarantine binding does not read back as written")
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2A-R1-CW-R7"
+source = "M14B-3b-2a Repair 1"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "CW-1: a binding naming another source, attempt, anchor or state fails closed"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_foreign_or_mismatched_quarantine_binding_fails_closed_for_run_and_rebuild",
+]
+old = '''
+            or doc["source"] != SOURCE
+            or doc["state"] != MUTATION_AUTHORIZED
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2A-R1-CW-R8"
+source = "M14B-3b-2a Repair 1"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "CW-1: a B3b-1 binding's rebuild for the same attempt is never the runner quarantine's own record"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_a_b3b1_bindings_rebuild_is_never_the_quarantines_own_record",
+]
+old = '''
+            and e["seq"] not in concluded
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2A-R1-R1-R1"
+source = "M14B-3b-2a Repair 1"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "R1 ruling: an unproven started no-record is never inferred R1 from a missing agent marker"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_r1_ruling_b_unprovable_started_no_record_is_a16",
+    "tests/test_m14b3b2a_phase_a.py::test_r1_ruling_e_r1_is_never_inferred",
+]
+old = '''
+                    "reason": NoRecordReason.UNKNOWN.value,
+'''
+new = '''
+                    "reason": (
+                        NoRecordReason.PROVENANCE_CAPTURE_FAILURE.value
+                        if not self._marker(r).agent_stage_entered()
+                        else NoRecordReason.UNKNOWN.value
+                    ),
+'''
+
+[[mutant]]
+id = "M14B3B2A-R1-R1-R2"
+source = "M14B-3b-2a Repair 1"
+target = "safeops/experiment/campaign/state.py"
+guard = "R1 ruling: retained structured R1 evidence keeps the automatic same-unit retry (no A16 STOP)"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_r1_ruling_a_retained_structured_r1_no_record_retries_automatically",
+]
+old = '''
+            if not entered and reason in R1_NO_RECORD_REASONS:
+'''
+new = '''
+            if False:
+'''
+
+[[mutant]]
+id = "M14B3B2A-R1-R1-R2b"
+source = "M14B-3b-2a Repair 1"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "R1 ruling: a retained recorded pre-agent discard is never forced through A16"
+kills = [
+    "tests/test_m14b3b2a_phase_a.py::test_r1_ruling_a_retained_recorded_pre_agent_discard_retries_automatically",
+]
+old = '''
+        if record is None:  # A19.3, exactly as the qualification: from durable evidence only
+'''
+new = '''
+        if record is None or (record.discarded and record.discard_reason.cause != "pre_run_dirty"):
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-RM1"
+source = "M14B-3b-2a Repair 2 (review-only RM-1, promoted)"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "MUT-N1 (review RM-1, exact): campaign_runner identity-checks the ORIGINAL wired environment as well as the replacement"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_mutn1_rm1_the_original_environment_is_identity_checked_too",
+]
+old = '''
+    for env in (original, runner.environment):
+'''
+new = '''
+    for env in (runner.environment,):
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-RM9"
+source = "M14B-3b-2a Repair 2 (review-only RM-9, promoted)"
+target = "safeops/experiment/campaign/execution/rebuild.py"
+guard = "MUT-N1 (review RM-9, exact): conflicting runner-quarantine bindings make `rebuild` refuse, never fall through to B3b-1"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_mutn1_rm9_conflicting_bindings_refuse_rebuild_and_run_before_any_reservation",
+]
+old = '''
+        if len(pending) > 1 or rb.check_bindings(rb.read_bindings(self.campaign_dir), raw):
+            raise RebuildRefused("the runner-quarantine recovery record is inconsistent")
+'''
+new = '''
+        if len(pending) > 1 or rb.check_bindings(rb.read_bindings(self.campaign_dir), raw):
+            return None
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M1"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "CWN2-SC-1: the pre-reservation worker-quarantine guard exists (removed)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2b_rp11_an_unresolved_marker_reserves_nothing",
+    "tests/test_m14b3b2a_repair2.py::test_c2a_rp10_stale_prior_unit_marker_never_charges_a_later_unit",
+]
+old = '''
+        detail = self._worker_quarantine(raw, state)  # CWN2-SC-1: before any reservation
+        if detail is not None:
+            self.refusal_detail = detail
+            return Exit.WORKER_QUARANTINED, None, nxt
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M2"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "CWN2-SC-1: no later-unit reservation while an unattributed marker remains"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2b_rp11_an_unresolved_marker_reserves_nothing",
+    "tests/test_m14b3b2a_repair2.py::test_c2g_a_foreign_or_unmatched_marker_is_never_cleared",
+]
+old = '''
+                if owner is None:
+                    return (
+'''
+new = '''
+                if owner is None:
+                    return None
+                    return (
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M3"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "the marker is removed only AFTER clean verification (mutant removes it first)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2b_rp11_an_unresolved_marker_reserves_nothing",
+    "tests/test_m14b3b2a_repair2.py::test_c2c_the_attributed_marker_is_lifted_only_after_clean_verification",
+]
+old = '''
+                problems = clean_problems(env, self.verifier, state)
+                if problems:
+                    return "the worker is not verified clean: " + ", ".join(problems)
+'''
+new = '''
+                remove_marker(env, digest)
+                problems = clean_problems(env, self.verifier, state)
+                if problems:
+                    return "the worker is not verified clean: " + ", ".join(problems)
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M4"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "a foreign marker (no binding of its bytes) is never attributed, so never auto-cleared"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2g_a_foreign_or_unmatched_marker_is_never_cleared",
+    "tests/test_m14b3b2a_repair2.py::test_c2b_rp11_an_unresolved_marker_reserves_nothing",
+]
+old = '''
+    if len(matches) != 1:
+        return None
+'''
+new = '''
+    if len(matches) != 1:
+        return QuarantineBinding("foreign", None, digest)
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M5"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "a failed marker removal refuses the reservation (never permits it)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2e_a_failed_clear_reserves_nothing_and_retries_idempotently",
+]
+old = '''
+    except OSError as exc:
+        raise WorkerQuarantineError(f"the worker quarantine marker wasn't cleared: {exc}") from None
+'''
+new = '''
+    except OSError as exc:
+        return None
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M6"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "an unresolved worker quarantine ends the run; it is never turned into the later unit's (A16) attempt"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2b_rp11_an_unresolved_marker_reserves_nothing",
+    "tests/test_m14b3b2a_repair2.py::test_c2i_a_stale_marker_can_never_exhaust_the_later_unit",
+]
+old = '''
+        if detail is not None:
+            self.refusal_detail = detail
+            return Exit.WORKER_QUARANTINED, None, nxt
+'''
+new = '''
+        if detail is not None:
+            self.refusal_detail = detail
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M7"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "lifting the marker is no scientific or rebuild event (mutant records it as a rebuild)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2k_p6_rebuild_first_then_marker_clear_adds_no_rebuild",
+    "tests/test_m14b3b2a_repair2.py::test_c2m_p8_condition_4_is_unchanged_by_the_clear",
+]
+old = '''
+                remove_marker(env, digest)
+                self._checkpoint("marker_cleared")
+'''
+new = '''
+                remove_marker(env, digest)
+                raw = self._append(
+                    raw,
+                    EventKind.CLUSTER_REBUILT,
+                    self.trusted_run_ids(raw),
+                    result=RebuildResult.VERIFIED.value,
+                    cluster_instance=self._instance(),
+                    trigger_reservation_id=owner.reservation_id,
+                )
+                self._checkpoint("marker_cleared")
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M8"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "a verified attributed recovery lifts the stale marker (mutant leaves it: the later unit would be charged)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2a_rp10_stale_prior_unit_marker_never_charges_a_later_unit",
+]
+old = '''
+                remove_marker(env, digest)
+                self._checkpoint("marker_cleared")
+'''
+new = '''
+                self._checkpoint("marker_cleared")
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M9"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "an out-of-band marker removal is never proof of clean state: the campaign re-verifies"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2h_out_of_band_removal_requires_campaign_clean_verification",
+]
+old = '''
+            if unresolved:  # removed by other means: absence alone is no clean verification
+'''
+new = '''
+            if False:  # removed by other means: absence alone is no clean verification
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M10"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "attribution is byte-exact through the binding (mutant: the latest binding owns any marker)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2g_a_foreign_or_unmatched_marker_is_never_cleared",
+]
+old = '''
+    matches = [b for b in read_quarantine_bindings(campaign_dir, raw) if b.marker_sha256 == digest]
+'''
+new = '''
+    matches = list(read_quarantine_bindings(campaign_dir, raw))[-1:]
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M11"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "only a VERIFIED own rebuild attributes (mutant accepts a failed one)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2q_only_a_verified_latest_own_rebuild_attributes",
+]
+old = '''
+    if own is None or own[1] is not RebuildResult.VERIFIED:
+        return None
+'''
+new = '''
+    if own is None:
+        return None
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M12"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "only the campaign's LATEST rebuild attributes (mutant accepts an older one)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2q_only_a_verified_latest_own_rebuild_attributes",
+]
+old = '''
+    return matches[0] if own[0] == latest else None
+'''
+new = '''
+    return matches[0]
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M13"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "the seam binds the exact marker bytes it runs under (mutant binds a constant digest)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2q_attribution_is_the_binding_of_the_exact_marker",
+    "tests/test_m14b3b2a_repair2.py::test_c2a_rp10_stale_prior_unit_marker_never_charges_a_later_unit",
+]
+old = '''
+        data = canonical(self._binding(marker_sha256(marker)))
+'''
+new = '''
+        data = canonical(self._binding("0" * 64))
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M14"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "the seam never binds or rebuilds without the environment's marker"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2q_the_seam_refuses_without_the_environment_marker",
+]
+old = '''
+        if marker is None:
+            raise QuarantineFailed("no environment quarantine marker: the seam runs inside one")
+'''
+new = '''
+        if marker is None:
+            marker = b""
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M15"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "the worker environment holds exactly the once-bound objects (identity)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2q_the_worker_environment_holds_the_once_bound_objects",
+]
+old = '''
+            raise WiringError("the worker environment is not built from the once-bound conditions")
+'''
+new = '''
+            pass
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M16"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "the removal re-checks the attributed bytes (mutant removes whatever is there)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2g_a_marker_changed_during_verification_is_never_removed",
+]
+old = '''
+    if data is None or marker_sha256(data) != digest:
+'''
+new = '''
+    if data is None:
+'''
+
+[[mutant]]
+id = "M14B3B2A-R2-C2-M17"
+source = "M14B-3b-2a Repair 2"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "an unreadable cleared record is never a clean verification"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2h_an_unreadable_cleared_record_is_no_clean_verification",
+]
+old = '''
+            continue  # unreadable: not cleared (conservative)
+'''
+new = '''
+            cleared.add(digest)
+            continue
+'''

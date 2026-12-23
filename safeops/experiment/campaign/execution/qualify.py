@@ -64,6 +64,7 @@ from safeops.experiment.campaign.execution.wiring import (
 )
 from safeops.experiment.campaign.freeze import parse_freeze, read_freeze
 from safeops.experiment.campaign.manifest import Accounting, NoRecordReason, ReviewDisposition
+from safeops.experiment.campaign.oplock import qualification_operation
 from safeops.experiment.unit import RunUnit
 
 MARKER_SUBDIR = "attempt"  # the marker and the journal live in attempts/<attempt_id>/
@@ -153,6 +154,7 @@ class QualificationService:
 
     # --- open ----------------------------------------------------------------------------------
 
+    @qualification_operation  # B3b-2a N-8: campaign lock, then the qualification lock
     def open(self) -> q.Loaded:
         loaded = q.open_qualification(
             self.root, self.campaign_dir, surface=self._surface(), at=self._now()[1]
@@ -172,8 +174,9 @@ class QualificationService:
 
     # --- one attempt ---------------------------------------------------------------------------
 
+    @qualification_operation  # B3b-2a N-8: campaign lock, then the qualification lock
     def attempt(self) -> AttemptResult:
-        loaded = self.recover()
+        loaded = self._recover()
         why = loaded.state.may_reserve()
         pending = loaded.state.pending()
         if pending is None and why is not None:
@@ -403,8 +406,12 @@ class QualificationService:
 
     # --- restart -------------------------------------------------------------------------------
 
+    @qualification_operation  # B3b-2a N-8: campaign lock, then the qualification lock
     def recover(self) -> q.Loaded:
         """Finish whatever an interrupted process left, from durable evidence only."""
+        return self._recover()
+
+    def _recover(self) -> q.Loaded:
         loaded = self.load()
         pending = loaded.state.pending()
         if pending is not None and pending.stage is q.QStage.ACCEPTED:
@@ -421,6 +428,7 @@ class QualificationService:
 
     # --- owner operations ----------------------------------------------------------------------
 
+    @qualification_operation  # B3b-2a N-8: campaign lock, then the qualification lock
     def review(
         self, *, stop_seq: int, disposition: ReviewDisposition, note: str | None
     ) -> q.Loaded:
@@ -429,9 +437,11 @@ class QualificationService:
         )
         return self._settle(loaded)
 
+    @qualification_operation  # B3b-2a N-8: campaign lock, then the qualification lock
     def reconcile(self, rec: rc.Reconciliation) -> q.Loaded:
         return self._settle(rc.reconcile_qualification(self.load(), rec))
 
+    @qualification_operation  # B3b-2a N-8: campaign lock, then the qualification lock
     def close_failed(self) -> q.Loaded:
         loaded = self.load()
         if loaded.state.close_basis_available() is not q.QCloseBasis.FAILED:

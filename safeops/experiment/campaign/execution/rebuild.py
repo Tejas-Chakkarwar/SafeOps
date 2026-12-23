@@ -17,6 +17,17 @@ A16.2, A16.3, A17.1, A17.2, A19.6; 0022 §3). M14B-3b-1. No command reaches it y
 6. one `cluster_rebuilt`, verified only if every check passed, failed otherwise (and for a
    physical failure), then every STOP it requires, immediately (A17.1's halted-worker STOP, a
    condition-4 STOP).
+**Runner-quarantine recovery comes first (A19.6; M14B-3b-2a Repair 1, CW-1).** Before any
+authority is evaluated or bound, `run` consults the one authoritative runner-quarantine recovery
+record (execution/quarantine.py `unrecorded_quarantines`, the same query Phase-A `run` uses). A
+runner-quarantine rebuild retained as possibly begun but without a `cluster_rebuilt` of its own is
+recovered, never rebuilt again, even though B1 shows the obligation it would discharge: its
+verification and image-lock check are repeated on a fresh observation and it is recorded (naming
+its attempt) verified if they pass, failed otherwise, then every STOP that requires (A17.1). That
+call then ends (`QuarantineRecovered`, nothing physical): rebuild authority is evaluated only by a
+later call, against the recovered outcome. While its attempt is unresolved, or beside an
+unconcluded binding, `run` refuses and writes nothing.
+
 A failed rebuild is never retried automatically: the next `run` finds no authority until the
 owner's retained `resume` of its STOP (A17.1), and then only from the obligation it left. After
 the first `terminate` nothing is executed or recorded (A17.2): a bound rebuild stays truthfully
@@ -43,8 +54,15 @@ from pathlib import Path
 from typing import Protocol
 
 from safeops.experiment.campaign import rebuild as rb
-from safeops.experiment.campaign.manifest import RebuildResult, parse_manifest
-from safeops.experiment.campaign.state import reconstruct
+from safeops.experiment.campaign.execution import quarantine as qu
+from safeops.experiment.campaign.manifest import (
+    EventKind,
+    RebuildResult,
+    make_event,
+    parse_manifest,
+)
+from safeops.experiment.campaign.oplock import campaign_operation
+from safeops.experiment.campaign.state import append, reconstruct
 
 MANIFEST_NAME = "manifest.jsonl"
 
@@ -73,6 +91,18 @@ class RebuildOutcome:
     mutated: bool  # whether this call invoked the physical mutation
     resumed: bool  # whether this call continued an earlier binding
     problems: tuple[str, ...]  # this call's verification codes (empty if not verified here)
+
+
+@dataclass(frozen=True)
+class QuarantineRecovered:
+    """`run` recovered an outcome-unknown runner-quarantine rebuild from its durable binding
+    (A19.6): re-verified and recorded, nothing physical (`mutated` is always False)."""
+
+    reservation_id: str
+    result: RebuildResult
+    seq: int  # the recorded cluster_rebuilt's seq
+    problems: tuple[str, ...]  # the repeated verification's codes (empty when verified)
+    mutated: bool = False
 
 
 @dataclass(frozen=True)
@@ -163,10 +193,15 @@ class CampaignRebuild:
 
     # --- the action --------------------------------------------------------------------------
 
-    def run(self) -> RebuildOutcome:
-        """Resume the unconcluded bound rebuild, or bind a new one from retained authority and
+    @campaign_operation  # B3b-2a N-8: the whole rebuild under the exclusive campaign lock
+    def run(self) -> RebuildOutcome | QuarantineRecovered:
+        """Recover an outcome-unknown runner-quarantine rebuild first (A19.6, CW-1); otherwise
+        resume the unconcluded bound rebuild, or bind a new one from retained authority and
         perform it. Raises NoRebuildAuthority (nothing written) when nothing authorizes one."""
         raw = self._raw()
+        recovered = self._recover_quarantine(raw)
+        if recovered is not None:
+            return recovered
         unconcluded = rb.check_bindings(rb.read_bindings(self.campaign_dir), raw)
         if unconcluded is not None:
             return self._drive(unconcluded, resumed=True)
@@ -237,6 +272,58 @@ class CampaignRebuild:
             mutated,
             resumed,
         )
+
+    def _recover_quarantine(self, raw: bytes) -> QuarantineRecovered | None:
+        """A19.6 for the runner's own quarantine rebuild (CW-1): None when the one authoritative
+        record holds nothing unrecorded (or the campaign is terminated: nothing is recorded after
+        it, A17.2, and authority then refuses); otherwise re-verify and record, never rebuild."""
+        pending = qu.unrecorded_quarantines(self.campaign_dir, raw)
+        if not pending:
+            return None
+        state = reconstruct(parse_manifest(raw), qualification_run_ids=self.qualification_run_ids)
+        if state.terminated_by is not None:
+            return None
+        if state.pending() is not None:
+            raise RebuildRefused(
+                "a runner-quarantine rebuild's attempt is unresolved: `run` recovers it first"
+            )
+        if len(pending) > 1 or rb.check_bindings(rb.read_bindings(self.campaign_dir), raw):
+            raise RebuildRefused("the runner-quarantine recovery record is inconsistent")
+        (binding,) = pending
+        now, at = self._now()
+        try:
+            observation = self.backend.observe()
+        except Exception:
+            observation = None
+        if observation is None:
+            problems: tuple[str, ...] = ("observation_unavailable",)
+        else:
+            problems = rb.verify_rebuild(
+                observation,
+                state=state,
+                campaign_dir=self.campaign_dir,
+                repo_root=self.repo_root,
+                topology_sha256=self.topology_sha256,
+                now=now,
+            )
+        self._checkpoint("quarantine_reverified")
+        result = RebuildResult.FAILED if problems else RebuildResult.VERIFIED
+        event = make_event(
+            EventKind.CLUSTER_REBUILT,
+            len(parse_manifest(raw)),
+            at,
+            result=result.value,
+            cluster_instance=None if problems else observation.cluster_instance,
+            trigger_reservation_id=binding.reservation_id,
+        )
+        ids = self.qualification_run_ids
+        raw = append(self.manifest_path, raw, event, qualification_run_ids=ids)
+        self._checkpoint("quarantine_recovered")
+        seq = len(parse_manifest(raw)) - 1
+        rb.record_stops(
+            self.manifest_path, raw, at=at, qualification_run_ids=self.qualification_run_ids
+        )
+        return QuarantineRecovered(binding.reservation_id, result, seq, tuple(problems))
 
     def _record(self, binding, result, instance, problems, mutated, resumed) -> RebuildOutcome:
         raw = rb.record_rebuild(

@@ -396,6 +396,10 @@ def _cut_may_follow(cut: str, last: Failure | None, specs) -> bool:
     if last is None or last.check is Check.LEDGER or cut == "":
         return True
     floor = (CHECK_ORDER.index(last.check), last.render())
+    if cut == floor[1] + SEPARATOR[0]:
+        # B3b-2a N-R1: a complete copy plus the separator's first character, cut between the
+        # ';' and ' ' that would follow a repeat of it, can only finish as that repeat.
+        return False
     if not floor[1].startswith(cut):
         return True  # no copy of the segment before it
     for (check, reason), spec in specs.items():
