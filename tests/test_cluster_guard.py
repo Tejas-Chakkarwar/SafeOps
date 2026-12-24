@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from offline_fs_guard import claim_synthetic_state
 
 from safeops.cluster import (
     REPO_ROOT,
@@ -298,7 +299,7 @@ def test_unauthorized_is_a_credential_error_not_a_retry(tmp_path: Path) -> None:
 
 def test_runtime_without_harness_credential_fails_and_never_uses_admin(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
-    cfg.kubeconfig_path.parent.mkdir(parents=True)
+    claim_synthetic_state(cfg.kubeconfig_path.parent, owner=tmp_path)  # F-01 guard: exact root
     cfg.kubeconfig_path.write_text("admin")  # admin exists; it must not be used
     with pytest.raises(CredentialError, match="never falls back"):
         kubeconfig_for(cfg, Phase.RUNTIME)
@@ -308,7 +309,7 @@ def test_runtime_without_harness_credential_fails_and_never_uses_admin(tmp_path:
 
 def test_expired_harness_credential_fails(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
-    cfg.harness_kubeconfig_path.parent.mkdir(parents=True)
+    claim_synthetic_state(cfg.harness_kubeconfig_path.parent, owner=tmp_path)  # F-01 guard
     cfg.harness_kubeconfig_path.write_text("x")
     cfg.harness_token_meta_path.write_text(json.dumps({"expires_at": 1000}))
     with pytest.raises(CredentialError, match="expired"):
@@ -318,7 +319,7 @@ def test_expired_harness_credential_fails(tmp_path: Path) -> None:
 
 def test_bootstrap_uses_admin_kubeconfig(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
-    cfg.kubeconfig_path.parent.mkdir(parents=True)
+    claim_synthetic_state(cfg.kubeconfig_path.parent, owner=tmp_path)  # F-01 guard: exact root
     cfg.kubeconfig_path.write_text("admin")
     assert kubeconfig_for(cfg, Phase.BOOTSTRAP) == cfg.kubeconfig_path
 

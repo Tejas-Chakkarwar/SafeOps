@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from offline_fs_guard import claim_synthetic_state
 
 from safeops import bootstrap, kind_identity
 from safeops.cluster import CommandError, load_cluster_config
@@ -38,8 +39,7 @@ def cfg(tmp_path, monkeypatch):
     """The real config, with every local path moved into a temporary state directory."""
     from tests.conftest import scratch_cluster_config
 
-    state = tmp_path / ".safeops"
-    state.mkdir()
+    state = claim_synthetic_state(tmp_path / ".safeops", owner=tmp_path)  # F-01 guard
     c = scratch_cluster_config(state)
     monkeypatch.setattr(bootstrap, "load_cluster_config", lambda: c)
     return c

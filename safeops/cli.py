@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from safeops.experiment.unit import MAX_FAULT_SEED, MAX_TRIAL_INDEX
-from safeops.stubs import NotImplementedStage
+from safeops.stubs import NotImplementedStage, stub
 
 # Exit codes (decisions 0004, 0009).
 EXIT_USAGE = 2
@@ -550,3 +550,255 @@ def smoke_close_window(note: Annotated[str, typer.Option("--note")]) -> None:
     except _smoke_errors() as exc:
         _fail("smoke-close-window", str(exc), EXIT_SMOKE)
     typer.echo(f"smoke window closed at {record.window_end.isoformat()}")
+
+
+# --- M14 campaign (decision 0047 A19.9; M14B-3b-2b-1) ---------------------------------------------
+# `safeops campaign` is the only Phase-A path that writes is_pilot_run = false (§8, A2). No
+# subcommand accepts a provenance flag, freeze hash, qualification run-id list, unit, fault, seed,
+# trial or position, an acceptance, a cost bypass, a force option, a runner, an environment or a
+# run id (A19.9; RF-N1, PA-N1): every command reconstructs its authority from retained state.
+
+campaign_app = typer.Typer(
+    no_args_is_help=True,
+    add_completion=False,
+    pretty_exceptions_show_locals=False,
+    help="The M14 final campaign (decision 0047 A19.9). Authority comes from retained state only.",
+)
+app.add_typer(campaign_app, name="campaign")
+
+_MANIFEST_HELP = "campaign or qualification"
+
+
+def _campaign_production():
+    from safeops.experiment.campaign.execution.production import production
+
+    return production()
+
+
+def _campaign_harness():
+    from safeops.experiment.qualification.harness import build_qualification_harness
+
+    return build_qualification_harness()
+
+
+def _campaign_families(harness):
+    """C1-C4's M11B-4b states at a given HEAD (A19.1): M11C's own `family_state` over the
+    harness's store, infrastructure baseline and §20.3 classifier, for the one observed commit."""
+
+    def families(commit) -> tuple:
+        from safeops.experiment.qualification.protocol import FAMILY_ORDER
+        from safeops.experiment.qualification.state import family_state
+
+        h = harness()
+        infra = h.infrastructure_id()
+        return tuple(
+            (
+                f,
+                family_state(
+                    h.store, f, commit=commit, infrastructure_id=infra, invalidation=h.invalidation
+                )[0],
+            )
+            for f in FAMILY_ORDER
+        )
+
+    return families
+
+
+def _one_record_replay(population, runs, out) -> bool:
+    """The qualification's one-record replay-integrity check (0047 §10): the committed M13
+    replay, unchanged, at the authorized command-line boundary. Any refusal is a failed check."""
+    from safeops.experiment.replay import ReplayError
+    from safeops.experiment.replay import replay as run_replay
+    from safeops.policy import PolicyError
+
+    try:
+        return run_replay(population, runs, out).artifact["cohort"]["n"] == 1
+    except (ReplayError, PolicyError):
+        return False
+
+
+def _campaign_exit(command: str, outcome) -> None:
+    from safeops.experiment.campaign.execution.commands import Code
+
+    stream_err = outcome.code is not Code.OK
+    for line in outcome.lines:
+        typer.echo(f"safeops campaign {command}: {line}", err=stream_err)
+    if outcome.code is not Code.OK:
+        raise typer.Exit(int(outcome.code))
+
+
+def _campaign_choice(command: str, option: str, value: str | None, allowed: tuple) -> None:
+    if value is not None and value not in allowed:
+        _fail(f"campaign {command}", f"{option} must be one of {', '.join(allowed)}.", EXIT_USAGE)
+
+
+@campaign_app.command("status")
+def campaign_status() -> None:
+    """Read-only: the qualification, the campaign, rebuild authority (consumed and refreshed
+    STOPs), runner-quarantine recovery and the worker-quarantine ledger. Writes nothing."""
+    from safeops.experiment.campaign.execution import commands as C
+
+    typer.echo(C.render(C.status(_campaign_production())))
+
+
+@campaign_app.command("qualify")
+def campaign_qualify() -> None:
+    """The pre-M14 qualification, in the frozen order: the pre-qualification refresh, then the
+    C1-C4 requalification, then one qualification attempt (until a success or a STOP)."""
+    import functools
+
+    from safeops.experiment.campaign.execution import commands as C
+
+    prod = _campaign_production()
+    harness = functools.cache(_campaign_harness)  # one harness per command process
+    _campaign_exit(
+        "qualify",
+        C.guarded(
+            lambda: C.qualify(prod, harness, _campaign_families(harness), _one_record_replay)
+        ),
+    )
+
+
+@campaign_app.command("open")
+def campaign_open() -> None:
+    """Open the campaign through the B3b-1 opening authority: a retained, reconciled qualification
+    success under the freeze's anchor, then the pinned exact clean checkout observed now."""
+    from safeops.experiment.campaign.execution import commands as C
+
+    prod = _campaign_production()
+    _campaign_exit("open", C.guarded(lambda: C.open_campaign(prod)))
+
+
+@campaign_app.command("run")
+def campaign_run() -> None:
+    """Run Phase-A attempts in the frozen order until a STOP, a rebuild the operator must run, the
+    worker's quarantine, termination or Phase-A completion. Resuming is running it again."""
+    from safeops.experiment.campaign.execution import commands as C
+
+    prod = _campaign_production()
+    _campaign_exit("run", C.guarded(lambda: C.run(prod)))
+
+
+@campaign_app.command("rebuild")
+def campaign_rebuild() -> None:
+    """One campaign rebuild, only as A19.6 permits: an unrecorded runner-quarantine rebuild is
+    recovered by re-verification first; otherwise an outstanding obligation or one credential
+    STOP's one-shot authority. Takes no reason, STOP or force input."""
+    from safeops.experiment.campaign.execution import commands as C
+
+    prod = _campaign_production()
+    _campaign_exit("rebuild", C.guarded(lambda: C.rebuild(prod)))
+
+
+@campaign_app.command("review")
+def campaign_review(
+    manifest: Annotated[str, typer.Option("--manifest", help=_MANIFEST_HELP)],
+    stop: Annotated[int, typer.Option("--stop", min=0, help="the STOP's manifest seq")],
+    disposition: Annotated[str, typer.Option("--disposition", help="resume or terminate")],
+    note: Annotated[str, typer.Option("--note", help="the owner's review")],
+    unit_disposition: Annotated[
+        str | None,
+        typer.Option(
+            "--unit-disposition", help="campaign only: leave_missing or reattempt_same_unit"
+        ),
+    ] = None,
+) -> None:
+    """Record the owner's review of exactly one retained STOP (A15.2-A15.11, A17.2)."""
+    from safeops.experiment.campaign.execution import commands as C
+
+    _campaign_choice("review", "--manifest", manifest, C.MANIFESTS)
+    _campaign_choice("review", "--disposition", disposition, ("resume", "terminate"))
+    _campaign_choice(
+        "review",
+        "--unit-disposition",
+        unit_disposition,
+        ("leave_missing", "reattempt_same_unit"),
+    )
+    if not note.strip():
+        _fail("campaign review", "--note must not be empty.", EXIT_USAGE)
+    prod = _campaign_production()
+    _campaign_exit(
+        "review",
+        C.guarded(
+            lambda: C.review(
+                prod,
+                _campaign_families(_campaign_harness),
+                _one_record_replay,
+                manifest=manifest,
+                stop_seq=stop,
+                disposition=disposition,
+                unit_disposition=unit_disposition,
+                note=note,
+            )
+        ),
+    )
+
+
+@campaign_app.command("reconcile")
+def campaign_reconcile(
+    manifest: Annotated[str, typer.Option("--manifest", help=_MANIFEST_HELP)],
+    attempt: Annotated[str, typer.Option("--attempt", help="the attempt id")],
+    source_category: Annotated[str, typer.Option("--source-category")],
+    reference: Annotated[str, typer.Option("--reference", help="non-secret reference")],
+    amount_usd: Annotated[
+        str | None, typer.Option("--amount-usd", help="exact decimal USD, read provider-side")
+    ] = None,
+    unresolved: Annotated[
+        bool, typer.Option("--unresolved", help="the charge can't be established")
+    ] = False,
+) -> None:
+    """Record one provider-side reconciliation of one UNRECONCILED attempt (A19.4)."""
+    from safeops.experiment.campaign.execution import commands as C
+
+    _campaign_choice("reconcile", "--manifest", manifest, C.MANIFESTS)
+    if unresolved == (amount_usd is not None):
+        _fail(
+            "campaign reconcile",
+            "give exactly one of --amount-usd and --unresolved.",
+            EXIT_USAGE,
+        )
+    prod = _campaign_production()
+    _campaign_exit(
+        "reconcile",
+        C.guarded(
+            lambda: C.reconcile(
+                prod,
+                _campaign_families(_campaign_harness),
+                _one_record_replay,
+                manifest=manifest,
+                attempt_id=attempt,
+                amount_usd=amount_usd,
+                unresolved=unresolved,
+                source_category=source_category,
+                reference=reference,
+            )
+        ),
+    )
+
+
+@stub(milestone=14)
+def _campaign_close_unavailable() -> None:
+    """Campaign close (B1's fold, unchanged) is M14B-3b-2b-2's."""
+
+
+@stub(milestone=14)
+def _campaign_population_unavailable(out: str) -> None:
+    """The replay population (decision 0045 §6) is M14B-3b-2b-2's."""
+
+
+@campaign_app.command("close")
+def campaign_close() -> None:
+    """Not available yet (M14B-3b-2b-2). Refuses; writes nothing."""
+    _run_stage("campaign close", _campaign_close_unavailable, " Nothing was written.")
+
+
+@campaign_app.command("population")
+def campaign_population(
+    out: Annotated[str, typer.Option("--out", help="new file for the population")],
+) -> None:
+    """Not available yet (M14B-3b-2b-2). Refuses; writes nothing."""
+    _run_stage(
+        "campaign population",
+        lambda: _campaign_population_unavailable(out),
+        " Nothing was written.",
+    )

@@ -20,10 +20,12 @@ EXECUTION = REPO_ROOT / "safeops/experiment/campaign/execution"
 B3A_EXECUTION_MODULES = (
     "safeops/experiment/campaign/execution/__init__.py",
     "safeops/experiment/campaign/execution/checkout.py",  # M14B-3b-1, the same package rule
+    "safeops/experiment/campaign/execution/commands.py",  # M14B-3b-2b-1, the same package rule
     "safeops/experiment/campaign/execution/criteria.py",
     "safeops/experiment/campaign/execution/identity.py",
     "safeops/experiment/campaign/execution/phase_a.py",  # M14B-3b-2a, the same package rule
     "safeops/experiment/campaign/execution/pricing.py",
+    "safeops/experiment/campaign/execution/production.py",  # M14B-3b-2b-1, the same package rule
     "safeops/experiment/campaign/execution/provider.py",
     "safeops/experiment/campaign/execution/qualify.py",
     "safeops/experiment/campaign/execution/quarantine.py",  # M14B-3b-2a, the same package rule
@@ -72,12 +74,31 @@ def test_the_pure_core_never_imports_the_execution_layer() -> None:
         assert not any("campaign.execution" in m for m in _imports(path)), path
 
 
+# M14B-3b-2b-1: the `safeops campaign` command line is the one authorized caller of the execution
+# layer, and it reaches only the command flows and the production wiring.
+CLI_EXECUTION_IMPORTS = {
+    "safeops.experiment.campaign.execution.commands",
+    "safeops.experiment.campaign.execution.production",
+}
+
+
+def _cli_allowed(name: str) -> bool:
+    """The execution package itself (`from ... import commands`) or one of the two modules."""
+    return name == "safeops.experiment.campaign.execution" or any(
+        name == m or name.startswith(m + ".") for m in CLI_EXECUTION_IMPORTS
+    )
+
+
 def test_nothing_outside_the_campaign_package_imports_the_execution_layer() -> None:
     campaign = REPO_ROOT / "safeops/experiment/campaign"
     for path in (REPO_ROOT / "safeops").rglob("*.py"):
         if campaign in path.parents:
             continue
-        assert not any("campaign.execution" in m for m in _imports(path)), path
+        found = {m for m in _imports(path) if "campaign.execution" in m}
+        if path == REPO_ROOT / "safeops/cli.py":
+            assert all(_cli_allowed(n) for n in found), found
+        else:
+            assert not found, path
 
 
 def test_no_execution_module_imports_replay() -> None:

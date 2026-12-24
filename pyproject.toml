@@ -33,7 +33,11 @@ module-root = ""
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+# M14B-3b-2b-1 Repair 4 (RV3-B1): the offline filesystem guard is the pytest plugin
+# `offline_fs_guard`, loaded before any conftest; `pythonpath` makes tests/ importable when pytest
+# processes `-p` (tests/offline_fs_guard.py).
+pythonpath = ["tests"]
+addopts = "-ra -p offline_fs_guard"
 
 [tool.ruff]
 line-length = 100

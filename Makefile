@@ -5,9 +5,12 @@ UV ?= uv
 sync:
 	$(UV) sync
 
-# Offline tests. They never touch a cluster.
+# Offline tests. They never touch a cluster. SAFEOPS_CLUSTER_TESTS=1 selects the live tests
+# (cluster-test below sets it for its own command only); inherited here, from the environment
+# or the make command line, it is refused before pytest starts (M14B-3b-2b-1 Repair 2).
 test:
-	$(UV) run pytest
+	@if [ "$$SAFEOPS_CLUSTER_TESTS" = 1 ]; then echo "make test: refused: SAFEOPS_CLUSTER_TESTS=1 is the live-cluster selector (make cluster-test); unset it to run the offline tests" >&2; exit 2; fi
+	$(UV) run pytest -p offline_fs_guard
 
 lint:
 	$(UV) run ruff check .

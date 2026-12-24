@@ -130,12 +130,18 @@ def test_b3b1_never_closes_reserves_starts_or_replays(path) -> None:
         assert not any(n == forbidden or n.startswith(forbidden + ".") for n in names), path
 
 
-def test_no_campaign_command_line_exists() -> None:
+def test_the_campaign_command_line_is_the_a19_9_group_only() -> None:
+    """B3b-1 shipped no command; M14B-3b-2b-1 adds exactly the A19.9 group (close and population
+    fail closed until M14B-3b-2b-2)."""
     from typer.main import get_command
 
     from safeops.cli import app
 
-    assert "campaign" not in get_command(app).commands
+    group = get_command(app).commands["campaign"]
+    assert set(group.commands) == {
+        "status", "qualify", "open", "run", "rebuild", "review", "reconcile", "close",
+        "population",
+    }  # fmt: skip
 
 
 def test_the_q6_parser_serves_only_rebuild_authority() -> None:

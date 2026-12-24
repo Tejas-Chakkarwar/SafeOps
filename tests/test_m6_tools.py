@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from offline_fs_guard import claim_synthetic_state
 
 from safeops import manifests
 from safeops.cluster import (
@@ -274,8 +275,8 @@ def test_canonical_json_is_strict_and_order_independent() -> None:
 def _reader_cfg(tmp_path):
     import dataclasses
 
-    state = tmp_path / ".safeops"
-    state.mkdir(exist_ok=True)  # several readers may share one temporary path
+    # several readers may share one temporary path: a repeated claim by one test is a no-op
+    state = claim_synthetic_state(tmp_path / ".safeops", owner=tmp_path)  # F-01 guard
     return dataclasses.replace(
         CFG,
         kubeconfig_path=state / "kubeconfig",

@@ -1,11 +1,18 @@
 """Shared offline fakes. No test here ever touches a cluster."""
 
+# ruff: noqa: E402 - the guard's activation is re-checked (Repair 4) before SafeOps is imported
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
 
+import offline_fs_guard as fs_guard  # the registered `-p offline_fs_guard` plugin module (Repair 4)
 import pytest
+
+# Repair 4: the guard was installed when pytest imported its plugin (before any conftest); its
+# import-time activation check ran then, so it is repeated here, before SafeOps is imported.
+fs_guard.require_offline_guard()
 
 from safeops.environment.manager import CleanStateResult, SettledSnapshot
 from safeops.environment.snapshot import Snapshot
@@ -39,6 +46,28 @@ def scratch_cluster_config(state: Path):
 
     real = load_cluster_config()
     return dataclasses.replace(real, **{k: state / getattr(real, k).name for k in _PATH_KEYS})
+
+
+@pytest.fixture(autouse=True)
+def _offline_filesystem_guard(request):
+    """No offline test may open a credential file (`*token*`, `*kubeconfig*` in any `.safeops`
+    directory) outside a synthetic state directory it registered for itself (M14B-3b-2b-1 Repair 1,
+    F-01; tests/offline_fs_guard.py). The open is refused before the OS is asked; this fixture
+    then fails the test even if application code swallowed the refusal, and expires every claim
+    the test made (normal, failed or erroring tests alike). Defined first: set up first, torn
+    down last."""
+    mark = fs_guard.begin_test(request.node.nodeid)
+    yield
+    problems = fs_guard.end_test(request.node.nodeid, mark)
+    if problems:
+        pytest.fail("offline filesystem guard: " + "; ".join(problems), pytrace=False)
+
+
+@pytest.fixture
+def synthetic_state(tmp_path) -> Path:
+    """`tmp_path/.safeops`, registered with the offline filesystem guard for this test only: the
+    one place this test may create or read credential and token-metadata files."""
+    return fs_guard.claim_synthetic_state(tmp_path / ".safeops", owner=tmp_path)
 
 
 def _state_listing() -> dict:
@@ -238,8 +267,49 @@ def pytest_configure(config) -> None:
     global LIVE_BUDGET
     import os
 
+    # Repair 4 (RV3-B1): this conftest refuses unless the guard plugin is registered as the very
+    # module object it imported (pytest's plugin manager, never a marker).
+    if config.pluginmanager.get_plugin(fs_guard.PLUGIN_NAME) is not fs_guard:
+        raise pytest.UsageError(
+            fs_guard.component_refusal(
+                f"the guard plugin {fs_guard.PLUGIN_NAME!r} is not registered as the guard module"
+                " tests/conftest.py imported",
+                "configure (tests/conftest.py)",
+            )
+        )
+    # Repair 2 (F-R1, N-SWITCH): the run's mode from its own selection, before anything is
+    # collected. SAFEOPS_CLUSTER_TESTS=1 is honored only for tests/cluster (make cluster-test);
+    # an offline run needs an active guard. Either failure refuses the run here.
+    _live_check(fs_guard.refuse_live_pyargs, bool(config.getoption("pyargs")), os.environ)  # R3
+    try:
+        mode = fs_guard.decide_mode(
+            config.args, config.invocation_params.dir, os.environ, fs_guard.state()
+        )
+    except fs_guard.GuardActivationError as exc:
+        raise pytest.UsageError(str(exc)) from None
+    # Repair 3 (B-1): the selector only REQUESTS live mode; the guard keeps enforcing until the
+    # collection hooks below have authorized everything pytest actually collected.
+    fs_guard.state().mode = fs_guard.LIVE_REQUESTED if mode == "live" else mode
+    config.pluginmanager.register(_LiveCollectionAuthorization(), "safeops-live-authorization")
+    # Repair 4: pluggy silently skips a blocked name (`-p no:safeops-live-authorization`)
+    if type(config.pluginmanager.get_plugin(fs_guard.LIVE_PLUGIN_NAME)) is not (
+        _LiveCollectionAuthorization
+    ):
+        raise pytest.UsageError(
+            fs_guard.component_refusal(
+                f"the live-authorization plugin {fs_guard.LIVE_PLUGIN_NAME!r} could not be"
+                " registered",
+                "configure (tests/conftest.py)",
+            )
+        )
+
+    # bounds claims (F-01); looked up lazily: pytest's tmp-path plugin may configure later
+    fs_guard.state().basetemp = lambda: config._tmp_path_factory.getbasetemp()
+
     if os.environ.get("SAFEOPS_PROVIDER_TESTS") == "1":
         LIVE_BUDGET = LiveProviderBudget(already_spent(os.environ.get(SPENT_ENV)))
+    # Repair 4: every component (guard plugin, this conftest, the authorization plugin, the state)
+    _live_check(fs_guard.require_components, config.pluginmanager, "configure (tests/conftest.py)")
 
 
 @pytest.fixture(autouse=True)
@@ -358,6 +428,83 @@ def _never_reach_a_real_cluster(monkeypatch):
     yield
 
 
+def _live_check(check, *args, **kwargs) -> None:
+    """Run a live-authorization check; its refusal fails the whole run as a usage error (exit 4),
+    never a skip or deselection, with the filesystem guard still enforcing."""
+    try:
+        check(*args, **kwargs)
+    except fs_guard.GuardActivationError as exc:
+        raise pytest.UsageError(str(exc)) from None
+
+
+class _LiveCollectionAuthorization:
+    """Repair 3 (B-1, N-SYMLINK): with SAFEOPS_CLUSTER_TESTS=1 everything pytest collects must
+    resolve inside tests/cluster (tests/offline_fs_guard.py). Registered from pytest_configure as
+    a plugin, not as conftest hooks: conftest hooks for a collector are dispatched only where
+    pytest loaded this conftest for the collector's directory, which a --pyargs-resolved module
+    may not be; a plugin's hooks see every collector. Each hook is a no-op in an offline run,
+    except Repair 4's component checks (session start, collection start, the final check, the test
+    loop), which run in every run."""
+
+    def _require_components(self, node, where: str) -> None:
+        pm = node.config.pluginmanager
+        if pm.get_plugin(fs_guard.LIVE_PLUGIN_NAME) is not self:
+            raise pytest.UsageError(
+                fs_guard.component_refusal(
+                    f"the {fs_guard.LIVE_PLUGIN_NAME!r} plugin running this check is not the"
+                    " registered one",
+                    where,
+                )
+            )
+        _live_check(fs_guard.require_components, pm, where)
+
+    def pytest_sessionstart(self, session) -> None:
+        # Repair 4: before anything is collected or imported
+        self._require_components(session, "session start (safeops-live-authorization)")
+
+    def pytest_collect_directory(self, path, parent):
+        _live_check(fs_guard.check_live_child_directory, path, parent.path)  # before its conftest
+        return None  # never collects anything itself
+
+    def pytest_collectstart(self, collector) -> None:
+        if isinstance(collector, pytest.Session):
+            # Repair 4: before the first collector collects (so before any test module import)
+            self._require_components(collector, "collection start (safeops-live-authorization)")
+            return
+        _live_check(  # before collector.collect(): a module collector imports its module there
+            fs_guard.check_live_collector,
+            collector.path,
+            directory=isinstance(collector, pytest.Directory),
+            parent_path=getattr(collector.parent, "path", None),
+        )
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_collection_modifyitems(self, session, config, items):
+        _live_check(fs_guard.check_live_items, [item.path for item in items])  # pre-deselection
+        result = yield
+        fs_guard.mark_live_collected()  # reached only if every implementation completed
+        return result
+
+    def pytest_collection_finish(self, session) -> None:
+        # the final check of the items that would run; the only place the guard may be relaxed
+        self._require_components(session, "the final collection check (safeops-live-authorization)")
+        _live_check(
+            fs_guard.authorize_live_run,
+            [item.path for item in session.items],
+            collection_errors=session.testsfailed,
+        )
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtestloop(self, session) -> None:
+        # no test runs under the live selector unless the final check authorized the run
+        _live_check(fs_guard.require_live_authorized)
+
+    @pytest.hookimpl(tryfirst=True, specname="pytest_runtestloop")
+    def pytest_runtestloop_components(self, session) -> None:
+        # Repair 4: a second pytest_runtestloop implementation, before any test body
+        self._require_components(session, "the test loop (safeops-live-authorization)")
+
+
 def pytest_terminal_summary(terminalreporter) -> None:
     if LIVE_BUDGET is not None:
         b = LIVE_BUDGET
@@ -366,6 +513,7 @@ def pytest_terminal_summary(terminalreporter) -> None:
             f" cumulative {b.cumulative}, remaining {LIVE_PROVIDER_CEILING - b.cumulative},"
             f" refused at the ceiling {b.refused} (ceiling {LIVE_PROVIDER_CEILING})"
         )
+    terminalreporter.write_line(fs_guard.status_line())  # the recorded cause when inactive
     for guard, c in GUARD_COUNTS.items():
         terminalreporter.write_line(
             f"{guard} guard refusals: expected {c['expected']} / actual {c['actual']}"
@@ -377,6 +525,8 @@ def pytest_sessionfinish(session, exitstatus) -> None:
     """An undeclared refusal is an attempted escape; a declared one that never happened means a
     guard self-test no longer reaches its guard. Either fails the session."""
     if any(c["actual"] != c["expected"] for c in GUARD_COUNTS.values()):
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+    if fs_guard.unobserved_total():  # incl. collection-time opens outside any test (F-01)
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 

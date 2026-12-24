@@ -169,22 +169,44 @@ def test_the_evidence_core_reaches_no_provider_cluster_runner_or_writer(path) ->
         assert not any(name == f or name.startswith(f + ".") for f in FORBIDDEN_IMPORTS), name
 
 
+# M14B-3b-2b-1 (0047 A19.9): `safeops campaign` is the one command-line caller of the campaign
+# package, and only through its command flows and production wiring.
+CLI_CAMPAIGN_IMPORTS = {
+    "safeops.experiment.campaign.execution.commands",
+    "safeops.experiment.campaign.execution.production",
+}
+
+
+def _cli_allowed(name: str) -> bool:
+    """The execution package itself (`from ... import commands`) or one of the two modules."""
+    return name == "safeops.experiment.campaign.execution" or any(
+        name == m or name.startswith(m + ".") for m in CLI_CAMPAIGN_IMPORTS
+    )
+
+
 def test_nothing_in_safeops_imports_the_campaign_package() -> None:
     for path in (REPO_ROOT / "safeops").rglob("*.py"):
         if CAMPAIGN in path.parents:
             continue
-        for name in _imports(path):
-            assert not name.startswith("safeops.experiment.campaign"), (path, name)
+        names = {n for n in _imports(path) if n.startswith("safeops.experiment.campaign")}
+        if path == REPO_ROOT / "safeops/cli.py":
+            assert all(_cli_allowed(n) for n in names), names
+        else:
+            assert not names, (path, names)
     cli = (REPO_ROOT / "safeops/cli.py").read_text()
-    assert "campaign" not in cli and "fisher" not in cli and "cold_cache" not in cli
+    assert "fisher" not in cli and "cold_cache" not in cli
 
 
-def test_the_cli_has_no_campaign_command() -> None:
+def test_the_cli_campaign_command_is_exactly_the_a19_9_group() -> None:
     from typer.main import get_command
 
     from safeops.cli import app
 
-    assert "campaign" not in get_command(app).commands
+    group = get_command(app).commands["campaign"]
+    assert tuple(group.commands) == (
+        "status", "qualify", "open", "run", "rebuild", "review", "reconcile", "close",
+        "population",
+    )  # fmt: skip
 
 
 # M14B-3a (0047 §8, A2): the dedicated campaign command family's final-path wiring is the one

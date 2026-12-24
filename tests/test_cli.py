@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from offline_fs_guard import claim_synthetic_state
 from typer.testing import CliRunner
 
 import safeops.experiment.runner as runner_module
@@ -147,7 +148,7 @@ def test_steady_state_without_harness_credential_fails_loudly(
 
     data = yaml.safe_load((REPO_ROOT / "config" / "cluster.yaml").read_text())
     cfg = cluster.parse_cluster_config(data, root=tmp_path)
-    cfg.kubeconfig_path.parent.mkdir(parents=True)
+    claim_synthetic_state(cfg.kubeconfig_path.parent, owner=tmp_path)  # F-01 guard: exact root
     cfg.kubeconfig_path.write_text("admin credential that must not be used")
     monkeypatch.setattr(cluster, "load_cluster_config", lambda *a, **k: cfg)
     called = []

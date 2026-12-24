@@ -9,6 +9,7 @@ import os
 import uuid
 
 import pytest
+from offline_fs_guard import claim_synthetic_state
 
 from safeops import bootstrap
 from safeops.analysis import manifest as mf
@@ -552,8 +553,7 @@ def test_reading_the_pinned_identity(tmp_path) -> None:
 def cfg(tmp_path, monkeypatch):
     from tests.conftest import scratch_cluster_config
 
-    state = tmp_path / ".safeops"
-    state.mkdir()
+    state = claim_synthetic_state(tmp_path / ".safeops", owner=tmp_path)  # F-01 guard
     c = scratch_cluster_config(state)
     monkeypatch.setattr(bootstrap, "load_cluster_config", lambda: c)
     return c

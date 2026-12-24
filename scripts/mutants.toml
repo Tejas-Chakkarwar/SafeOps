@@ -22080,3 +22080,1260 @@ new = '''
             cleared.add(digest)
             continue
 '''
+
+[[mutant]]
+id = "M14B3B2B1-1"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "campaign open observes the live checkout (N-4(b)); never a clean assertion derived from the freeze"
+kills = [
+    "tests/test_m14b3b2b1_open.py::test_qo8_valid_qualification_dirty_tracked_checkout_refuses",
+    "tests/test_m14b3b2b1_open.py::test_qo8_valid_qualification_untracked_file_refuses",
+    "tests/test_m14b3b2b1_open.py::test_qo8_valid_qualification_unexpected_commit_refuses",
+]
+old = '''
+        observation = observe_checkout(self.where.repo_root)
+'''
+new = '''
+        observation = CheckoutObservation(
+            head_commit=parse_freeze(read_freeze(self.where.campaign_dir).raw).campaign_commit,
+            tree_clean=True,
+        )
+'''
+
+[[mutant]]
+id = "M14B3B2B1-2"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "each Phase-A admission takes a fresh checkout observation (no stale reader)"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_a_phase_a_admission_takes_a_fresh_observation_each_time",
+]
+old = '''
+        self.current = self._observe(self.repo_root)
+'''
+new = '''
+        self.current = self.current or self._observe(self.repo_root)
+'''
+
+[[mutant]]
+id = "M14B3B2B1-3"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "campaign open goes through B3b-1's opening authority, never the legacy freeze.open_campaign (NB-2)"
+kills = [
+    "tests/test_m14b3b2b1_open.py::test_qo1_valid_checkout_no_qualification_refuses",
+    "tests/test_m14b3b1_scope.py::test_nb2_no_production_module_wires_the_legacy_opening_primitive",
+]
+old = '''
+        return open_campaign(
+            manifest_path=self.where.manifest_path,
+            campaign_dir=self.where.campaign_dir,
+            qualification_root=self.where.qualification_root,
+            observation=observation,
+            cluster_instance=self.readers.instance(),
+            at=at,
+        )
+'''
+new = '''
+        from safeops.experiment.campaign import freeze as legacy
+
+        return legacy.open_campaign(
+            self.where.manifest_path,
+            self.where.campaign_dir,
+            cluster_instance=self.readers.instance(),
+            at=at,
+        )
+'''
+
+[[mutant]]
+id = "M14B3B2B1-4"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/opening.py"
+guard = "the CLI open cannot bypass require_qualification_success (absent, failed, unreconciled qualification refuse)"
+kills = [
+    "tests/test_m14b3b2b1_open.py::test_qo1_valid_checkout_no_qualification_refuses",
+    "tests/test_m14b3b2b1_open.py::test_qo4_success_with_reconciliation_incomplete_refuses",
+    "tests/test_m14b3b2b1_open.py::test_qo2_valid_checkout_failed_qualification_refuses",
+]
+old = '''
+        trusted = require_qualification_success(Path(qualification_root), anchor)
+'''
+new = '''
+        trusted = frozenset()
+'''
+
+[[mutant]]
+id = "M14B3B2B1-5"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/freeze.py"
+guard = "a freeze whose schedule hash is not the committed safeops-m14-primary-order-v1 hash refuses opening (CLI)"
+kills = [
+    "tests/test_m14b3b2b1_open.py::test_qo9_a_schedule_digest_mismatch_refuses",
+]
+old = '''
+        if d[key] != schedule_sha256(role):
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-6"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "qualify runs the pre-qualification refresh first (QR-N1)"
+kills = [
+    "tests/test_m14b3b2b1_qualify.py::test_successful_ordering_is_refresh_then_c1_to_c4_then_qualification",
+    "tests/test_m14b3b2b1_qualify.py::test_a_refresh_failure_stops_before_c1_to_c4_and_the_qualification",
+]
+old = '''
+    problems = prod.refresh().run()
+'''
+new = '''
+    problems = ()
+'''
+
+[[mutant]]
+id = "M14B3B2B1-7"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "qualify requalifies C1-C4 between the refresh and the qualification (QR-N1)"
+kills = [
+    "tests/test_m14b3b2b1_qualify.py::test_successful_ordering_is_refresh_then_c1_to_c4_then_qualification",
+]
+old = '''
+        for family in FAMILY_ORDER:
+'''
+new = '''
+        for family in ():
+'''
+
+[[mutant]]
+id = "M14B3B2B1-8"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "no refresh, requalification or attempt when the qualification is closed, succeeded, stopped or may not reserve"
+kills = [
+    "tests/test_m14b3b2b1_qualify.py::test_a_closed_success_is_reported_and_nothing_runs_again",
+    "tests/test_m14b3b2b1_qualify.py::test_an_unresolved_stop_runs_nothing",
+]
+old = '''
+        if gate is not None:
+            return gate
+'''
+new = '''
+        if False:
+            return gate
+'''
+
+[[mutant]]
+id = "M14B3B2B1-9"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "WIRE-N1: bootstrap_clean is the environment's real clean-state check"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_wire_n1_bootstrap_clean_is_verify_clean_state_of_the_once_bound_environment",
+]
+old = '''
+        return self.environment().verify_clean_state().clean is True
+'''
+new = '''
+        return True
+'''
+
+[[mutant]]
+id = "M14B3B2B1-10"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "WIRE-N1/R2-N1: the Verifier observes bootstrap_clean through the clean-state reader (no weaker verifier)"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_wire_n1_the_quarantine_seam_and_refresh_use_the_same_verifier_criteria",
+    "tests/test_m14b3b2b1_wiring.py::test_r2_n1_a_marker_gone_before_observation_still_meets_the_verifier",
+]
+old = '''
+            bootstrap_clean=self.bootstrap_clean,
+            clock=self.clock,
+'''
+new = '''
+            bootstrap_clean=lambda: True,
+            clock=self.clock,
+'''
+
+[[mutant]]
+id = "M14B3B2B1-11"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "the Verifier checks the running images (image verification never skipped)"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_wire_n1_the_quarantine_seam_and_refresh_use_the_same_verifier_criteria",
+]
+old = '''
+            instance=self.instance,
+            images=self.images,
+            credentials=self.credentials,
+            observed_topology=self.topology_sha256,
+'''
+new = '''
+            instance=self.instance,
+            images=lambda: {},
+            credentials=self.credentials,
+            observed_topology=self.topology_sha256,
+'''
+
+[[mutant]]
+id = "M14B3B2B1-12"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "RF-N1: production never passes a runner_factory (the final-path campaign_runner)"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_rf_n1_phase_a_uses_the_campaign_runner_and_the_bound_worker_environment",
+]
+old = '''
+            verifier=self.readers.verifier(),
+            environ=self.environ,
+        )
+
+    def rebuild'''
+new = '''
+            verifier=self.readers.verifier(),
+            environ=self.environ,
+            runner_factory=lambda wiring: None,
+        )
+
+    def rebuild'''
+
+[[mutant]]
+id = "M14B3B2B1-13"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "RF-N1: production never passes a worker_environment (the once-bound default)"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_rf_n1_phase_a_uses_the_campaign_runner_and_the_bound_worker_environment",
+]
+old = '''
+            verifier=self.readers.verifier(),
+            environ=self.environ,
+        )
+
+    def rebuild'''
+new = '''
+            verifier=self.readers.verifier(),
+            environ=self.environ,
+            worker_environment=lambda: None,
+        )
+
+    def rebuild'''
+
+[[mutant]]
+id = "M14B3B2B1-14"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "PA-N1: production never supplies run ids (uuid4 default)"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_pa_n1_phase_a_run_ids_are_fresh_uuid4_never_supplied",
+]
+old = '''
+            verifier=self.readers.verifier(),
+            environ=self.environ,
+        )
+
+    def rebuild'''
+new = '''
+            verifier=self.readers.verifier(),
+            environ=self.environ,
+            new_id=lambda: "00000000-0000-4000-8000-000000000000",
+        )
+
+    def rebuild'''
+
+[[mutant]]
+id = "M14B3B2B1-15"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "MUT-R2-N1 (review RV-1): exactly one matching binding attributes a marker; never the first of several"
+kills = [
+    "tests/test_m14b3b2b1_phase_a.py::test_mut_r2_n1_exactly_one_matching_binding_is_required",
+]
+old = '''
+    if len(matches) != 1:
+'''
+new = '''
+    if not matches:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-16"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "a STOP is reported as a STOP (exit 13), never success"
+kills = [
+    "tests/test_m14b3b2b1_phase_a.py::test_run_through_the_cli_reports_each_attempt_and_its_exit",
+]
+old = '''
+    Exit.STOPPED: Code.STOP,
+'''
+new = '''
+    Exit.STOPPED: Code.OK,
+'''
+
+[[mutant]]
+id = "M14B3B2B1-17"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "the worker's quarantine is an operator block (exit 14), never success"
+kills = [
+    "tests/test_m14b3b2b1_phase_a.py::test_an_unattributable_marker_blocks_run_without_charging_a_unit",
+]
+old = '''
+    Exit.WORKER_QUARANTINED: Code.OPERATOR,
+'''
+new = '''
+    Exit.WORKER_QUARANTINED: Code.OK,
+'''
+
+[[mutant]]
+id = "M14B3B2B1-18"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "a held campaign lock (and every refusal) is reported as refused, never success"
+kills = [
+    "tests/test_m14b3b2b1_phase_a.py::test_a_held_campaign_lock_refuses_and_writes_nothing",
+]
+old = '''
+    if isinstance(exc, LockError | OpeningRefused | PhaseARefused | RebuildRefused):
+        return Code.REFUSED
+'''
+new = '''
+    if isinstance(exc, LockError | OpeningRefused | PhaseARefused | RebuildRefused):
+        return Code.OK
+'''
+
+[[mutant]]
+id = "M14B3B2B1-19"
+source = "M14B-3b-2b-1"
+target = "safeops/cluster.py"
+guard = "every kubectl argv names --context from config/cluster.yaml"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_the_runtime_kubectl_always_names_the_configured_context",
+]
+old = '''
+        return ["kubectl", "--kubeconfig", str(self.kubeconfig), "--context", self.cfg.kube_context]
+'''
+new = '''
+        return ["kubectl", "--kubeconfig", str(self.kubeconfig)]
+'''
+
+[[mutant]]
+id = "M14B3B2B1-20"
+source = "M14B-3b-2b-1"
+target = "safeops/cli.py"
+guard = "campaign close stays a fail-closed stub in this half (no success reported)"
+kills = [
+    "tests/test_m14b3b2b1_cli.py::test_close_and_population_refuse_and_write_nothing",
+]
+old = '''
+    _run_stage("campaign close", _campaign_close_unavailable, " Nothing was written.")
+'''
+new = '''
+    typer.echo("safeops campaign close: closed")
+'''
+
+[[mutant]]
+id = "M14B3B2B1-21"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "OD-1: the platform section is never self-attested from configuration"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_od1_the_platform_section_is_never_self_attested",
+]
+old = '''
+        raise LiveReadError(
+            "platform.chaos_mesh_version: live observation deferred to M14B-4 (owner ruling on"
+            " OD-1); the platform section is not reported"
+        )
+'''
+new = '''
+        return {
+            "kubernetes_version": self.kubernetes_version(),
+            "kind_version": self.kind_version(),
+            "chaos_mesh_version": self.cfg.chaos_mesh_version,
+        }
+'''
+
+[[mutant]]
+id = "M14B3B2B1-22"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "a qualification review takes no unit disposition (A19.1)"
+kills = [
+    "tests/test_m14b3b2b1_qualify.py::test_a_qualification_review_takes_no_unit_disposition",
+]
+old = '''
+        if unit_disposition is not None:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-23"
+source = "M14B-3b-2b-1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "0025: a topology file changed since binding is never reported as the bound configuration"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_a_topology_file_changed_since_binding_is_not_reported_as_bound",
+]
+old = '''
+        if observed.get("config/topology.yaml") != self.readers.topology_sha256():
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-24"
+source = "M14B-3b-2b-1 Repair 1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "RM-07 (F-03): admission images are observed from the node, never self-attested from the image lock"
+kills = [
+    "tests/test_m14b3b2b1_repair1.py::test_i2_a_node_digest_other_than_the_lock_is_observed_and_refused",
+    "tests/test_m14b3b2b1_repair1.py::test_i5_a_missing_node_image_is_never_supplied_from_the_lock",
+]
+old = '''
+            "images": self._try("images", self.readers.images),
+'''
+new = '''
+            "images": self._try("images", self._image_lock),
+'''
+
+[[mutant]]
+id = "M14B3B2B1-25"
+source = "M14B-3b-2b-1 Repair 1"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "RM-15e (F-04): a cluster command, credential or environment-state refusal is CLUSTER (5), never success"
+kills = [
+    "tests/test_m14b3b2b1_repair1.py::test_rm15e_each_cluster_refusal_class_is_cluster",
+    "tests/test_m14b3b2b1_repair1.py::test_rm15e_a_cluster_refusal_through_the_cli_exits_5_and_writes_nothing",
+]
+old = '''
+    if isinstance(exc, _cluster_errors()):
+        return Code.CLUSTER
+'''
+new = '''
+    if isinstance(exc, _cluster_errors()):
+        return Code.OK
+'''
+
+[[mutant]]
+id = "M14B3B2B1-26"
+source = "M14B-3b-2b-1 Repair 1"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "RM-15g (F-04): a FAILED runner-quarantine recovery is reported as STOP (13), never success"
+kills = [
+    "tests/test_m14b3b2b1_phase_a.py::test_rm15g_a_failed_reverification_recovery_is_a_stop_never_success",
+]
+old = '''
+            Code.OK if verified else Code.STOP,
+            (
+                f"recovered'''
+new = '''
+            Code.OK,
+            (
+                f"recovered'''
+
+[[mutant]]
+id = "M14B3B2B1-27"
+source = "M14B-3b-2b-1 Repair 1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "RM-23 (F-04, N-R3): one qualification admission takes exactly one checkout observation"
+kills = [
+    "tests/test_m14b3b2b1_repair1.py::test_rm23_one_qualification_admission_observes_the_checkout_once",
+]
+old = '''
+            evidence=Evidence(self.readers, feed, fresh_source=False),
+'''
+new = '''
+            evidence=Evidence(self.readers, feed, fresh_source=True),
+'''
+
+[[mutant]]
+id = "M14B3B2B1-28"
+source = "M14B-3b-2b-1 Repair 1"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "F-02: a failed pre-qualification refresh (its lifecycle acted) is never REFUSED's 'nothing written'"
+kills = [
+    "tests/test_m14b3b2b1_qualify.py::test_a_refresh_failure_stops_before_c1_to_c4_and_the_qualification",
+    "tests/test_m14b3b2b1_qualify.py::test_a_bootstrap_verification_failure_stops_everything_after_it",
+]
+old = '''
+        return _after_effect([], "the pre-qualification refresh failed: " + ", ".join(problems))
+'''
+new = '''
+        return Outcome(Code.REFUSED, ("the pre-qualification refresh failed: " + ", ".join(problems),))
+'''
+
+[[mutant]]
+id = "M14B3B2B1-29"
+source = "M14B-3b-2b-1 Repair 1"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "F-02: a refusal after the refresh acted (preflight, C1-C4) is OPERATOR, never REFUSED"
+kills = [
+    "tests/test_m14b3b2b1_qualify.py::test_qf2_refresh_verified_then_the_preflight_fails_is_after_effect",
+    "tests/test_m14b3b2b1_qualify.py::test_qf3_c1_retained_evidence_then_a_refusal_is_after_effect",
+]
+old = '''
+    if out.code is Code.REFUSED:  # never "refused before any effect" once the refresh ran
+'''
+new = '''
+    if False:  # never "refused before any effect" once the refresh ran
+'''
+
+[[mutant]]
+id = "M14B3B2B1-30"
+source = "M14B-3b-2b-1 Repair 1"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "F-02: a classified refusal raised after the refresh acted is OPERATOR, never REFUSED"
+kills = [
+    "tests/test_m14b3b2b1_qualify.py::test_qf6b_a_qualification_refused_after_c1_to_c4_is_after_effect",
+]
+old = '''
+        if classify(exc) is not Code.REFUSED:
+            raise
+        return _after_effect(lines, f"{type(exc).__name__}: {exc}")
+'''
+new = '''
+        raise
+'''
+
+[[mutant]]
+id = "M14B3B2B1-31"
+source = "M14B-3b-2b-1 Repair 1"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "F-01: credentials are read from the once-bound configuration's paths, never the module-import repository's .safeops"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_f01_credentials_follow_the_bound_state_never_another_repository",
+]
+old = '''
+            path = Path(metas[name])
+'''
+new = '''
+            path = Path(__import__("safeops.cluster").cluster.REPO_ROOT) / ".safeops" / Path(metas[name]).name
+'''
+
+[[mutant]]
+id = "M14B3B2B1-32"
+source = "M14B-3b-2b-1 Repair 1"
+target = "tests/offline_fs_guard.py"
+guard = "F-01 guard: no blanket temporary-directory (pytest basetemp) exemption"
+kills = [
+    "tests/test_m14b3b2b1_offline_guard.py::test_hr2_an_unregistered_sibling_under_the_same_parent_is_refused",
+    "tests/test_m14b3b2b1_offline_guard.py::test_hr11_there_is_no_blanket_temporary_directory_exemption",
+]
+old = '''
+    if not _registered(real_parent):
+'''
+new = '''
+    if not (_registered(real_parent) or "pytest-" in real_parent):
+'''
+
+[[mutant]]
+id = "M14B3B2B1-33"
+source = "M14B-3b-2b-1 Repair 1"
+target = "tests/offline_fs_guard.py"
+guard = "F-01 guard: the repository's own .safeops is never authorized"
+kills = [
+    "tests/test_m14b3b2b1_offline_guard.py::test_hr3_the_repository_local_state_is_refused_and_cannot_be_claimed",
+]
+old = '''
+    if not _registered(real_parent):
+'''
+new = '''
+    if not (_registered(real_parent) or real_parent.startswith(str(REPO_ROOT))):
+'''
+
+[[mutant]]
+id = "M14B3B2B1-34"
+source = "M14B-3b-2b-1 Repair 1"
+target = "tests/offline_fs_guard.py"
+guard = "F-01 guard: authorization is by directory identity, never by string prefix"
+kills = [
+    "tests/test_m14b3b2b1_offline_guard.py::test_hr4_a_similarly_named_sibling_cannot_use_string_prefix_matching",
+]
+old = '''
+    return ident is not None and any(c.identity == ident for c in state().claims)
+'''
+new = '''
+    return any(directory.startswith(c.path) for c in state().claims)
+'''
+
+[[mutant]]
+id = "M14B3B2B1-35"
+source = "M14B-3b-2b-1 Repair 1"
+target = "tests/offline_fs_guard.py"
+guard = "F-01 guard: every claim expires at its test's teardown (no leak into the next test)"
+kills = [
+    "tests/test_m14b3b2b1_offline_guard.py::test_hr8_a_claim_never_leaks_into_the_next_test",
+]
+old = '''
+        s.claims = []
+'''
+new = '''
+        s.claims = [c for c in s.claims if c.test == nodeid]
+'''
+
+[[mutant]]
+id = "M14B3B2B1-36"
+source = "M14B-3b-2b-1 Repair 1"
+target = "tests/offline_fs_guard.py"
+guard = "F-01 guard: a refusal swallowed by application code still fails its test"
+kills = [
+    "tests/test_m14b3b2b1_offline_guard.py::test_negative_canary_a_swallowed_read_is_refused_and_fails_the_test",
+]
+old = '''
+    out = [f"refused (not observed by the test): {p}" for p in during] if unobserved else []
+'''
+new = '''
+    out = []
+'''
+
+[[mutant]]
+id = "M14B3B2B1-37"
+source = "M14B-3b-2b-1 Repair 1"
+target = "tests/conftest.py"
+guard = "F-01 guard: an unobserved refusal outside any test (collection) fails the session"
+kills = [
+    "tests/test_m14b3b2b1_offline_guard.py::test_an_attempt_during_collection_or_fixture_setup_fails_the_run",
+]
+old = '''
+    if fs_guard.unobserved_total():  # incl. collection-time opens outside any test (F-01)
+'''
+new = '''
+    if False:  # incl. collection-time opens outside any test (F-01)
+'''
+
+[[mutant]]
+id = "M14B3B2B1-38"
+source = "M14B-3b-2b-1 Repair 1"
+target = "tests/test_m14b3b2b1_wiring.py"
+guard = "F-01: the graph fixture binds the cluster configuration's local state, not only the repository root (original defect)"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_f01_the_graph_binds_every_local_root_to_disposable_state",
+]
+old = '''
+    monkeypatch.setattr(
+        P, "ProcessConditions", lambda: ProcessConditions(bind_scratch(synthetic_state))
+    )
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2B1-39"
+source = "M14B-3b-2b-1 Repair 1"
+target = "tests/offline_fs_guard.py"
+guard = "F-01 guard: os.open(name, dir_fd=...) is checked against the directory the descriptor names"
+kills = [
+    "tests/test_m14b3b2b1_offline_guard.py::test_hr5_relative_and_normalized_spellings_stay_inside_their_boundary",
+]
+old = '''
+                    _check("os.open(dir_fd)", os.path.join(base, name))
+'''
+new = '''
+                    pass
+'''
+
+[[mutant]]
+id = "M14B3B2B1-40"
+source = "M14B-3b-2b-1 Repair 1"
+target = "tests/offline_fs_guard.py"
+guard = "F-01 guard: a symlinked credential file never borrows a registration"
+kills = [
+    "tests/test_m14b3b2b1_offline_guard.py::test_hr10_symlink_aliases_cannot_become_an_exemption",
+]
+old = '''
+        return "a symlinked credential file (a symlink can never borrow a registration)"
+'''
+new = '''
+        return None
+'''
+
+# --- M14B-3b-2b-1 Repair 2: guard activation (F-R1) and the live selector on offline entry points
+# (N-SWITCH). A fault that leaves the guard inactive refuses every pytest session at bootstrap
+# (exit 4), which this harness rightly counts as an error, never a kill: "install() never
+# activates" is therefore covered by the Repair 2 negative controls, not by a mutant here.
+
+[[mutant]]
+id = "M14B3B2B1-41"
+source = "M14B-3b-2b-1 Repair 2"
+target = "Makefile"
+guard = "N-SWITCH: make test refuses an inherited or command-line SAFEOPS_CLUSTER_TESTS=1 before pytest starts"
+kills = [
+    "tests/test_m14b3b2b1_repair2.py::test_r2_r9_r10_make_test_refuses_the_live_selector_before_pytest_starts",
+]
+old = '''
+	@if [ "$$SAFEOPS_CLUSTER_TESTS" = 1 ]; then echo "make test: refused: SAFEOPS_CLUSTER_TESTS=1 is the live-cluster selector (make cluster-test); unset it to run the offline tests" >&2; exit 2; fi
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2B1-42"
+source = "M14B-3b-2b-1 Repair 2"
+target = "tests/offline_fs_guard.py"
+guard = "N-SWITCH: the live selector is honored only when every selected path is under tests/cluster"
+kills = [
+    "tests/test_m14b3b2b1_repair2.py::test_r2_d3_an_inherited_live_selector_refuses_every_offline_selection",
+    "tests/test_m14b3b2b1_repair2.py::test_r2_r11_r15_a_child_pytest_with_an_inherited_selector_is_refused_first",
+    "tests/test_m14b3b2b1_repair2.py::test_r2_r12_a_mutation_harness_child_cannot_inherit_the_selector",
+]
+old = '''
+        if not args or outside:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-43"
+source = "M14B-3b-2b-1 Repair 2"
+target = "tests/offline_fs_guard.py"
+guard = "N-SWITCH: a live selection is decided by the resolved path, never by string prefix"
+kills = [
+    "tests/test_m14b3b2b1_repair2.py::test_r2_d3_an_inherited_live_selector_refuses_every_offline_selection",
+]
+old = '''
+    return _inside(Path(os.path.realpath(p)), Path(os.path.realpath(LIVE_TESTS_DIR)))
+'''
+new = '''
+    return os.path.normpath(p).startswith(os.path.normpath(LIVE_TESTS_DIR))
+'''
+
+[[mutant]]
+id = "M14B3B2B1-44"
+source = "M14B-3b-2b-1 Repair 2"
+target = "tests/offline_fs_guard.py"
+guard = "F-R1: a failed installation is reported as such, never as the live selector"
+kills = [
+    "tests/test_m14b3b2b1_repair2.py::test_r2_an_inactive_offline_guard_refuses_and_names_its_recorded_cause",
+    "tests/test_m14b3b2b1_repair2.py::test_r2_r3_a_failed_installation_stops_the_run_and_says_why",
+]
+old = '''
+        return f"the guard's installation failed ({s.failure})"
+'''
+new = '''
+        return "SAFEOPS_CLUSTER_TESTS=1 was set when the guard was installed"
+'''
+
+[[mutant]]
+id = "M14B3B2B1-45"
+source = "M14B-3b-2b-1 Repair 2"
+target = "tests/offline_fs_guard.py"
+guard = "F-R1: unknown inactivity is reported as unknown, never attributed to the live selector"
+kills = [
+    "tests/test_m14b3b2b1_repair2.py::test_r2_an_inactive_offline_guard_refuses_and_names_its_recorded_cause",
+    "tests/test_m14b3b2b1_repair2.py::test_r2_r2_r5_r8_an_inactive_guard_stops_the_run_before_safeops_is_imported",
+]
+old = '''
+        "the guard is inactive for an unknown reason"
+'''
+new = '''
+        "INACTIVE (SAFEOPS_CLUSTER_TESTS=1)"
+'''
+
+[[mutant]]
+id = "M14B3B2B1-46"
+source = "M14B-3b-2b-1 Repair 2"
+target = "tests/offline_fs_guard.py"
+guard = "F-R1: an installation failure is recorded and the offline run refused with its cause"
+kills = [
+    "tests/test_m14b3b2b1_repair2.py::test_r2_r3_a_failed_installation_stops_the_run_and_says_why",
+]
+old = '''
+        s.failure = f"{type(exc).__name__}: {exc}"
+        return s
+'''
+new = '''
+        raise
+'''
+
+[[mutant]]
+id = "M14B3B2B1-47"
+source = "M14B-3b-2b-1 Repair 2"
+target = "tests/offline_fs_guard.py"
+guard = "F-R1: an inactive offline guard refuses the run at import, before conftest imports SafeOps"
+kills = [
+    "tests/test_m14b3b2b1_repair2.py::test_r2_r2_r5_r8_an_inactive_guard_stops_the_run_before_safeops_is_imported",
+    "tests/test_m14b3b2b1_repair2.py::test_r2_r3_a_failed_installation_stops_the_run_and_says_why",
+]
+old = '''
+require_offline_guard()  # F-R1: an inactive offline guard stops the run here, before SafeOps
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2B1-48"
+source = "M14B-3b-2b-1 Repair 2"
+target = "tests/conftest.py"
+guard = "N-SWITCH: pytest_configure refuses an inherited live selector before anything is collected"
+kills = [
+    "tests/test_m14b3b2b1_repair2.py::test_r2_r11_r15_a_child_pytest_with_an_inherited_selector_is_refused_first",
+    "tests/test_m14b3b2b1_repair2.py::test_r2_r12_a_mutation_harness_child_cannot_inherit_the_selector",
+]
+old = '''
+    try:
+        mode = fs_guard.decide_mode(
+            config.args, config.invocation_params.dir, os.environ, fs_guard.state()
+        )
+    except fs_guard.GuardActivationError as exc:
+        raise pytest.UsageError(str(exc)) from None
+'''
+new = '''
+    mode = "offline"
+'''
+
+[[mutant]]
+id = "M14B3B2B1-49"
+source = "M14B-3b-2b-1 Repair 2"
+target = "tests/conftest.py"
+guard = "F-R1: the terminal summary prints the guard's recorded cause, never a hard-coded one"
+kills = [
+    "tests/test_m14b3b2b1_repair2.py::test_r2_the_terminal_summary_reports_the_guards_recorded_cause",
+]
+old = '''
+    terminalreporter.write_line(fs_guard.status_line())  # the recorded cause when inactive
+'''
+new = '''
+    g = fs_guard.state()
+    terminalreporter.write_line(
+        f"filesystem guard: {'active' if g.active else 'INACTIVE (SAFEOPS_CLUSTER_TESTS=1)'};"
+        f" refusals {len(g.refusals)}, observed by canaries {g.acknowledged},"
+        f" unobserved {fs_guard.unobserved_total()}"
+    )
+'''
+
+[[mutant]]
+id = "M14B3B2B1-50"
+source = "M14B-3b-2b-1 Repair 2"
+target = "tests/test_m14b3b2b1_offline_guard.py"
+guard = "F-R1: the guard canaries carry no skip keyed on the guard's own activation state"
+kills = [
+    "tests/test_m14b3b2b1_repair2.py::test_r2_r1_r4_the_guard_canaries_carry_no_skip_and_the_activation_test_exists",
+]
+old = '''
+META = json.dumps({"issued_at": 1_800_000_000, "expires_at": 1_800_604_800, "synthetic": True})
+'''
+new = '''
+META = json.dumps({"issued_at": 1_800_000_000, "expires_at": 1_800_604_800, "synthetic": True})
+
+pytestmark = pytest.mark.skipif(
+    not fs_guard.state().active, reason="the guard is not installed in live cluster mode"
+)
+'''
+
+# --- M14B-3b-2b-1 Repair 3: live mode authorized by the actual collection (B-1, N-SYMLINK). Every
+# kill test asserts on a contained child pytest run in a fabricated tree (or on a pure predicate),
+# so each fault surfaces as an ordinary assertion failure in the parent; the parent session itself
+# is offline and unaffected by every mutant here.
+
+[[mutant]]
+id = "M14B3B2B1-51"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/offline_fs_guard.py"
+guard = "B-1: the FINAL collected-item authorization refuses an item outside tests/cluster even after every earlier check passed"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_09_an_item_added_after_the_early_checks_is_refused_by_the_final_check",
+    "tests/test_m14b3b2b1_repair3.py::test_r3_only_a_complete_clean_inside_collection_relaxes_the_guard",
+]
+old = '''
+    for path in paths:
+        reason = _live_location(path, LIVE_TESTS_DIR, directory=False)
+        if reason is not None:
+            _refuse_live(s, f"the collected item {reason}")
+    s.live_items = len(paths)
+'''
+new = '''
+    s.live_items = len(paths)
+'''
+
+[[mutant]]
+id = "M14B3B2B1-52"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/offline_fs_guard.py"
+guard = "N-SYMLINK: a live origin is authorized by its resolved real ancestry (directory identity), never by lexical containment"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_symlink_and_prefix_matrix",
+    "tests/test_m14b3b2b1_repair3.py::test_r3_04_05_06_08_a_symlink_escape_fails_the_whole_live_run",
+]
+old = '''
+    if _ancestry_contains(real, root_ident):
+'''
+new = '''
+    if os.path.abspath(os.fspath(path)).startswith(os.fspath(root)):
+'''
+
+[[mutant]]
+id = "M14B3B2B1-53"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/offline_fs_guard.py"
+guard = "B-1: --pyargs is refused with the live selector before pytest resolves or imports anything"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_02_b1_pyargs_from_tests_cluster_is_refused_before_import",
+    "tests/test_m14b3b2b1_repair3.py::test_r3_offline_runs_are_untouched_by_the_live_checks",
+]
+old = '''
+    if pyargs and environ.get(LIVE_SELECTOR) == "1":
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-54"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/conftest.py"
+guard = "B-1: the selector only requests live mode; the guard is not relaxed before the collection is authorized"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_07_18_20_a_cluster_only_selection_is_authorized_after_collection",
+    "tests/test_m14b3b2b1_repair3.py::test_r3_20_the_same_read_during_collection_is_refused_and_refuses_the_run",
+]
+old = '''
+    fs_guard.state().mode = fs_guard.LIVE_REQUESTED if mode == "live" else mode
+'''
+new = '''
+    fs_guard.state().mode = mode
+'''
+
+[[mutant]]
+id = "M14B3B2B1-55"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/offline_fs_guard.py"
+guard = "B-1: a refused or unauthorized live run never reports an authorized live summary"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_04_05_06_08_a_symlink_escape_fails_the_whole_live_run",
+    "tests/test_m14b3b2b1_repair3.py::test_r3_only_a_complete_clean_inside_collection_relaxes_the_guard",
+]
+old = '''
+        line += f"; live cluster selection requested, NOT authorized ({why})"
+'''
+new = '''
+        line += "; live cluster selection authorized after collection: tests/cluster only"
+'''
+
+[[mutant]]
+id = "M14B3B2B1-56"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/conftest.py"
+guard = "N-SYMLINK: every collector is checked before it collects, so an escaping test module is refused before its import"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_04_05_06_08_a_symlink_escape_fails_the_whole_live_run",
+]
+old = '''
+        _live_check(  # before collector.collect(): a module collector imports its module there
+'''
+new = '''
+        return
+        _live_check(  # before collector.collect(): a module collector imports its module there
+'''
+
+[[mutant]]
+id = "M14B3B2B1-57"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/conftest.py"
+guard = "N-SYMLINK: a child directory of tests/cluster is checked before its collector (and conftest) exist"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_04_05_06_08_a_symlink_escape_fails_the_whole_live_run",
+]
+old = '''
+        _live_check(fs_guard.check_live_child_directory, path, parent.path)  # before its conftest
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2B1-58"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/offline_fs_guard.py"
+guard = "B-1: a credential open the guard refused during collection prevents live authorization"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_20_the_same_read_during_collection_is_refused_and_refuses_the_run",
+    "tests/test_m14b3b2b1_repair3.py::test_r3_only_a_complete_clean_inside_collection_relaxes_the_guard",
+]
+old = '''
+    if s.refusals:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-59"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/offline_fs_guard.py"
+guard = "B-1: an empty collection authorizes nothing"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_19_a_failed_or_empty_collection_authorizes_nothing",
+    "tests/test_m14b3b2b1_repair3.py::test_r3_only_a_complete_clean_inside_collection_relaxes_the_guard",
+]
+old = '''
+    if not paths:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-60"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/offline_fs_guard.py"
+guard = "B-1: a collection with errors authorizes nothing (also with --continue-on-collection-errors)"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_19_a_failed_or_empty_collection_authorizes_nothing",
+    "tests/test_m14b3b2b1_repair3.py::test_r3_only_a_complete_clean_inside_collection_relaxes_the_guard",
+]
+old = '''
+    if collection_errors:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-61"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/offline_fs_guard.py"
+guard = "B-1: the guard is installed and enforcing in a live-selector process too, from conftest's import"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_03_an_import_time_read_under_a_requested_live_run_is_refused",
+    "tests/test_m14b3b2b1_repair3.py::test_r3_07_18_20_a_cluster_only_selection_is_authorized_after_collection",
+]
+old = '''
+    s.live_selector = os.environ.get(LIVE_SELECTOR) == "1"
+'''
+new = '''
+    s.live_selector = os.environ.get(LIVE_SELECTOR) == "1"
+    if s.live_selector:
+        return s
+'''
+
+[[mutant]]
+id = "M14B3B2B1-62"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/conftest.py"
+guard = "B-1: no test runs under the live selector unless the final authorization admitted the run"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_the_runtestloop_gate_refuses_any_unauthorized_live_run",
+]
+old = '''
+        _live_check(fs_guard.require_live_authorized)
+'''
+new = '''
+        return None
+'''
+
+[[mutant]]
+id = "M14B3B2B1-63"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/offline_fs_guard.py"
+guard = "B-1: the guard relaxes only in the authorized live state, never merely because the selector is set"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_03_an_import_time_read_under_a_requested_live_run_is_refused",
+    "tests/test_m14b3b2b1_repair3.py::test_r3_20_the_same_read_during_collection_is_refused_and_refuses_the_run",
+]
+old = '''
+    return getattr(s, "live_selector", False) and getattr(s, "mode", None) == LIVE_AUTHORIZED
+'''
+new = '''
+    return getattr(s, "live_selector", False)
+'''
+
+[[mutant]]
+id = "M14B3B2B1-64"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/offline_fs_guard.py"
+guard = "N-SYMLINK: an item is inside tests/cluster only through a proper ancestor; the item itself is never compared with the directory"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_symlink_and_prefix_matrix",
+]
+old = '''
+    p = os.path.dirname(real)
+    while True:
+'''
+new = '''
+    p = real
+    while True:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-65"
+source = "M14B-3b-2b-1 Repair 3"
+target = "tests/conftest.py"
+guard = "B-1: the live collection checks are a registered plugin, so they see every collector whatever conftest dispatch covers"
+kills = [
+    "tests/test_m14b3b2b1_repair3.py::test_r3_the_live_authorization_plugin_is_registered_for_every_run",
+    "tests/test_m14b3b2b1_repair3.py::test_r3_07_18_20_a_cluster_only_selection_is_authorized_after_collection",
+]
+old = '''
+    config.pluginmanager.register(_LiveCollectionAuthorization(), "safeops-live-authorization")
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2B1-66"
+source = "M14B-3b-2b-1 Repair 4"
+target = "Makefile"
+guard = "RV3-B1: make test requests the guard plugin explicitly, so replaced configuration addopts cannot drop it"
+kills = [
+    "tests/test_m14b3b2b1_repair4.py::test_r4_02_make_test_requests_the_guard_plugin_explicitly",
+    "tests/test_m14b3b2b1_repair2.py::test_r2_r9_r10_make_test_refuses_the_live_selector_before_pytest_starts",
+]
+old = '''
+	$(UV) run pytest -p offline_fs_guard
+'''
+new = '''
+	$(UV) run pytest
+'''
+
+[[mutant]]
+id = "M14B3B2B1-67"
+source = "M14B-3b-2b-1 Repair 4"
+target = "tests/offline_fs_guard.py"
+guard = "RV3-B1: a missing or indeterminate component refuses the run; it never proceeds"
+kills = [
+    "tests/test_m14b3b2b1_repair4.py::test_r4_06_07_09_conftest_disable_routes_refuse_before_any_import",
+    "tests/test_m14b3b2b1_repair4.py::test_r4_14b_indeterminate_component_state_fails_closed",
+]
+old = '''
+    problem = component_problem(pluginmanager, s)
+    if first is None and problem is None:
+        return
+'''
+new = '''
+    problem = component_problem(pluginmanager, s)
+    if first is None:
+        return
+'''
+
+[[mutant]]
+id = "M14B3B2B1-68"
+source = "M14B-3b-2b-1 Repair 4"
+target = "tests/offline_fs_guard.py"
+guard = "RV3-B1: the guard plugin refuses at configure when tests/conftest.py did not load"
+kills = [
+    "tests/test_m14b3b2b1_repair4.py::test_r4_06_07_09_conftest_disable_routes_refuse_before_any_import",
+    "tests/test_m14b3b2b1_repair4.py::test_r4_11_the_plugin_without_conftest_refuses",
+]
+old = '''
+    require_components(config.pluginmanager, "configure (guard plugin)")
+'''
+new = '''
+    return None
+'''
+
+[[mutant]]
+id = "M14B3B2B1-69"
+source = "M14B-3b-2b-1 Repair 4"
+target = "tests/conftest.py"
+guard = "RV3-B1: conftest refuses unless the guard plugin is registered as the module it imported"
+kills = [
+    "tests/test_m14b3b2b1_repair4.py::test_r4_12_conftest_without_the_guard_plugin_refuses",
+]
+old = '''
+    if config.pluginmanager.get_plugin(fs_guard.PLUGIN_NAME) is not fs_guard:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-70"
+source = "M14B-3b-2b-1 Repair 4"
+target = "tests/conftest.py"
+guard = "RV3-B1/RV3-NB3: conftest refuses when safeops-live-authorization did not register (a blocked name)"
+kills = [
+    "tests/test_m14b3b2b1_repair4.py::test_r4_13_conftest_without_the_live_authorization_plugin_refuses",
+]
+old = '''
+    if type(config.pluginmanager.get_plugin(fs_guard.LIVE_PLUGIN_NAME)) is not (
+        _LiveCollectionAuthorization
+    ):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-71"
+source = "M14B-3b-2b-1 Repair 4"
+target = "tests/offline_fs_guard.py"
+guard = "RV3-B1: exactly one module object owns the guard; a second copy refuses at its import"
+kills = [
+    "tests/test_m14b3b2b1_repair4.py::test_r4_05b_a_second_copy_of_the_guard_module_refuses_before_installing",
+]
+old = '''
+    if owner is not module:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-72"
+source = "M14B-3b-2b-1 Repair 4"
+target = "tests/offline_fs_guard.py"
+guard = "RV3-B1: exactly one audit-hook installation; any other count is indeterminate"
+kills = [
+    "tests/test_m14b3b2b1_repair4.py::test_r4_14_a_component_broken_after_conftest_checked_refuses_before_import",
+    "tests/test_m14b3b2b1_repair4.py::test_r4_14b_indeterminate_component_state_fails_closed",
+]
+old = ''' or installs != 1:
+'''
+new = ''' or installs is None:
+'''
+
+[[mutant]]
+id = "M14B3B2B1-73"
+source = "M14B-3b-2b-1 Repair 4"
+target = "tests/conftest.py"
+guard = "RV3-B1: the authorization plugin re-checks every component before the first collector collects"
+kills = [
+    "tests/test_m14b3b2b1_repair4.py::test_r4_14_a_component_broken_after_conftest_checked_refuses_before_import",
+]
+old = '''
+            self._require_components(collector, "collection start (safeops-live-authorization)")
+'''
+new = '''
+            pass
+'''
+
+[[mutant]]
+id = "M14B3B2B1-74"
+source = "M14B-3b-2b-1 Repair 4"
+target = "tests/conftest.py"
+guard = "RV3-B1: conftest re-checks the guard's activation at its import, before SafeOps is imported"
+kills = [
+    "tests/test_m14b3b2b1_repair2.py::test_r2_r2_r5_r8_an_inactive_guard_stops_the_run_before_safeops_is_imported",
+]
+old = '''
+fs_guard.require_offline_guard()
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2B1-75"
+source = "M14B-3b-2b-1 Repair 4"
+target = "tests/conftest.py"
+guard = "RV3-B1: the authorization plugin refuses when a required component is absent or indeterminate"
+kills = [
+    "tests/test_m14b3b2b1_repair4.py::test_r4_14_a_component_broken_after_conftest_checked_refuses_before_import",
+]
+old = '''
+        pm = node.config.pluginmanager
+'''
+new = '''
+        return
+        pm = node.config.pluginmanager
+'''

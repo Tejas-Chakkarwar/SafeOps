@@ -203,7 +203,6 @@ def test_b3b2a_leaves_runner_cli_replay_and_the_b1_schema_unchanged() -> None:
     assert (
         _git_diff_names(
             "safeops/experiment/runner.py",
-            "safeops/cli.py",
             "safeops/experiment/replay.py",
             "safeops/experiment/campaign/manifest.py",
             "safeops/experiment/campaign/state.py",
@@ -287,9 +286,12 @@ def test_the_campaign_never_imports_replay_or_the_command_line() -> None:
         assert not any(n == "safeops.cli" or n.startswith("safeops.cli.") for n in names), path
 
 
-def test_no_campaign_command_line_exists_yet() -> None:
+def test_the_campaign_command_line_is_b3b2b1s_and_never_closes_here() -> None:
+    """B3b-2a shipped no command; M14B-3b-2b-1's CLI exists, and its close and population are
+    fail-closed stubs (M14B-3b-2b-2), never a Phase-A-only close."""
     text = (REPO / "safeops/cli.py").read_text()
-    assert "campaign" not in text.lower() or "safeops campaign" not in text
+    assert 'app.add_typer(campaign_app, name="campaign")' in text
+    assert "phase_a_closed" not in text and "CAMPAIGN_CLOSED" not in text
 
 
 def test_the_phase_a_orchestration_never_reserves_do_nothing_or_closes() -> None:

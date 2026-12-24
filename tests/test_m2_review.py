@@ -14,6 +14,7 @@ from email.message import Message
 from pathlib import Path
 
 import pytest
+from offline_fs_guard import claim_synthetic_state
 
 from safeops.cluster import (
     REPO_ROOT,
@@ -219,7 +220,7 @@ def test_harness_kubeconfig_is_private_from_creation(tmp_path) -> None:
     from safeops.bootstrap import issue_harness_credential
 
     cfg = _cfg(tmp_path)
-    cfg.kubeconfig_path.parent.mkdir(parents=True)
+    claim_synthetic_state(cfg.kubeconfig_path.parent, owner=tmp_path)  # F-01 guard: exact root
     cfg.kubeconfig_path.write_text(
         json.dumps(
             {"clusters": [{"name": cfg.kube_context, "cluster": {"server": "https://127.0.0.1:1"}}]}
