@@ -385,7 +385,63 @@ def qualify(
 ) -> Outcome:
     svc = prod.qualification(families, replay_integrity)
     if svc.qdir is not None:
-        gate = _qualification_gate(svc.recover())
+        loaded = svc.recover()
+        s = loaded.state
+        pending = s.pending()
+        if (
+            pending is not None
+            and pending.stage is q.QStage.RESERVED  # no admission event
+            and s.closed is None
+            and s.terminated_by is None
+            and not s.stopped()  # a STOP is reviewed first, never skipped (A15.2)
+        ):
+            # QRRF1-R2: abandon the never-admitted reservation from durable state only, as its
+            # own N-8 operation that re-reads the manifest under its locks, then stop for the
+            # operator. Nothing live runs in this invocation.
+            from safeops.experiment.campaign.manifest import Accounting
+            from safeops.experiment.campaign.oplock import qualification_operation
+
+            reserved = pending.attempt_id
+
+            @qualification_operation  # N-8: the campaign lock, then the qualification lock
+            def abandon_reserved(service) -> q.Loaded:
+                current = service.load()
+                c = current.state
+                p = c.pending()
+                if (
+                    p is None
+                    or p.attempt_id != reserved
+                    or p.stage is not q.QStage.RESERVED
+                    or c.closed is not None
+                    or c.terminated_by is not None
+                    or c.stopped()
+                ):
+                    raise q.QualificationRefused(
+                        f"the pending qualification reservation {reserved} changed before it"
+                        " could be abandoned; nothing written: run `safeops campaign qualify`"
+                        " again"
+                    )
+                return q.abandon(current, at=_now())
+
+            after = abandon_reserved(svc).state
+            unreconciled = [
+                aid
+                for aid in after.order
+                if after.attempts[aid].accounting is Accounting.UNRECONCILED
+            ]
+            return Outcome(
+                Code.OPERATOR,
+                (
+                    f"abandoned qualification reservation {reserved}: it was never admitted, so it"
+                    " is not an attempt (A3, A18.5); nothing else was recorded and nothing live"
+                    " ran",
+                    "UNRECONCILED qualification attempts: " + (", ".join(unreconciled) or "none"),
+                    "next: reconcile any UNRECONCILED qualification attempt (`safeops campaign"
+                    " reconcile --manifest qualification`), then run `safeops campaign qualify`"
+                    " again",
+                ),
+            )
+        gate = _qualification_gate(loaded)
         if gate is not None:
             return gate
     # 1. refresh/bootstrap. A refusal raised by the refresh itself (a held lock, an open campaign,
@@ -513,11 +569,11 @@ def reconcile(
     reference: str,
 ) -> Outcome:
     """One provider-side reconciliation of one UNRECONCILED attempt (A19.4): B3a's write-once
-    evidence, then its accounting, through the service's own locked operation. A Phase-A
-    reconciliation never leaves evidence without its event (RV-F1, owner ruling): a refusal
-    writes nothing (12); evidence retained without its event (a crash) is completed by repeating
-    the same input; a differing input is OPERATOR 14 and corrupt or unverifiable retained
-    evidence INTEGRITY 16, both with nothing written."""
+    evidence, then its accounting, through the service's own locked operation. Neither manifest's
+    reconciliation leaves evidence without its event (RV-F1 for Phase A, QR-RV1 for the
+    qualification; owner rulings): a refusal writes nothing (12); evidence retained without its
+    event (a crash) is completed by repeating the same input; a differing input is OPERATOR 14
+    and corrupt or unverifiable retained evidence INTEGRITY 16, both with nothing written."""
     role = (
         rc.ReconciliationRole.QUALIFICATION
         if manifest == "qualification"
@@ -535,18 +591,18 @@ def reconcile(
         recorded_at=_now(),
     )
     rc.check(rec.document())  # its own shape first; error messages never quote values
-    if manifest == "qualification":
-        svc = prod.qualification(families, replay_integrity)
-        if svc.qdir is None:
-            return Outcome(Code.REFUSED, ("no qualification exists under the present freeze",))
-        svc.reconcile(rec)
-    else:
-        try:
+    try:
+        if manifest == "qualification":
+            svc = prod.qualification(families, replay_integrity)
+            if svc.qdir is None:
+                return Outcome(Code.REFUSED, ("no qualification exists under the present freeze",))
+            svc.reconcile(rec)
+        else:
             prod.phase_a().reconcile(rec)
-        except rc.RetainedReconciliationMismatch as exc:
-            return Outcome(Code.OPERATOR, (str(exc),))
-        except rc.RetainedReconciliationUnverifiable as exc:
-            return Outcome(Code.INTEGRITY, (str(exc),))
+    except rc.RetainedReconciliationMismatch as exc:
+        return Outcome(Code.OPERATOR, (str(exc),))
+    except rc.RetainedReconciliationUnverifiable as exc:
+        return Outcome(Code.INTEGRITY, (str(exc),))
     return Outcome(
         Code.OK, (f"{manifest} attempt {attempt_id}: {rec.result.value} reconciliation recorded",)
     )

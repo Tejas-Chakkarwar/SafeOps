@@ -156,6 +156,9 @@ def test_reconciliation_changed_only_by_the_owner_authorized_f_rc1_and_rv_f1_cod
     assert earlier.stdout == base
     assert _changed(RECONCILIATION) == {
         "reconcile_campaign",
+        # M14B-4a (QR-RV1 owner ruling): the qualification path; pinned against bf3bf45 by
+        # tests/test_m14b4a_qr_rv1.py::test_qr_rv1_changes_only_the_authorized_code
+        "reconcile_qualification",
         "_input",
         "_retained_for_retry",
         "RetainedReconciliationMismatch",
@@ -171,7 +174,14 @@ def test_reconciliation_changed_only_by_the_owner_authorized_f_rc1_and_rv_f1_cod
 def test_commands_changed_only_in_reconcile_and_the_phase_a_complete_text() -> None:
     """RV-F1 changes commands.reconcile only; the status text change is the earlier, recorded
     PHASE_A_COMPLETE correction."""
-    assert _changed(COMMANDS) == {"reconcile", "_EXIT_TEXT"}
+    assert _changed(COMMANDS) == {
+        "reconcile",
+        "_EXIT_TEXT",
+        # M14B-4a-1 (QRRF1-R2 owner ruling): qualify abandons a never-admitted reservation;
+        # pinned against bf3bf45 by
+        # tests/test_m14b4a_qr_rv1.py::test_qr_rv1_changes_only_the_authorized_code
+        "qualify",
+    }
 
 
 def _function_source(text: str, name: str) -> str:

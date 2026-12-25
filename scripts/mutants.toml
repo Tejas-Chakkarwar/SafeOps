@@ -19299,24 +19299,26 @@ kills = [
     "tests/test_m14b3a_journal_identity.py::test_no_accounting_event_without_its_retained_evidence",
 ]
 old = '''
-    retain(loaded.qdir / q.RECONCILIATIONS_DIR, rec)
+    if stored is None:
+        retain(directory, effective)
     return q.record_accounting(
         loaded,
-        attempt_id=rec.attempt_id,
-        accounting=rec.accounting,
-        cost_usd=rec.amount_usd,
-        at=rec.recorded_at,
+        attempt_id=effective.attempt_id,
+        accounting=effective.accounting,
+        cost_usd=effective.amount_usd,
+        at=effective.recorded_at,
     )
 '''
 new = '''
     out = q.record_accounting(
         loaded,
-        attempt_id=rec.attempt_id,
-        accounting=rec.accounting,
-        cost_usd=rec.amount_usd,
-        at=rec.recorded_at,
+        attempt_id=effective.attempt_id,
+        accounting=effective.accounting,
+        cost_usd=effective.amount_usd,
+        at=effective.recorded_at,
     )
-    retain(loaded.qdir / q.RECONCILIATIONS_DIR, rec)
+    if stored is None:
+        retain(directory, effective)
     return out
 '''
 
@@ -23880,12 +23882,14 @@ kills = [
 ]
 old = '''
     effective = rec if stored is None else stored
+    _not_below_partial(effective, r.cost_usd)
 '''
 new = '''
     effective = rec if stored is None else stored
     if stored is None:
         retain(directory, effective)
         stored = effective
+    _not_below_partial(effective, r.cost_usd)
 '''
 
 [[mutant]]
@@ -23961,10 +23965,10 @@ kills = [
     "tests/test_m14b3b2b2_matrix.py::test_cl17_a_retry_with_a_different_input_is_refused_14_writing_nothing",
 ]
 old = '''
-            return Outcome(Code.OPERATOR, (str(exc),))
+        return Outcome(Code.OPERATOR, (str(exc),))
 '''
 new = '''
-            return Outcome(Code.REFUSED, (str(exc),))
+        return Outcome(Code.REFUSED, (str(exc),))
 '''
 
 [[mutant]]
@@ -23976,10 +23980,10 @@ kills = [
     "tests/test_m14b3b2b2_matrix.py::test_cl16_corrupted_retained_evidence_is_refused_16_writing_nothing",
 ]
 old = '''
-            return Outcome(Code.INTEGRITY, (str(exc),))
+        return Outcome(Code.INTEGRITY, (str(exc),))
 '''
 new = '''
-            return Outcome(Code.REFUSED, (str(exc),))
+        return Outcome(Code.REFUSED, (str(exc),))
 '''
 
 [[mutant]]
@@ -23993,11 +23997,11 @@ kills = [
 old = '''
     if stored is None:
         retain(directory, effective)
-'''
+    raw = append(Path(manifest_path)'''
 new = '''
     if False:
         retain(directory, effective)
-'''
+    raw = append(Path(manifest_path)'''
 
 [[mutant]]
 id = "M14B3B2B2-43"
@@ -24009,9 +24013,11 @@ kills = [
 ]
 old = '''
     effective = rec if stored is None else stored
+    _not_below_partial(effective, r.cost_usd)
 '''
 new = '''
     effective = rec
+    _not_below_partial(effective, r.cost_usd)
 '''
 
 [[mutant]]
@@ -24027,4 +24033,303 @@ old = '''
 '''
 new = '''
     pass
+'''
+
+[[mutant]]
+id = "M14B4A-1"
+source = "M14B-4a QR-RV1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "QR-RV1 (a): the qualification fold dry run precedes any evidence"
+kills = [
+    "tests/test_m14b4a_qr_rv1.py::test_a_fold_refusal_refuses_12_before_any_evidence_is_retained[reconciled]",
+]
+old = '''
+        q.load(loaded.raw + serialize_event(event))
+'''
+new = '''
+        pass
+'''
+
+[[mutant]]
+id = "M14B4A-2"
+source = "M14B-4a QR-RV1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "QR-RV1 (a): no evidence is retained before the qualification fold accepts the event"
+kills = [
+    "tests/test_m14b4a_qr_rv1.py::test_a_fold_refusal_refuses_12_before_any_evidence_is_retained[unresolved]",
+]
+old = '''
+    try:  # QR-RV1 (a): the qualification fold of exactly the bytes the append will publish
+'''
+new = '''
+    if stored is None:
+        retain(directory, effective)
+        stored = effective
+    try:  # QR-RV1 (a): the qualification fold of exactly the bytes the append will publish
+'''
+
+[[mutant]]
+id = "M14B4A-3"
+source = "M14B-4a QR-RV1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "QR-RV1: a qualification fold refusal is ReconciliationError (12), nothing written"
+kills = [
+    "tests/test_m14b4a_qr_rv1.py::test_a_fold_refusal_refuses_12_before_any_evidence_is_retained[reconciled]",
+]
+old = '''
+        raise ReconciliationError(
+            f"the qualification fold refuses'''
+new = '''
+        raise
+        raise ReconciliationError(
+            f"the qualification fold refuses'''
+
+[[mutant]]
+id = "M14B4A-4"
+source = "M14B-4a QR-RV1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "QR-RV1: the qualification path verifies retained evidence before anything else (14/16)"
+kills = [
+    "tests/test_m14b4a_qr_rv1.py::test_a_retry_whose_input_differs_from_the_stored_evidence_is_refused_14[amount]",
+]
+old = '''
+    stored = _retained_for_retry(directory, rec)
+    effective = rec if stored is None else stored
+    _not_below_partial(effective, attempt.cost_usd)
+'''
+new = '''
+    stored = None
+    effective = rec
+    _not_below_partial(effective, attempt.cost_usd)
+'''
+
+[[mutant]]
+id = "M14B4A-5"
+source = "M14B-4a QR-RV1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "QR-RV1: the retry completes from the stored evidence, not the new input"
+kills = [
+    "tests/test_m14b4a_qr_rv1.py::test_a_cli_retry_after_a_crash_completes_the_event_from_the_stored_evidence[reconciled]",
+]
+old = '''
+    effective = rec if stored is None else stored
+    _not_below_partial(effective, attempt.cost_usd)
+'''
+new = '''
+    effective = rec
+    _not_below_partial(effective, attempt.cost_usd)
+'''
+
+[[mutant]]
+id = "M14B4A-6"
+source = "M14B-4a QR-RV1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "QR-RV1: the completed event carries the stored evidence's recorded_at, never a new stamp"
+kills = [
+    "tests/test_m14b4a_qr_rv1.py::test_a_cli_retry_after_a_crash_completes_the_event_from_the_stored_evidence[unresolved]",
+]
+old = '''
+        at=effective.recorded_at,
+    )
+'''
+new = '''
+        at=rec.recorded_at,
+    )
+'''
+
+[[mutant]]
+id = "M14B4A-7"
+source = "M14B-4a QR-RV1 owner ruling"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "QR-RV1: the qualification branch maps retained-evidence refusals to 14/16"
+kills = [
+    "tests/test_m14b4a_qr_rv1.py::test_corrupted_or_unverifiable_stored_evidence_is_refused_16[garbage]",
+]
+old = '''
+    try:
+        if manifest == "qualification":
+'''
+new = '''
+    if manifest == "qualification":
+        svc = prod.qualification(families, replay_integrity)
+        if svc.qdir is None:
+            return Outcome(Code.REFUSED, ("no qualification exists under the present freeze",))
+        svc.reconcile(rec)
+        return Outcome(Code.OK, ("qualification reconciliation recorded",))
+    try:
+        if manifest == "qualification":
+'''
+
+[[mutant]]
+id = "M14B4A-8"
+source = "M14B-4a-1 QRR-F1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "QRR-F1: no qualification reconciliation while another qualification attempt is pending"
+kills = [
+    "tests/test_m14b4a_qr_rv1.py::test_qr_c7_a_reconciliation_while_another_attempt_is_pending_is_refused_12_writing_nothing[reconciled]",
+]
+old = '''
+    if pending is not None and pending.attempt_id != effective.attempt_id:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A-9"
+source = "M14B-4a-1 QRR-F1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "QRR-F1: unverifiable stored evidence (16) and a differing input (14) are reported before the pending refusal (12)"
+kills = [
+    "tests/test_m14b4a_qr_rv1.py::test_qr_c12_unverifiable_stored_evidence_is_still_16_while_another_attempt_is_pending[garbage]",
+]
+old = '''
+    stored = _retained_for_retry(directory, rec)
+    effective = rec if stored is None else stored
+    _not_below_partial(effective, attempt.cost_usd)
+    pending = loaded.state.pending()
+'''
+new = '''
+    pending = loaded.state.pending()
+    if pending is not None and pending.attempt_id != rec.attempt_id:
+        raise ReconciliationError("pending")
+    stored = _retained_for_retry(directory, rec)
+    effective = rec if stored is None else stored
+    _not_below_partial(effective, attempt.cost_usd)
+    pending = loaded.state.pending()
+'''
+
+[[mutant]]
+id = "M14B4A-10"
+source = "M14B-4a-1 QRR-F1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "QRR-F1: the pending refusal precedes retaining any evidence"
+kills = [
+    "tests/test_m14b4a_qr_rv1.py::test_qr_c7_a_reconciliation_while_another_attempt_is_pending_is_refused_12_writing_nothing[unresolved]",
+]
+old = '''
+    pending = loaded.state.pending()
+    if pending is not None and pending.attempt_id != effective.attempt_id:
+'''
+new = '''
+    if stored is None:
+        retain(directory, effective)
+        stored = effective
+    pending = loaded.state.pending()
+    if pending is not None and pending.attempt_id != effective.attempt_id:
+'''
+
+[[mutant]]
+id = "M14B4A-11"
+source = "M14B-4a-1 QRRF1-R2 owner ruling"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "QRRF1-R2: qualify abandons a pending never-admitted (RESERVED) qualification reservation"
+kills = [
+    "tests/test_m14b4a_qrrf1r2.py::test_qra_s1_full_sequence_abandon_14_then_reconcile_then_qualify_follows_qr_n1",
+    "tests/test_m14b4a_qrrf1r2.py::test_qra_s2_with_a_reconciled_the_reservation_is_abandoned_the_same_way",
+]
+old = '''
+            and pending.stage is q.QStage.RESERVED  # no admission event
+'''
+new = '''
+            and False  # no admission event
+'''
+
+[[mutant]]
+id = "M14B4A-12"
+source = "M14B-4a-1 QRRF1-R2 owner ruling"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "QRRF1-R2: the abandoning invocation never continues into live work (the refresh)"
+kills = [
+    "tests/test_m14b4a_qrrf1r2.py::test_qra_s1_full_sequence_abandon_14_then_reconcile_then_qualify_follows_qr_n1",
+    "tests/test_m14b4a_qrrf1r2.py::test_qra_s2_with_a_reconciled_the_reservation_is_abandoned_the_same_way",
+]
+old = '''
+            after = abandon_reserved(svc).state
+'''
+new = '''
+            after = abandon_reserved(svc).state
+            prod.refresh().run()
+'''
+
+[[mutant]]
+id = "M14B4A-13"
+source = "M14B-4a-1 QRRF1-R2 owner ruling"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "QRRF1-R2 / N-8: the abandon holds the campaign lock, then the qualification lock"
+kills = [
+    "tests/test_m14b4a_qrrf1r2.py::test_qra_s3_the_abandon_runs_under_the_campaign_then_the_qualification_lock",
+]
+old = '''
+            @qualification_operation  # N-8: the campaign lock, then the qualification lock
+'''
+new = '''
+            # (mutant: no lock)
+'''
+
+[[mutant]]
+id = "M14B4A-14"
+source = "M14B-4a-1 QRRF1-R2 owner ruling"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "QRRF1-R2 / N-8: under its locks the abandon re-reads and abandons only the reservation it found"
+kills = [
+    "tests/test_m14b4a_qrrf1r2.py::test_qra_c4_a_reservation_changed_before_the_locked_abandon_is_never_abandoned",
+]
+old = '''
+                    or p.attempt_id != reserved
+'''
+new = '''
+                    or False
+'''
+
+[[mutant]]
+id = "M14B4A-15"
+source = "M14B-4a-1 QRRF1-R2 owner ruling"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "QRRF1-R2: the abandonment exits OPERATOR 14"
+kills = [
+    "tests/test_m14b4a_qrrf1r2.py::test_qra_s1_full_sequence_abandon_14_then_reconcile_then_qualify_follows_qr_n1",
+    "tests/test_m14b4a_qrrf1r2.py::test_qra_s2_with_a_reconciled_the_reservation_is_abandoned_the_same_way",
+]
+old = '''
+            return Outcome(
+                Code.OPERATOR,
+                (
+                    f"abandoned qualification reservation {reserved}: it was never admitted, so it"
+'''
+new = '''
+            return Outcome(
+                Code.STOP,
+                (
+                    f"abandoned qualification reservation {reserved}: it was never admitted, so it"
+'''
+
+[[mutant]]
+id = "M14B4A-16"
+source = "M14B-4a-1 QRRF1-R2 owner ruling"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "QRRF1-R2: a retained STOP beside the reservation is reported (13) and reviewed first"
+kills = [
+    "tests/test_m14b4a_qrrf1r2.py::test_qra_c6_a_stop_held_beside_the_reservation_is_reviewed_first_then_b_is_abandoned",
+]
+old = '''
+            and not s.stopped()  # a STOP is reviewed first, never skipped (A15.2)
+'''
+new = '''
+            and True  # a STOP is reviewed first, never skipped (A15.2)
+'''
+
+[[mutant]]
+id = "M14B4A-17"
+source = "M14B-4a-1 QRRF1-R2 owner ruling"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "QRRF1-R2: the operator text names exactly the UNRECONCILED attempts"
+kills = [
+    "tests/test_m14b4a_qrrf1r2.py::test_qra_s2_with_a_reconciled_the_reservation_is_abandoned_the_same_way",
+]
+old = '''
+                if after.attempts[aid].accounting is Accounting.UNRECONCILED
+'''
+new = '''
+                if True
 '''

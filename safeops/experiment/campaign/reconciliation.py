@@ -85,14 +85,15 @@ class ReconciliationError(ValueError):
 
 
 class RetainedReconciliationMismatch(Exception):
-    """RV-F1 (owner ruling): evidence of this attempt is retained without its accounting event and
-    the operator's input differs from it. Operator action (exit 14); nothing is written. Not a
-    ReconciliationError, so no caller reports it as a plain refusal."""
+    """RV-F1 and QR-RV1 (owner rulings): evidence of this attempt is retained without its
+    accounting event and the operator's input differs from it. Operator action (exit 14);
+    nothing is written. Not a ReconciliationError, so no caller reports it as a plain refusal."""
 
 
 class RetainedReconciliationUnverifiable(Exception):
-    """RV-F1 (owner ruling): evidence of this attempt is retained without its accounting event but
-    is corrupt or cannot be verified. Integrity (exit 16); nothing is written."""
+    """RV-F1 and QR-RV1 (owner rulings): evidence of this attempt is retained without its
+    accounting event but is corrupt or cannot be verified. Integrity (exit 16); nothing is
+    written."""
 
 
 class ReconciliationRole(StrEnum):
@@ -224,21 +225,64 @@ def _not_below_partial(rec: Reconciliation, partial: str | None) -> None:
 
 def reconcile_qualification(loaded: q.Loaded, rec: Reconciliation) -> q.Loaded:
     """Reconcile one UNRECONCILED qualification attempt: evidence first, then its accounting
-    event (A19.4). A crash between the two leaves the evidence and the attempt UNRECONCILED;
-    repeating the same reconciliation completes it."""
+    event (A19.4).
+
+    QR-RV1 (owner ruling, M14B-4): the RV-F1 behaviour on the qualification manifest. (a) Before
+    any evidence is retained, the qualification manifest's own fold (the fold that event is
+    appended to) must accept the event appended to `loaded.raw`; otherwise ReconciliationError,
+    nothing written. (b) Evidence already retained for this attempt without its event (a crash
+    between the two) is verified and, when it equals the input except `recorded_at`, completes:
+    the event is built from the stored evidence (its own `recorded_at`), after the same check
+    (a). A differing input is RetainedReconciliationMismatch, a corrupt or unverifiable document
+    RetainedReconciliationUnverifiable; both write nothing. The caller holds the campaign lock
+    and then the qualification lock (QualificationService.reconcile, N-8) throughout.
+
+    QRR-F1 (owner ruling, M14B-4a-1): while another qualification attempt is pending, the
+    reconciliation is refused (ReconciliationError, 12) before any evidence is retained or any
+    event appended, matching the campaign fold's pending-reservation rule; the qualification fold
+    itself is unchanged. A differing input (14) or unverifiable stored evidence (16) is still
+    reported first."""
     if rec.role is not ReconciliationRole.QUALIFICATION:
         raise ReconciliationError("not a qualification reconciliation")
     attempt = loaded.state.attempts.get(rec.attempt_id)
     if attempt is None or attempt.accounting is not Accounting.UNRECONCILED:
         raise ReconciliationError("only an UNRECONCILED qualification attempt is reconciled")
-    _not_below_partial(rec, attempt.cost_usd)
-    retain(loaded.qdir / q.RECONCILIATIONS_DIR, rec)
+    directory = loaded.qdir / q.RECONCILIATIONS_DIR
+    stored = _retained_for_retry(directory, rec)
+    effective = rec if stored is None else stored
+    _not_below_partial(effective, attempt.cost_usd)
+    pending = loaded.state.pending()
+    if pending is not None and pending.attempt_id != effective.attempt_id:
+        # QRR-F1 (owner ruling, M14B-4a-1): the campaign fold's pending-reservation rule on this
+        # path. No cost evidence while another attempt is unresolved: an A18.4 STOP it required
+        # would leave that attempt unresolvable after a `terminate`. Re-running the
+        # qualification resolves it (admission refuses it while this one is UNRECONCILED).
+        raise ReconciliationError(
+            f"qualification attempt {pending.attempt_id} is pending: no cost evidence is retained"
+            " or accounted until it is resolved; nothing written"
+        )
+    event = q.make_event(
+        q.QEventKind.ACCOUNTED,
+        len(q.parse(loaded.raw)),
+        effective.recorded_at,
+        attempt_id=effective.attempt_id,
+        accounting=effective.accounting.value,
+        cost_usd=effective.amount_usd,
+    )
+    try:  # QR-RV1 (a): the qualification fold of exactly the bytes the append will publish
+        q.load(loaded.raw + serialize_event(event))
+    except ManifestError as exc:  # incl. QualificationError
+        raise ReconciliationError(
+            f"the qualification fold refuses the accounting event, so nothing is retained: {exc}"
+        ) from None
+    if stored is None:
+        retain(directory, effective)
     return q.record_accounting(
         loaded,
-        attempt_id=rec.attempt_id,
-        accounting=rec.accounting,
-        cost_usd=rec.amount_usd,
-        at=rec.recorded_at,
+        attempt_id=effective.attempt_id,
+        accounting=effective.accounting,
+        cost_usd=effective.amount_usd,
+        at=effective.recorded_at,
     )
 
 
@@ -253,8 +297,9 @@ def _input(rec: Reconciliation) -> dict:
 
 
 def _retained_for_retry(directory: Path, rec: Reconciliation) -> Reconciliation | None:
-    """RV-F1 (b): the evidence retained for `rec.attempt_id` without its event, verified intact,
-    of this role and equal to the operator's input (except `recorded_at`); None if none."""
+    """RV-F1 (b), and QR-RV1 for the qualification: the evidence retained for `rec.attempt_id`
+    without its event, verified intact, of this role and equal to the operator's input (except
+    `recorded_at`); None if none."""
     try:
         stored = read(directory, rec.attempt_id)
     except ReconciliationError as exc:
@@ -265,8 +310,9 @@ def _retained_for_retry(directory: Path, rec: Reconciliation) -> Reconciliation 
     if stored is None:
         return None
     if stored.role is not rec.role:
+        role = "Phase-A" if rec.role is ReconciliationRole.PHASE_A else "qualification"
         raise RetainedReconciliationUnverifiable(
-            "the retained reconciliation of this attempt is not a Phase-A one; nothing written"
+            f"the retained reconciliation of this attempt is not a {role} one; nothing written"
         )
     if _input(stored) != _input(rec):
         raise RetainedReconciliationMismatch(

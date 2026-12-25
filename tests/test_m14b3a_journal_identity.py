@@ -373,8 +373,12 @@ def test_a_crash_after_the_evidence_is_completed_by_repeating_it(tmp_path, monke
         rc.verify_accounting([(aid, Accounting.RECONCILED, "0.03")], fresh.qdir / "reconciliations")
         == ()
     )
-    with pytest.raises(rc.ReconciliationError, match="different"):
-        rc.reconcile_qualification(fresh, rec(aid, amount="0.05"))  # a conflicting second one
+    # a conflicting second one: since QR-RV1 (owner ruling, M14B-4) an input that differs from
+    # evidence retained without its event is RetainedReconciliationMismatch (exit 14), never a
+    # ReconciliationError (12), and nothing is written
+    with pytest.raises(rc.RetainedReconciliationMismatch, match="differs"):
+        rc.reconcile_qualification(fresh, rec(aid, amount="0.05"))
+    assert q.read(loaded.qdir).raw == fresh.raw
     done = rc.reconcile_qualification(fresh, rec(aid))
     assert done.state.attempts[aid].accounting is Accounting.RECONCILED
 
