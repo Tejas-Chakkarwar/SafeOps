@@ -174,6 +174,7 @@ def test_the_evidence_core_reaches_no_provider_cluster_runner_or_writer(path) ->
 CLI_CAMPAIGN_IMPORTS = {
     "safeops.experiment.campaign.execution.commands",
     "safeops.experiment.campaign.execution.production",
+    "safeops.experiment.campaign.execution.closing",  # M14B-3b-2b-2: close and population
 }
 
 

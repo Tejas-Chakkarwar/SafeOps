@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from safeops.experiment.unit import MAX_FAULT_SEED, MAX_TRIAL_INDEX
-from safeops.stubs import NotImplementedStage, stub
+from safeops.stubs import NotImplementedStage
 
 # Exit codes (decisions 0004, 0009).
 EXIT_USAGE = 2
@@ -776,29 +776,27 @@ def campaign_reconcile(
     )
 
 
-@stub(milestone=14)
-def _campaign_close_unavailable() -> None:
-    """Campaign close (B1's fold, unchanged) is M14B-3b-2b-2's."""
-
-
-@stub(milestone=14)
-def _campaign_population_unavailable(out: str) -> None:
-    """The replay population (decision 0045 §6) is M14B-3b-2b-2's."""
-
-
 @campaign_app.command("close")
 def campaign_close() -> None:
-    """Not available yet (M14B-3b-2b-2). Refuses; writes nothing."""
-    _run_stage("campaign close", _campaign_close_unavailable, " Nothing was written.")
+    """Close the campaign through B1's fold, unchanged (A15.7): every planned position, the
+    do-nothing block included, canonical or terminally missing, or an owner termination. Takes no
+    option; a refusal writes nothing; a repeat reports the retained close."""
+    from safeops.experiment.campaign.execution import closing as K
+
+    where = _campaign_production().where
+    _campaign_exit("close", K.guarded(lambda: K.close(where)))
 
 
 @campaign_app.command("population")
 def campaign_population(
     out: Annotated[str, typer.Option("--out", help="new file for the population")],
 ) -> None:
-    """Not available yet (M14B-3b-2b-2). Refuses; writes nothing."""
-    _run_stage(
-        "campaign population",
-        lambda: _campaign_population_unavailable(out),
-        " Nothing was written.",
-    )
+    """Write the decision 0045 §6 replay population of the closed campaign (B1's, verbatim) to a
+    new file: never overwritten, never under data/runs/, never inside the campaign or qualification
+    evidence. Read-only otherwise: records and the manifest are never written."""
+    from pathlib import Path
+
+    from safeops.experiment.campaign.execution import closing as K
+
+    where = _campaign_production().where
+    _campaign_exit("population", K.guarded(lambda: K.population(where, Path(out))))

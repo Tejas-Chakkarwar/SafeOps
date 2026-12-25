@@ -20,6 +20,7 @@ EXECUTION = REPO_ROOT / "safeops/experiment/campaign/execution"
 B3A_EXECUTION_MODULES = (
     "safeops/experiment/campaign/execution/__init__.py",
     "safeops/experiment/campaign/execution/checkout.py",  # M14B-3b-1, the same package rule
+    "safeops/experiment/campaign/execution/closing.py",  # M14B-3b-2b-2, the same package rule
     "safeops/experiment/campaign/execution/commands.py",  # M14B-3b-2b-1, the same package rule
     "safeops/experiment/campaign/execution/criteria.py",
     "safeops/experiment/campaign/execution/identity.py",

@@ -4,8 +4,10 @@ handover's RF-N1 and PA-N1; the owner split that leaves close and population to 
 No subcommand accepts a provenance flag, freeze hash, qualification run-id list, unit selection or
 override, nor a runner, environment, run id or rebuild id. Malformed invocations fail (exit 2)
 before the production graph is even built, so nothing is created, reserved, started, rebuilt or
-contacted. Close and population are registered and refuse (exit 3, the stubs convention), never
-reporting success or writing anything. Offline: no provider, no cluster."""
+contacted. Close and population were registered here as exit-3 stubs; M14B-3b-2b-2 replaced them
+with the closing flows (tests/test_m14b3b2b2_*.py), and the two tests below now pin that they
+reach only those flows and refuse, writing nothing, when no campaign exists. Offline: no provider,
+no cluster."""
 
 from __future__ import annotations
 
@@ -161,27 +163,37 @@ def test_environment_variables_select_nothing(no_graph, monkeypatch) -> None:
 
 
 def test_close_and_population_refuse_and_write_nothing(tmp_path, monkeypatch) -> None:
+    """M14B-3b-2b-2: with no campaign, close and population refuse (12) and create nothing."""
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(prod_mod, "_repo_root", lambda: tmp_path)
     for args in (("close",), ("population", "--out", str(tmp_path / "pop.json"))):
         r = invoke("campaign", *args)
-        assert r.exit_code == 3, r.output
-        assert "not implemented yet" in r.output and "Nothing was written" in r.output
+        assert r.exit_code == 12, r.output
+        assert "open the campaign first" in r.output
     assert list(tmp_path.iterdir()) == []
 
 
-def test_close_and_population_reach_no_campaign_function() -> None:
-    """Fail-closed registration only: no B1 close, population or replay is reachable from them."""
+def test_close_and_population_reach_only_the_closing_flows() -> None:
+    """M14B-3b-2b-2: the two commands call only `closing.close` / `closing.population`; neither
+    reaches B1's population builder, replay or a close event directly from the command line."""
     tree = ast.parse((REPO / "safeops/cli.py").read_text())
+    seen = set()
     for fn in tree.body:
-        if isinstance(fn, ast.FunctionDef) and fn.name in (
-            "campaign_close",
-            "campaign_population",
-            "_campaign_close_unavailable",
-            "_campaign_population_unavailable",
-        ):
+        if isinstance(fn, ast.FunctionDef) and fn.name in ("campaign_close", "campaign_population"):
+            seen.add(fn.name)
             names = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name)}
             attrs = {n.attr for n in ast.walk(fn) if isinstance(n, ast.Attribute)}
-            assert not ({"build_population", "replay", "close"} & (names | attrs)), fn.name
+            assert not ({"build_population", "replay", "CAMPAIGN_CLOSED"} & (names | attrs))
+            mods = {n.module for n in ast.walk(fn) if isinstance(n, ast.ImportFrom)}
+            assert mods <= {"pathlib", "safeops.experiment.campaign.execution"}, mods
+            wanted = "close" if fn.name == "campaign_close" else "population"
+            assert {"guarded", wanted} <= attrs, attrs
+        assert not (
+            isinstance(fn, ast.FunctionDef)
+            and fn.name.startswith("_campaign_")
+            and "unavailable" in fn.name
+        ), fn.name
+    assert seen == {"campaign_close", "campaign_population"}
 
 
 def test_unrelated_commands_are_unchanged() -> None:

@@ -286,7 +286,7 @@ _EXIT_CODES = {
 
 _EXIT_TEXT = {
     Exit.PHASE_A_COMPLETE: "every Phase-A position is resolved; the do-nothing block is"
-    " M14B-4's and campaign close is not available in this command yet",
+    " M14B-4's, and `safeops campaign close` (B1's fold) refuses until it is resolved",
     Exit.CLOSED: "the campaign is closed",
     Exit.STOPPED: "a STOP awaits its owner review (`safeops campaign review`)",
     Exit.REBUILD_REQUIRED: "a rebuild obligation is outstanding: run `safeops campaign rebuild`",
@@ -513,7 +513,11 @@ def reconcile(
     reference: str,
 ) -> Outcome:
     """One provider-side reconciliation of one UNRECONCILED attempt (A19.4): B3a's write-once
-    evidence, then its accounting, through the service's own locked operation."""
+    evidence, then its accounting, through the service's own locked operation. A Phase-A
+    reconciliation never leaves evidence without its event (RV-F1, owner ruling): a refusal
+    writes nothing (12); evidence retained without its event (a crash) is completed by repeating
+    the same input; a differing input is OPERATOR 14 and corrupt or unverifiable retained
+    evidence INTEGRITY 16, both with nothing written."""
     role = (
         rc.ReconciliationRole.QUALIFICATION
         if manifest == "qualification"
@@ -537,7 +541,12 @@ def reconcile(
             return Outcome(Code.REFUSED, ("no qualification exists under the present freeze",))
         svc.reconcile(rec)
     else:
-        prod.phase_a().reconcile(rec)
+        try:
+            prod.phase_a().reconcile(rec)
+        except rc.RetainedReconciliationMismatch as exc:
+            return Outcome(Code.OPERATOR, (str(exc),))
+        except rc.RetainedReconciliationUnverifiable as exc:
+            return Outcome(Code.INTEGRITY, (str(exc),))
     return Outcome(
         Code.OK, (f"{manifest} attempt {attempt_id}: {rec.result.value} reconciliation recorded",)
     )

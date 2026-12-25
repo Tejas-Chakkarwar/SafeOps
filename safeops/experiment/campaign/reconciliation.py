@@ -42,7 +42,14 @@ from safeops.experiment.campaign.durable import (
     write_once,
 )
 from safeops.experiment.campaign.freeze import _SECRET_SHAPED
-from safeops.experiment.campaign.manifest import Accounting, EventKind, make_event, parse_manifest
+from safeops.experiment.campaign.manifest import (
+    Accounting,
+    EventKind,
+    ManifestError,
+    make_event,
+    parse_manifest,
+    serialize_event,
+)
 from safeops.experiment.campaign.money import MoneyError, parse_usd
 from safeops.experiment.campaign.state import Stage, append, load
 
@@ -75,6 +82,17 @@ _FIELDS = (
 class ReconciliationError(ValueError):
     """Reconciliation evidence that is malformed, conflicting or not applicable. Nothing new
     is retained."""
+
+
+class RetainedReconciliationMismatch(Exception):
+    """RV-F1 (owner ruling): evidence of this attempt is retained without its accounting event and
+    the operator's input differs from it. Operator action (exit 14); nothing is written. Not a
+    ReconciliationError, so no caller reports it as a plain refusal."""
+
+
+class RetainedReconciliationUnverifiable(Exception):
+    """RV-F1 (owner ruling): evidence of this attempt is retained without its accounting event but
+    is corrupt or cannot be verified. Integrity (exit 16); nothing is written."""
 
 
 class ReconciliationRole(StrEnum):
@@ -227,6 +245,37 @@ def reconcile_qualification(loaded: q.Loaded, rec: Reconciliation) -> q.Loaded:
 # --- Phase A (the campaign manifest; the B3b orchestrator and CLI call this) ----------------------
 
 
+def _input(rec: Reconciliation) -> dict:
+    """What the operator supplies: the whole document except the time it was recorded."""
+    doc = rec.document()
+    del doc["recorded_at"]
+    return doc
+
+
+def _retained_for_retry(directory: Path, rec: Reconciliation) -> Reconciliation | None:
+    """RV-F1 (b): the evidence retained for `rec.attempt_id` without its event, verified intact,
+    of this role and equal to the operator's input (except `recorded_at`); None if none."""
+    try:
+        stored = read(directory, rec.attempt_id)
+    except ReconciliationError as exc:
+        raise RetainedReconciliationUnverifiable(
+            f"the retained reconciliation of this attempt cannot be verified ({exc}); nothing"
+            " written"
+        ) from None
+    if stored is None:
+        return None
+    if stored.role is not rec.role:
+        raise RetainedReconciliationUnverifiable(
+            "the retained reconciliation of this attempt is not a Phase-A one; nothing written"
+        )
+    if _input(stored) != _input(rec):
+        raise RetainedReconciliationMismatch(
+            "a reconciliation of this attempt is retained without its event and this input"
+            " differs from it; nothing written (repeat it with the retained values)"
+        )
+    return stored
+
+
 def reconcile_campaign(
     manifest_path: Path,
     old: bytes,
@@ -238,31 +287,55 @@ def reconcile_campaign(
     """Reconcile one UNRECONCILED Phase-A attempt (`rec.attempt_id` is its reservation id):
     write-once evidence under `<campaign_dir>/reconciliations/`, then the unchanged M14B-1
     `attempt_accounted` event, then the overrun STOP that event itself requires (A18.4), if any.
-    Returns the manifest's new bytes."""
+    Returns the manifest's new bytes.
+
+    RV-F1 (owner ruling): evidence is never left without its event. (a) Before any evidence is
+    retained, B1's fold must accept the event appended to `old` (no closed campaign, F-RC1; no
+    other pending reservation; every other B1 rule); otherwise ReconciliationError, nothing
+    written. (b) Evidence already retained for this attempt without its event (a crash between
+    the two, A19.4) is verified and, when it equals the input except `recorded_at`, completes:
+    the event is built from the stored evidence (its own `recorded_at`), after the same check (a).
+    A differing input is RetainedReconciliationMismatch, a corrupt or unverifiable document
+    RetainedReconciliationUnverifiable; both write nothing. The caller holds the campaign lock
+    (PhaseACampaign.reconcile, N-8) throughout."""
     if rec.role is not ReconciliationRole.PHASE_A:
         raise ReconciliationError("not a Phase-A reconciliation")
     state = load(old, qualification_run_ids=qualification_run_ids)
+    if state.closed is not None:
+        # F-RC1 (owner ruling, M14B-3b-2b-2): once B1's fold has accepted the campaign's close
+        # (normal or termination), nothing is retained or appended: no orphan evidence.
+        raise ReconciliationError("the campaign is already closed: nothing is reconciled")
     r = state.reservations.get(rec.attempt_id)
     if r is None or r.stage is not Stage.FINISHED or r.accounting is not Accounting.UNRECONCILED:
         raise ReconciliationError("only an UNRECONCILED Phase-A attempt is reconciled")
-    _not_below_partial(rec, r.cost_usd)
-    retain(Path(campaign_dir) / CAMPAIGN_RECONCILIATIONS, rec)
+    directory = Path(campaign_dir) / CAMPAIGN_RECONCILIATIONS
+    stored = _retained_for_retry(directory, rec)
+    effective = rec if stored is None else stored
+    _not_below_partial(effective, r.cost_usd)
     seq = len(parse_manifest(old))
     event = make_event(
         EventKind.ATTEMPT_ACCOUNTED,
         seq,
-        rec.recorded_at,
-        reservation_id=rec.attempt_id,
-        accounting=rec.accounting.value,
-        cost_usd=rec.amount_usd,
+        effective.recorded_at,
+        reservation_id=effective.attempt_id,
+        accounting=effective.accounting.value,
+        cost_usd=effective.amount_usd,
     )
+    try:  # RV-F1 (a): B1's fold of exactly the bytes the append will publish
+        load(old + serialize_event(event), qualification_run_ids=qualification_run_ids)
+    except ManifestError as exc:
+        raise ReconciliationError(
+            f"B1's fold refuses the accounting event, so nothing is retained: {exc}"
+        ) from None
+    if stored is None:
+        retain(directory, effective)
     raw = append(Path(manifest_path), old, event, qualification_run_ids=qualification_run_ids)
     after = load(raw, qualification_run_ids=qualification_run_ids)
     if after.required_stop is not None and after.required_stop.trigger_seq == seq:
         raw = record_required_stop(
             Path(manifest_path),
             raw,
-            at=rec.recorded_at,
+            at=effective.recorded_at,
             qualification_run_ids=qualification_run_ids,
         )
     return raw

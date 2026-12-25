@@ -21369,7 +21369,7 @@ new = '''
 id = "M14B3B2A-36"
 source = "M14B-3b-2a"
 target = "safeops/experiment/campaign/execution/phase_a.py"
-guard = "conflicting reconciliation evidence is refused (write-once evidence first)"
+guard = "conflicting reconciliation evidence is refused (RV-F1: retained evidence is verified before the event)"
 kills = [
     "tests/test_m14b3b2a_phase_a.py::test_conflicting_reconciliation_evidence_is_refused",
 ]
@@ -21377,7 +21377,8 @@ old = '''
             raw = rc.reconcile_campaign(
 '''
 new = '''
-            rc.retain = lambda directory, rec: rec  # conflicting evidence ignored
+            rc._retained_for_retry = lambda directory, rec: None  # conflicting evidence ignored
+            rc.retain = lambda directory, rec: rec
             raw = rc.reconcile_campaign(
 '''
 
@@ -22428,12 +22429,12 @@ new = '''
 id = "M14B3B2B1-20"
 source = "M14B-3b-2b-1"
 target = "safeops/cli.py"
-guard = "campaign close stays a fail-closed stub in this half (no success reported)"
+guard = "campaign close reports success only through B1's fold (closing.close; M14B-3b-2b-2 replaced the stub)"
 kills = [
     "tests/test_m14b3b2b1_cli.py::test_close_and_population_refuse_and_write_nothing",
 ]
 old = '''
-    _run_stage("campaign close", _campaign_close_unavailable, " Nothing was written.")
+    _campaign_exit("close", K.guarded(lambda: K.close(where)))
 '''
 new = '''
     typer.echo("safeops campaign close: closed")
@@ -23336,4 +23337,694 @@ old = '''
 new = '''
         return
         pm = node.config.pluginmanager
+'''
+
+# --- M14B-3b-2b-2: close through B1's fold, the population file and the replay boundary ---
+
+[[mutant]]
+id = "M14B3B2B2-1"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "close states the log's own basis (owner_termination iff a terminate review)"
+kills = [
+    "tests/test_m14b3b2b2_close.py::test_termination_close_needs_no_complete_schedule",
+]
+old = '''
+    basis = CloseBasis.OWNER_TERMINATION if terminated else CloseBasis.NORMAL_COMPLETION
+'''
+new = '''
+    basis = CloseBasis.NORMAL_COMPLETION
+'''
+
+[[mutant]]
+id = "M14B3B2B2-2"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "close states the log's own termination review seq"
+kills = [
+    "tests/test_m14b3b2b2_close.py::test_termination_close_needs_no_complete_schedule",
+]
+old = '''
+    fields: dict = {"basis": basis.value, "termination_review_seq": state.terminated_by}
+'''
+new = '''
+    fields: dict = {"basis": basis.value, "termination_review_seq": None}
+'''
+
+[[mutant]]
+id = "M14B3B2B2-3"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "close states each role's unresolved positions as the log shows them"
+kills = [
+    "tests/test_m14b3b2b2_close.py::test_termination_close_needs_no_complete_schedule",
+]
+old = '''
+        fields[f"{role.value}_unresolved"] = state.unresolved(role)
+'''
+new = '''
+        fields[f"{role.value}_unresolved"] = []
+'''
+
+[[mutant]]
+id = "M14B3B2B2-4"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "close states each role's terminally missing positions as the log shows them"
+kills = [
+    "tests/test_m14b3b2b2_close.py::test_dn_fixture_with_terminally_missing_do_nothing_units_closes_normally",
+]
+old = '''
+        fields[f"{role.value}_terminally_missing"] = state.terminally_missing_positions(role)
+'''
+new = '''
+        fields[f"{role.value}_terminally_missing"] = []
+'''
+
+[[mutant]]
+id = "M14B3B2B2-5"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "close states each role's canonical count as the log shows it"
+kills = [
+    "tests/test_m14b3b2b2_close.py::test_dn_fixture_same_close_code_succeeds_once_every_position_is_resolved",
+]
+old = '''
+        fields[f"{role.value}_canonical"] = state.counts[role].canonical
+'''
+new = '''
+        fields[f"{role.value}_canonical"] = 0
+'''
+
+[[mutant]]
+id = "M14B3B2B2-6"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "N-8: close runs under the campaign lock (outermost)"
+kills = [
+    "tests/test_m14b3b2b2_close.py::test_close_holds_the_campaign_lock_outermost",
+    "tests/test_m14b3b2b2_matrix.py::test_cl07_close_while_a_run_holds_the_lock_is_refused",
+]
+old = '''
+    @campaign_operation
+    def _close(self) -> Closed:
+'''
+new = '''
+    def _close(self) -> Closed:
+'''
+
+[[mutant]]
+id = "M14B3B2B2-7"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "a repeated close is idempotent: an already-closed campaign writes nothing"
+kills = [
+    "tests/test_m14b3b2b2_close.py::test_a_repeated_close_is_idempotent_and_writes_nothing",
+]
+old = '''
+        if state.closed is not None:
+            return Closed(False, state.closed, state)
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2B2-8"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "A19.4: close cross-checks the retained reconciliation evidence"
+kills = [
+    "tests/test_m14b3b2b2_close.py::test_a_reconciliation_problem_fails_close_closed_as_integrity",
+]
+old = '''
+        _consistent(raw, self.campaign_dir)
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2B2-9"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "a published close whose directory sync failed is operator action (14), never 'nothing written'"
+kills = [
+    "tests/test_m14b3b2b2_matrix.py::test_cl03_directory_sync_failure_is_operator_action_and_retry_confirms",
+]
+old = '''
+        except ManifestDurabilityUncertain as exc:
+'''
+new = '''
+        except ZeroDivisionError as exc:
+'''
+
+[[mutant]]
+id = "M14B3B2B2-10"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "close refuses a missing campaign before the lock could create anything"
+kills = [
+    "tests/test_m14b3b2b2_close.py::test_without_a_campaign_close_is_refused_and_creates_nothing",
+]
+old = '''
+        read_manifest(self.manifest_path)  # no campaign: refused before the lock creates anything
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2B2-11"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "population only after close: an open campaign is REFUSED (12), never integrity"
+kills = [
+    "tests/test_m14b3b2b2_population.py::test_population_before_close_is_refused_with_nothing_written",
+]
+old = '''
+    if state.closed is None:
+        raise PopulationRefused("the campaign is not closed; no population is built (0047 §7.2)")
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2B2-12"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "the expected commit and model come from the freeze whose bytes are the manifest's anchor"
+kills = [
+    "tests/test_m14b3b2b2_population.py::test_the_expected_commit_and_model_come_from_the_anchored_freeze_only",
+]
+old = '''
+    if freeze.sha256 != state.freeze_sha256:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B2-13"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "A19.4: population cross-checks the retained reconciliation evidence"
+kills = [
+    "tests/test_m14b3b2b2_population.py::test_a_reconciliation_problem_is_an_integrity_failure",
+]
+old = '''
+    _consistent(raw, campaign_dir)
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2B2-14"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "a closed campaign without a canonical Phase-A record has no population (REFUSED 12)"
+kills = [
+    "tests/test_m14b3b2b2_population.py::test_a_termination_close_with_no_canonical_record_has_no_population",
+]
+old = '''
+    if not state.counts[Role.PHASE_A].canonical:
+        raise PopulationRefused("no canonical Phase-A record: an empty population (B1)")
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B3B2B2-15"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "qualification exclusion by identity: trusted run ids from the retained qualification"
+kills = [
+    "tests/test_m14b3b2b2_population.py::test_a_qualification_run_forced_into_the_manifest_is_an_integrity_failure",
+]
+old = '''
+        return q.require_qualification_success(qualification_root, anchor)
+'''
+new = '''
+        q.require_qualification_success(qualification_root, anchor)
+        return frozenset()
+'''
+
+[[mutant]]
+id = "M14B3B2B2-16"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "--out is published by an atomic link that never replaces an existing file"
+kills = [
+    "tests/test_m14b3b2b2_matrix.py::test_po07_an_out_that_appears_meanwhile_is_never_overwritten",
+]
+old = '''
+            os.link(tmp, out, follow_symlinks=False)
+'''
+new = '''
+            os.replace(tmp, out)
+'''
+
+[[mutant]]
+id = "M14B3B2B2-17"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "the temporary file is always removed after the link attempt"
+kills = [
+    "tests/test_m14b3b2b2_matrix.py::test_po04_crash_after_the_link_before_the_directory_sync",
+    "tests/test_m14b3b2b2_matrix.py::test_po06_a_filesystem_without_hard_links_writes_nothing",
+]
+old = '''
+        finally:
+            tmp.unlink(missing_ok=True)
+'''
+new = '''
+        finally:
+            pass
+'''
+
+[[mutant]]
+id = "M14B3B2B2-18"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "the written population is read back and compared"
+kills = [
+    "tests/test_m14b3b2b2_matrix.py::test_po08_a_read_back_mismatch_fails_closed",
+]
+old = '''
+    if read_regular(out, limit=len(result.data) + 1) != result.data:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B2-19"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "--out containment by directory identity (campaign, qualification, repository data/runs)"
+kills = [
+    "tests/test_m14b3b2b2_population.py::test_forbidden_locations_are_refused_with_nothing_written[campaign_runs]",
+    "tests/test_m14b3b2b2_population.py::test_forbidden_locations_are_refused_with_nothing_written[qualification_root]",
+]
+old = '''
+        if ident is not None and ident in ids:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B2-20"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "--out never under any data/runs/ directory"
+kills = [
+    "tests/test_m14b3b2b2_population.py::test_forbidden_locations_are_refused_with_nothing_written[nested_data_runs]",
+]
+old = '''
+        if d.name == RUNS and d.parent.name == DATA:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B2-21"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "contradictory evidence is INTEGRITY (16), never a plain refusal"
+kills = [
+    "tests/test_m14b3b2b2_population.py::test_altered_record_bytes_are_refused_with_nothing_written",
+]
+old = '''
+    if isinstance(exc, EvidenceIntegrityError):
+        return Code.INTEGRITY
+'''
+new = '''
+    if isinstance(exc, EvidenceIntegrityError):
+        return Code.REFUSED
+'''
+
+[[mutant]]
+id = "M14B3B2B2-22"
+source = "M14B-3b-2b-2"
+target = "safeops/experiment/campaign/execution/closing.py"
+guard = "durability uncertainty is OPERATOR (14)"
+kills = [
+    "tests/test_m14b3b2b2_matrix.py::test_cl03_directory_sync_failure_is_operator_action_and_retry_confirms",
+    "tests/test_m14b3b2b2_matrix.py::test_po05_directory_sync_failure_is_operator_action",
+]
+old = '''
+    if isinstance(exc, DurabilityUncertain):
+        return Code.OPERATOR
+'''
+new = '''
+    if isinstance(exc, DurabilityUncertain):
+        return Code.REFUSED
+'''
+
+[[mutant]]
+id = "M14B3B2B2-23"
+source = "M14B-3b-2b-2"
+target = "safeops/cli.py"
+guard = "the population command writes exactly the operator's --out"
+kills = [
+    "tests/test_m14b3b2b2_population.py::test_the_cli_population_writes_once_and_refuses_after",
+]
+old = '''
+    _campaign_exit("population", K.guarded(lambda: K.population(where, Path(out))))
+'''
+new = '''
+    _campaign_exit("population", K.guarded(lambda: K.population(where, Path(out + ".x"))))
+'''
+
+[[mutant]]
+id = "M14B3B2B2-24"
+source = "M14B-3b-2b-2 F-RC1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "F-RC1: a Phase-A reconciliation is refused once B1's fold has accepted the campaign's close"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_after_close.py::test_reconcile_after_close_is_refused_with_12_and_changes_nothing[reconciled-termination]",
+]
+old = '''
+    if state.closed is not None:
+        # F-RC1 (owner ruling, M14B-3b-2b-2): once B1's fold has accepted the campaign's close
+'''
+new = '''
+    if False:
+        # F-RC1 (owner ruling, M14B-3b-2b-2): once B1's fold has accepted the campaign's close
+'''
+
+[[mutant]]
+id = "M14B3B2B2-25"
+source = "M14B-3b-2b-2 F-RC1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "F-RC1: only a closed campaign is refused; an open campaign reconciles as before"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_after_close.py::test_a_campaign_not_closed_reconciles_as_before",
+]
+old = '''
+    if state.closed is not None:
+        # F-RC1 (owner ruling, M14B-3b-2b-2): once B1's fold has accepted the campaign's close
+'''
+new = '''
+    if state.closed is None:
+        # F-RC1 (owner ruling, M14B-3b-2b-2): once B1's fold has accepted the campaign's close
+'''
+
+[[mutant]]
+id = "M14B3B2B2-26"
+source = "M14B-3b-2b-2 F-RC1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "F-RC1: the closed campaign's refusal is raised (nothing retained or appended)"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_after_close.py::test_reconcile_after_close_is_refused_with_12_and_changes_nothing[reconciled-normal]",
+]
+old = '''
+        raise ReconciliationError("the campaign is already closed: nothing is reconciled")
+'''
+new = '''
+        pass
+'''
+
+[[mutant]]
+id = "M14B3B2B2-27"
+source = "M14B-3b-2b-2 F-RC1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "F-RC1: the refusal's diagnostic states that the campaign is already closed"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_after_close.py::test_reconcile_after_close_is_refused_with_12_and_changes_nothing[unresolved-termination]",
+]
+old = '''
+        raise ReconciliationError("the campaign is already closed: nothing is reconciled")
+'''
+new = '''
+        raise ReconciliationError("refused")
+'''
+
+[[mutant]]
+id = "M14B3B2B2-28"
+source = "M14B-3b-2b-2 F-RC1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "F-RC1: the closed check precedes retaining the write-once evidence (no orphan evidence)"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_after_close.py::test_the_closed_check_runs_under_the_campaign_lock_before_any_write[termination]",
+]
+old = '''
+    state = load(old, qualification_run_ids=qualification_run_ids)
+    if state.closed is not None:
+'''
+new = '''
+    state = load(old, qualification_run_ids=qualification_run_ids)
+    if state.closed is not None and rec.attempt_id in state.reservations:
+        retain(Path(campaign_dir) / CAMPAIGN_RECONCILIATIONS, rec)
+    if state.closed is not None:
+'''
+
+[[mutant]]
+id = "M14B3B2B2-29"
+source = "M14B-3b-2b-2 250-unit owner ruling"
+target = "tests/test_m14b3b2b2_250.py"
+guard = "the hosted-CI limit is selected only by GITHUB_ACTIONS exactly 'true'"
+kills = [
+    "tests/test_m14b3b2b2_250.py::test_every_other_github_actions_value_selects_the_local_limit",
+]
+old = '''
+    if environ.get("GITHUB_ACTIONS") == "true":
+'''
+new = '''
+    if environ.get("GITHUB_ACTIONS", "").strip().lower() in ("true", "1"):
+'''
+
+[[mutant]]
+id = "M14B3B2B2-30"
+source = "M14B-3b-2b-2 250-unit owner ruling"
+target = "tests/test_m14b3b2b2_250.py"
+guard = "GITHUB_ACTIONS=true selects the 120-second hosted-CI limit"
+kills = [
+    "tests/test_m14b3b2b2_250.py::test_the_hosted_ci_limit_is_selected_only_by_github_actions_true",
+]
+old = '''
+        return HOSTED_CI_LIMIT_S
+'''
+new = '''
+        return LOCAL_LIMIT_S
+'''
+
+[[mutant]]
+id = "M14B3B2B2-31"
+source = "M14B-3b-2b-2 250-unit owner ruling"
+target = "tests/test_m14b3b2b2_250.py"
+guard = "the local limit is 60 seconds"
+kills = [
+    "tests/test_m14b3b2b2_250.py::test_an_absent_github_actions_selects_the_local_limit",
+]
+old = '''
+LOCAL_LIMIT_S = 60.0
+'''
+new = '''
+LOCAL_LIMIT_S = 120.0
+'''
+
+[[mutant]]
+id = "M14B3B2B2-32"
+source = "M14B-3b-2b-2 250-unit owner ruling"
+target = "tests/test_m14b3b2b2_250.py"
+guard = "the timing assertion is strict (elapsed < limit)"
+kills = [
+    "tests/test_m14b3b2b2_250.py::test_the_timing_assertion_is_strict_and_uses_the_selected_limit",
+]
+old = '''
+    assert elapsed < limit, (
+'''
+new = '''
+    assert elapsed <= limit, (
+'''
+
+[[mutant]]
+id = "M14B3B2B2-33"
+source = "M14B-3b-2b-2 250-unit owner ruling"
+target = "tests/test_m14b3b2b2_250.py"
+guard = "the 250-unit test takes its limit from the run's own environment"
+kills = [
+    "tests/test_m14b3b2b2_250.py::test_the_integration_test_checks_the_environment_selected_limit",
+]
+old = '''
+    limit = limit_seconds(os.environ)  # before any monkeypatching: the run's own environment
+'''
+new = '''
+    limit = HOSTED_CI_LIMIT_S  # before any monkeypatching: the run's own environment
+'''
+
+[[mutant]]
+id = "M14B3B2B2-34"
+source = "M14B-3b-2b-2 RV-F1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "RV-F1 (a): B1's fold is checked on the event before any evidence is retained"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_rvf1.py::test_a_pending_reservation_refuses_12_before_any_evidence_is_retained[reconciled]",
+]
+old = '''
+    try:  # RV-F1 (a): B1's fold of exactly the bytes the append will publish
+        load(old + serialize_event(event), qualification_run_ids=qualification_run_ids)
+'''
+new = '''
+    try:  # RV-F1 (a): B1's fold of exactly the bytes the append will publish
+        pass
+'''
+
+[[mutant]]
+id = "M14B3B2B2-35"
+source = "M14B-3b-2b-2 RV-F1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "RV-F1 (a): no evidence is retained before B1's fold accepts the event"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_rvf1.py::test_the_fold_check_precedes_retaining_evidence",
+]
+old = '''
+    effective = rec if stored is None else stored
+'''
+new = '''
+    effective = rec if stored is None else stored
+    if stored is None:
+        retain(directory, effective)
+        stored = effective
+'''
+
+[[mutant]]
+id = "M14B3B2B2-36"
+source = "M14B-3b-2b-2 RV-F1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "RV-F1 (b): the completed event takes the stored evidence's recorded_at (no new stamp)"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_rvf1.py::test_a_retry_after_a_crash_completes_the_event_from_the_stored_evidence[reconciled]",
+]
+old = '''
+        effective.recorded_at,
+        reservation_id=effective.attempt_id,
+'''
+new = '''
+        rec.recorded_at,
+        reservation_id=effective.attempt_id,
+'''
+
+[[mutant]]
+id = "M14B3B2B2-37"
+source = "M14B-3b-2b-2 RV-F1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "RV-F1 (b): an input differing from the stored evidence is refused (14)"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_rvf1.py::test_a_retry_whose_input_differs_from_the_stored_evidence_is_refused_14[amount]",
+]
+old = '''
+    if _input(stored) != _input(rec):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B2-38"
+source = "M14B-3b-2b-2 RV-F1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "RV-F1: corrupt or unverifiable stored evidence is an integrity failure (16), not a mismatch"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_rvf1.py::test_corrupted_or_unverifiable_stored_evidence_is_refused_16[garbage]",
+]
+old = '''
+        raise RetainedReconciliationUnverifiable(
+            f"the retained reconciliation of this attempt cannot be verified ({exc}); nothing"
+'''
+new = '''
+        raise RetainedReconciliationMismatch(
+            f"the retained reconciliation of this attempt cannot be verified ({exc}); nothing"
+'''
+
+[[mutant]]
+id = "M14B3B2B2-39"
+source = "M14B-3b-2b-2 RV-F1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "RV-F1: stored evidence of another role is unverifiable (16)"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_rvf1.py::test_corrupted_or_unverifiable_stored_evidence_is_refused_16[qualification-role]",
+]
+old = '''
+    if stored.role is not rec.role:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B3B2B2-40"
+source = "M14B-3b-2b-2 RV-F1 owner ruling"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "RV-F1: a differing input is OPERATOR 14"
+kills = [
+    "tests/test_m14b3b2b2_matrix.py::test_cl17_a_retry_with_a_different_input_is_refused_14_writing_nothing",
+]
+old = '''
+            return Outcome(Code.OPERATOR, (str(exc),))
+'''
+new = '''
+            return Outcome(Code.REFUSED, (str(exc),))
+'''
+
+[[mutant]]
+id = "M14B3B2B2-41"
+source = "M14B-3b-2b-2 RV-F1 owner ruling"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "RV-F1: unverifiable retained evidence is INTEGRITY 16"
+kills = [
+    "tests/test_m14b3b2b2_matrix.py::test_cl16_corrupted_retained_evidence_is_refused_16_writing_nothing",
+]
+old = '''
+            return Outcome(Code.INTEGRITY, (str(exc),))
+'''
+new = '''
+            return Outcome(Code.REFUSED, (str(exc),))
+'''
+
+[[mutant]]
+id = "M14B3B2B2-42"
+source = "M14B-3b-2b-2 RV-F1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "a first reconciliation retains its evidence before its event"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_after_close.py::test_a_campaign_not_closed_reconciles_as_before",
+]
+old = '''
+    if stored is None:
+        retain(directory, effective)
+'''
+new = '''
+    if False:
+        retain(directory, effective)
+'''
+
+[[mutant]]
+id = "M14B3B2B2-43"
+source = "M14B-3b-2b-2 RV-F1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "RV-F1 (b): the retry completes from the stored evidence, not the new input"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_rvf1.py::test_a_retry_after_a_crash_completes_the_event_from_the_stored_evidence[unresolved]",
+]
+old = '''
+    effective = rec if stored is None else stored
+'''
+new = '''
+    effective = rec
+'''
+
+[[mutant]]
+id = "M14B3B2B2-44"
+source = "M14B-3b-2b-2 RV-F1 owner ruling"
+target = "safeops/experiment/campaign/reconciliation.py"
+guard = "RV-F1 (b): recorded_at is not part of the input compared with the stored evidence"
+kills = [
+    "tests/test_m14b3b2b2_reconcile_rvf1.py::test_a_retry_after_a_crash_completes_the_event_from_the_stored_evidence[reconciled]",
+]
+old = '''
+    del doc["recorded_at"]
+'''
+new = '''
+    pass
 '''

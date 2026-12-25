@@ -566,9 +566,13 @@ def test_conflicting_reconciliation_evidence_is_refused(flow) -> None:
     evidence = flow.w.campaign / rc.CAMPAIGN_RECONCILIATIONS / f"{rid}.json"
     evidence.parent.mkdir(parents=True)
     evidence.write_bytes(b"{}")  # foreign evidence already retained for this attempt
-    with pytest.raises(pa.PhaseARefused):
+    raw = flow.raw()
+    # M14B-3b-2b-2 RV-F1 (owner ruling): corrupt or unverifiable retained evidence is an
+    # integrity failure (exit 16), not a plain refusal; nothing is written either way.
+    with pytest.raises(rc.RetainedReconciliationUnverifiable):
         reconcile(flow, rid, "0.02")
     assert flow.state().reservations[rid].accounting is Accounting.UNRECONCILED
+    assert flow.raw() == raw and evidence.read_bytes() == b"{}"
 
 
 def test_a_condition_5_refusal_stops_without_an_attempt(flow) -> None:

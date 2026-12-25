@@ -42,7 +42,8 @@ PROTECTED = (
     "safeops/experiment/campaign/freeze.py",
     "safeops/experiment/campaign/evidence.py",
     "safeops/experiment/campaign/qualification.py",
-    "safeops/experiment/campaign/reconciliation.py",
+    # reconciliation.py: since 7de0638 changed only by the owner-authorized F-RC1 and RV-F1
+    # code (M14B-3b-2b-2), pinned by tests/test_m14b3b2b2_scope.py
     "safeops/experiment/campaign/opening.py",
     "safeops/experiment/campaign/rebuild.py",
     "safeops/experiment/campaign/refusal_detail.py",
