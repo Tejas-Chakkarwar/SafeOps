@@ -11,6 +11,7 @@ import ast
 import subprocess
 from pathlib import Path
 
+import perfn1_pin
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
@@ -98,9 +99,12 @@ def test_protected_surfaces_are_unchanged_since_the_b4a1_closure() -> None:
     proc = _git("diff", "--name-only", BASELINE, "--", *PROTECTED)
     if proc.returncode != 0:
         pytest.skip("the M14B-4a-1 closure commit is not available here")
-    assert proc.stdout.split() == []
+    # PERF-N1 (the owner's additive instruction, after M14B-4a-2): phase_a.py differs from 5f03a9a
+    # only by exactly the PERF-N1 edits (tests/perfn1_pin.py); nothing else protected changed.
+    assert proc.stdout.split() == [perfn1_pin.PHASE_A]
     untracked = _git("ls-files", "--others", "--exclude-standard", "--", *PROTECTED)
     assert untracked.stdout.split() == []
+    perfn1_pin.check(REPO, BASELINE)
 
 
 def test_docs_change_only_by_decision_0048() -> None:
@@ -189,8 +193,11 @@ def test_the_cli_is_unchanged_no_subcommand_or_option_added() -> None:
 
 
 def test_phase_a_is_byte_identical_to_the_b4a1_closure() -> None:
+    """DN-OD-3: the do-nothing work left phase_a.py unchanged. Since then only the owner's
+    additive PERF-N1 instruction changed it: byte-identical to 5f03a9a with exactly the PERF-N1
+    edits (tests/perfn1_pin.py) applied, nothing else."""
     rel = "safeops/experiment/campaign/execution/phase_a.py"
-    assert (REPO / rel).read_text() == _baseline(rel)
+    assert (REPO / rel).read_text() == perfn1_pin.apply(_baseline(rel))
 
 
 def test_decision_0048_records_the_four_rulings_word_for_word() -> None:

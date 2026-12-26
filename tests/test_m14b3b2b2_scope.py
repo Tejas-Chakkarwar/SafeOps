@@ -9,6 +9,7 @@ import ast
 import subprocess
 from pathlib import Path
 
+import perfn1_pin
 import pytest
 
 from safeops.experiment.qualification import invalidation as V
@@ -114,9 +115,12 @@ def test_protected_surfaces_and_gate_v1_dependencies_are_unchanged_since_7de0638
     if proc.returncode != 0:
         pytest.skip("the B3b-2b-1 closure commit is not available here")
     untracked = _git("ls-files", "--others", "--exclude-standard", "--", *PROTECTED)
+    # PERF-N1 (the owner's additive instruction): phase_a.py differs from 7de0638 only by exactly
+    # the PERF-N1 edits (tests/perfn1_pin.py).
     assert sorted(set(proc.stdout.split()) | set(untracked.stdout.split())) == sorted(
-        B4A2_AUTHORIZED
+        (*B4A2_AUTHORIZED, perfn1_pin.PHASE_A)
     )
+    perfn1_pin.check(REPO, BASELINE)
 
 
 RECONCILIATION = "safeops/experiment/campaign/reconciliation.py"

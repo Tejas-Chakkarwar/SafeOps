@@ -8,6 +8,7 @@ import ast
 import subprocess
 from pathlib import Path
 
+import perfn1_pin
 import pytest
 
 from safeops.experiment.qualification import invalidation as V
@@ -15,6 +16,9 @@ from safeops.experiment.qualification.protocol import FAMILY_ORDER
 
 REPO = Path(__file__).resolve().parent.parent
 BASELINE = "cb5c4cffe2547f03e4d3e87e10345a04a3a9c531"  # M14B-3b-2a closed
+# M14B-4a-2 committed decision 0048 (DN-OD-2) after this baseline: the one docs change admitted,
+# by exact path (owner instruction, PERF-N1 follow-up; it does not amend Decision 0047).
+DECISION_0048 = "docs/decisions/0048-m14b4a2-do-nothing-record-and-execution.md"
 
 B3B2B1_PRODUCTION_NEW = (
     "safeops/experiment/campaign/execution/commands.py",
@@ -90,7 +94,11 @@ def _diff(*paths: str) -> list[str]:
 
 
 def test_protected_surfaces_are_unchanged_since_the_b3b2a_closure() -> None:
-    assert _diff(*PROTECTED) == []
+    # PERF-N1 (the owner's additive instruction): phase_a.py may differ from cb5c4cf only by
+    # exactly the PERF-N1 edits (tests/perfn1_pin.py); the only other protected change is the
+    # committed decision 0048, admitted by exact path; every other protected path is unchanged.
+    assert [p for p in _diff(*PROTECTED) if p != perfn1_pin.PHASE_A] == [DECISION_0048]
+    perfn1_pin.check(REPO, BASELINE)
 
 
 @pytest.mark.parametrize("path", B3B2B1_PRODUCTION_NEW)

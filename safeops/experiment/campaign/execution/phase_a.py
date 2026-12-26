@@ -290,6 +290,7 @@ class PhaseACampaign:
             lambda: bound_worker_environment(self.conditions)
         )
         self.refusal_detail: str | None = None  # why the last step ended WORKER_QUARANTINED
+        self._parsed: tuple[bytes, tuple[dict, ...]] | None = None  # PERF-N1: see _events
 
     # --- reading -------------------------------------------------------------------------------
 
@@ -307,10 +308,26 @@ class PhaseACampaign:
             raise PhaseARefused("no regular campaign manifest: open the campaign first")
         return path.read_bytes()
 
+    def _events(self, raw: bytes) -> tuple[dict, ...]:
+        """B1's strict `parse_manifest(raw)`, parsed at most once per distinct manifest content
+        (PERF-N1, a semantics-preserving optimization). The one memoized result is reused only for
+        bytes equal, compared in full, to the bytes that produced it: parse_manifest is a pure
+        function of its bytes, so a reuse is exactly the value a fresh parse returns. An append
+        always extends the bytes, and every read, re-read, recovery, operation and lock boundary
+        still obtains its bytes as before, so changed content is always parsed afresh. Nothing is
+        read from disk here; a refusal (or a non-bytes argument) is never memoized and raises
+        exactly as parse_manifest does."""
+        memo = self._parsed
+        if memo is not None and type(raw) is bytes and memo[0] == raw:
+            return memo[1]
+        events = parse_manifest(raw)
+        self._parsed = (raw, events)
+        return events
+
     def trusted_run_ids(self, raw: bytes) -> frozenset[str]:
         """The qualification's trusted run ids, from its retained manifest under the campaign's
         own anchor (A19.1, A17.3); never a caller's list."""
-        events = parse_manifest(raw)
+        events = self._events(raw)
         anchor = events[0].get(FREEZE_ANCHOR_FIELD)
         if anchor is None:
             raise PhaseARefused("not a final-campaign manifest: no freeze anchor")
@@ -322,10 +339,10 @@ class PhaseACampaign:
     def _load(self, raw: bytes | None = None) -> tuple[bytes, CampaignState, frozenset]:
         raw = self._raw() if raw is None else raw
         trusted = self.trusted_run_ids(raw)
-        return raw, reconstruct(parse_manifest(raw), qualification_run_ids=trusted), trusted
+        return raw, reconstruct(self._events(raw), qualification_run_ids=trusted), trusted
 
     def _append(self, raw: bytes, kind: EventKind, trusted: frozenset, **fields) -> bytes:
-        event = make_event(kind, len(parse_manifest(raw)), self._now()[1], **fields)
+        event = make_event(kind, len(self._events(raw)), self._now()[1], **fields)
         return append(self.manifest_path, raw, event, qualification_run_ids=trusted)
 
     def _attempt_dir(self, reservation_id: str) -> Path:
@@ -608,7 +625,7 @@ class PhaseACampaign:
                 quarantine=None,
             )
         self._checkpoint("admitted")
-        state = reconstruct(parse_manifest(raw), qualification_run_ids=trusted)
+        state = reconstruct(self._events(raw), qualification_run_ids=trusted)
         r = state.reservations[reservation_id]
         runner, live = self._runner(state, r)  # built and checked before the start is retained
         raw = self._append(raw, EventKind.ATTEMPT_STARTED, trusted, reservation_id=reservation_id)
@@ -760,7 +777,7 @@ class PhaseACampaign:
         )
 
     def _started_at(self, r: Reservation) -> datetime:
-        for e in parse_manifest(self._raw()):
+        for e in self._events(self._raw()):
             if (
                 e["kind"] == EventKind.ATTEMPT_STARTED.value
                 and e["reservation_id"] == r.reservation_id
@@ -785,7 +802,7 @@ class PhaseACampaign:
     def _settle(self, raw: bytes, trusted: frozenset, *, live: dict) -> bytes:
         """Retain what durable evidence already decides: accounting for every outcome without
         it, every runner quarantine not yet recorded, then every required STOP."""
-        state = reconstruct(parse_manifest(raw), qualification_run_ids=trusted)
+        state = reconstruct(self._events(raw), qualification_run_ids=trusted)
         if state.pending() is not None:
             return raw
         for rid in state.order:
@@ -810,7 +827,7 @@ class PhaseACampaign:
 
     def _quarantine_result(self, raw: bytes, reservation_id: str) -> RebuildResult | None:
         """The runner quarantine's own recorded result (never a B3b-1 binding's rebuild)."""
-        own = own_record(parse_manifest(raw), rb.read_bindings(self.campaign_dir), reservation_id)
+        own = own_record(self._events(raw), rb.read_bindings(self.campaign_dir), reservation_id)
         return None if own is None else own[1]
 
     def _record_quarantine(
@@ -821,7 +838,7 @@ class PhaseACampaign:
         process's seam verified it and the quarantine completed; after a restart the verification
         is repeated first, never the rebuild (A19.6). Never after termination (A17.2) and never
         beside an unconcluded B3b-1 binding."""
-        state = reconstruct(parse_manifest(raw), qualification_run_ids=trusted)
+        state = reconstruct(self._events(raw), qualification_run_ids=trusted)
         if state.terminated_by is not None or state.pending() is not None:
             return raw
         if rb.check_bindings(rb.read_bindings(self.campaign_dir), raw) is not None:

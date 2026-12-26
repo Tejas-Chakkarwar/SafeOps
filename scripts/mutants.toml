@@ -25307,3 +25307,120 @@ old = '''
 new = '''
             pass
 '''
+
+# --- PERF-N1: the semantics-preserving manifest-parse memo in Phase-A orchestration (the owner's
+# additive PERF-N1 instruction; it does not amend Decision 0047). Each mutant breaks one invariant
+# of PhaseACampaign._events: content identity, refusal behaviour, the bytes-type refusal, and the
+# reduction itself.
+
+[[mutant]]
+id = "PERFN1-1"
+source = "PERF-N1: content-keyed manifest-parse memo in phase_a.py"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "a memoized parse is reused only for byte-identical content (never stale)"
+kills = [
+    "tests/test_perfn1_phase_a_manifest.py::test_same_length_different_content_is_parsed_afresh",
+    "tests/test_perfn1_phase_a_manifest.py::test_changed_content_is_always_parsed_afresh",
+]
+old = '''
+        if memo is not None and type(raw) is bytes and memo[0] == raw:
+'''
+new = '''
+        if memo is not None:
+'''
+
+[[mutant]]
+id = "PERFN1-2"
+source = "PERF-N1: content-keyed manifest-parse memo in phase_a.py"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "the memo compares the complete bytes, never only their length"
+kills = [
+    "tests/test_perfn1_phase_a_manifest.py::test_same_length_different_content_is_parsed_afresh",
+]
+old = '''
+        if memo is not None and type(raw) is bytes and memo[0] == raw:
+'''
+new = '''
+        if memo is not None and type(raw) is bytes and len(memo[0]) == len(raw):
+'''
+
+[[mutant]]
+id = "PERFN1-3"
+source = "PERF-N1: content-keyed manifest-parse memo in phase_a.py"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "a non-bytes argument is never a memo hit: parse_manifest's type refusal is kept"
+kills = [
+    "tests/test_perfn1_phase_a_manifest.py::test_a_non_bytes_argument_is_never_a_memo_hit",
+]
+old = '''
+        if memo is not None and type(raw) is bytes and memo[0] == raw:
+'''
+new = '''
+        if memo is not None and memo[0] == raw:
+'''
+
+[[mutant]]
+id = "PERFN1-4"
+source = "PERF-N1: content-keyed manifest-parse memo in phase_a.py"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "a refusal is never memoized: invalid bytes raise on every call"
+kills = [
+    "tests/test_perfn1_phase_a_manifest.py::test_a_refusal_is_never_memoized_and_raises_every_time",
+]
+old = '''
+            return memo[1]
+        events = parse_manifest(raw)
+'''
+new = '''
+            return memo[1]
+        self._parsed = (raw, ())
+        events = parse_manifest(raw)
+'''
+
+[[mutant]]
+id = "PERFN1-5"
+source = "PERF-N1: content-keyed manifest-parse memo in phase_a.py"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "the reduction: each distinct manifest content is parsed once per attempt step"
+kills = [
+    "tests/test_perfn1_phase_a_manifest.py::test_each_attempt_step_parses_each_distinct_manifest_content_once",
+    "tests/test_perfn1_phase_a_manifest.py::test_events_reuses_only_byte_identical_content",
+]
+old = '''
+        self._parsed = (raw, events)
+        return events
+'''
+new = '''
+        return events
+'''
+
+[[mutant]]
+id = "PERFN1-6"
+source = "PERF-N1: content-keyed manifest-parse memo in phase_a.py"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "the reduction: equal content re-read from disk is a hit (equality, not object identity)"
+kills = [
+    "tests/test_perfn1_phase_a_manifest.py::test_each_attempt_step_parses_each_distinct_manifest_content_once",
+    "tests/test_perfn1_phase_a_manifest.py::test_events_reuses_only_byte_identical_content",
+]
+old = '''
+        if memo is not None and type(raw) is bytes and memo[0] == raw:
+'''
+new = '''
+        if memo is not None and type(raw) is bytes and memo[0] is raw:
+'''
+
+[[mutant]]
+id = "PERFN1-7"
+source = "PERF-N1: content-keyed manifest-parse memo in phase_a.py"
+target = "safeops/experiment/campaign/execution/phase_a.py"
+guard = "the reduction: _load's trusted-id read and reconstruct share one parse"
+kills = [
+    "tests/test_perfn1_phase_a_manifest.py::test_each_attempt_step_parses_each_distinct_manifest_content_once",
+]
+old = '''
+        return raw, reconstruct(self._events(raw), qualification_run_ids=trusted), trusted
+'''
+new = '''
+        return raw, reconstruct(parse_manifest(raw), qualification_run_ids=trusted), trusted
+'''

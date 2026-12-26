@@ -24,6 +24,9 @@ from test_m14b3b1_scope import (
 
 REPO = Path(__file__).resolve().parent.parent
 BASELINE = "d2cc33753776b5ca2f2500dfbc105554e80379b9"
+# M14B-4a-2 committed decision 0048 (DN-OD-2) after this baseline: the one docs change admitted,
+# by exact path (owner instruction, PERF-N1 follow-up; it does not amend Decision 0047).
+DECISION_0048 = "docs/decisions/0048-m14b4a2-do-nothing-record-and-execution.md"
 F = "safeops.experiment.campaign.freeze"
 REEXPORT = {"safeops.experiment.campaign.open_campaign": LEGACY_TARGET}
 
@@ -200,22 +203,19 @@ def _git_diff_names(*paths: str) -> list[str]:
 
 
 def test_b3b2a_leaves_runner_cli_replay_and_the_b1_schema_unchanged() -> None:
-    assert (
-        _git_diff_names(
-            "safeops/experiment/runner.py",
-            "safeops/experiment/replay.py",
-            "safeops/experiment/campaign/manifest.py",
-            "safeops/experiment/campaign/state.py",
-            "safeops/experiment/campaign/admission.py",
-            "safeops/experiment/campaign/schedule.py",
-            "safeops/environment",
-            "safeops/bootstrap.py",
-            "config",
-            "docs",
-            "CLAUDE.md",
-        )
-        == []
-    )
+    assert _git_diff_names(
+        "safeops/experiment/runner.py",
+        "safeops/experiment/replay.py",
+        "safeops/experiment/campaign/manifest.py",
+        "safeops/experiment/campaign/state.py",
+        "safeops/experiment/campaign/admission.py",
+        "safeops/experiment/campaign/schedule.py",
+        "safeops/environment",
+        "safeops/bootstrap.py",
+        "config",
+        "docs",
+        "CLAUDE.md",
+    ) == [DECISION_0048]
 
 
 # --- classification (the frozen 0033 §20.3 classifier, unchanged) ---------------------------------
