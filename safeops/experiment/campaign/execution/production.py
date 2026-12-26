@@ -43,10 +43,12 @@ host-side node inspection through the established, identity-checked NodeInspecto
 Kubernetes permission is widened); the Kubernetes and kind versions use the run-provenance probes
 (records.py), the Kubernetes one through the RUNTIME `Kubectl`, which always passes `--context`
 from config/cluster.yaml. **A7's equivalence of the node's image identity to the lock's digest
-identity is a live-preflight proof obligation; nothing here claims it.** The Chaos Mesh version's
-live observation is deferred to M14B-4 by the owner's ruling on OD-1 (with the freeze's bootstrap
-observation, A19.8): until then it is reported unavailable, so the platform section is absent and
-admission refuses it (fail-closed), never self-attested from configuration.
+identity is a live-preflight proof obligation; nothing here claims it.** The Chaos Mesh version is
+observed as the owner's ruling OD-1-M selects (option (a); docs/decisions/0048 §7): host-side,
+through the identity-checked NodeInspector, from the images of the running Chaos Mesh containers on
+the kind node (`ctr` containers and tasks, fixed read-only argvs), failing closed on any ambiguity;
+never from configuration or self-attested evidence. Option (b), a retained bootstrap observation, is
+B4b's. No live observation has been made: until one confirms the listings, it can only fail closed.
 """
 
 from __future__ import annotations
@@ -95,9 +97,16 @@ from safeops.experiment.campaign.opening import CheckoutObservation, Opened, ope
 CAMPAIGN_SUBDIR = ("data", "campaign", "m14")  # 0047 §7.1
 QUALIFICATION_SUBDIR = ("data", "qualification", "m14")  # A19.1
 CTR_IMAGES_ARGV = ("ctr", "--namespace", "k8s.io", "images", "list")  # read-only, fixed argv
+CTR_CONTAINERS_ARGV = ("ctr", "--namespace", "k8s.io", "containers", "list")  # OD-1-M (a)
+CTR_TASKS_ARGV = ("ctr", "--namespace", "k8s.io", "tasks", "list")  # OD-1-M (a)
+CHAOS_MESH_PREFIX = "ghcr.io/chaos-mesh/"  # the Chaos Mesh images' repository namespace
+# The two components that must be running: the daemon and the controller manager.
+CHAOS_MESH_REQUIRED = ("ghcr.io/chaos-mesh/chaos-daemon", "ghcr.io/chaos-mesh/chaos-mesh")
 MAX_CTR_BYTES = 1 << 20
 MAX_CTR_LINES = 4096
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+_CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
+_CHAOS_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
 
 def _repo_root() -> Path:
@@ -255,13 +264,40 @@ class LiveReaders:
             raise LiveReadError(f"node image inventory unavailable: {exc}") from None
         return pick_locked_images(parse_ctr_images(out, normalize_image_ref), refs)
 
+    def _platform_freeze(self) -> None:
+        """No live contact for the platform section without a readable freeze (as `images`):
+        admission refuses a campaign without one anyway. The freeze is never its source."""
+        try:
+            parse_freeze(read_freeze(self.where.campaign_dir).raw)
+        except FreezeError:
+            raise LiveReadError("the freeze is unreadable, so no platform is observed") from None
+
     def platform(self) -> dict:
-        """The platform section. The Chaos Mesh version's live observation is deferred to M14B-4
-        (owner ruling on OD-1), so the section is unavailable and admission refuses it."""
-        raise LiveReadError(
-            "platform.chaos_mesh_version: live observation deferred to M14B-4 (owner ruling on"
-            " OD-1); the platform section is not reported"
+        """The platform section (OD-1-M, option (a); docs/decisions/0048 §7): the Chaos Mesh version
+        of the running Chaos Mesh containers, observed host-side through the identity-checked
+        NodeInspector (no Kubernetes permission involved), then the kind and Kubernetes versions
+        from their established readers. Anything missing, incomplete or ambiguous fails closed;
+        the configuration's chart version is never consulted."""
+        from safeops.environment.node import normalize_image_ref
+
+        self._platform_freeze()
+        try:
+            node = self.environment()._nodes()
+            node.verify_identity()
+            listed = node._docker("exec", node.node, *CTR_CONTAINERS_ARGV)
+            running = node._docker("exec", node.node, *CTR_TASKS_ARGV)
+        except Exception as exc:  # a failed identity check or unreadable node setup: no reading
+            raise LiveReadError(
+                f"the running Chaos Mesh images are unavailable ({type(exc).__name__})"
+            ) from None
+        chaos = running_chaos_mesh_version(
+            parse_ctr_containers(listed, normalize_image_ref), parse_ctr_tasks(running)
         )
+        return {
+            "chaos_mesh_version": chaos,
+            "kind_version": self.kind_version(),
+            "kubernetes_version": self.kubernetes_version(),
+        }
 
     def kubernetes_version(self) -> str:
         from safeops.cluster import Kubectl, Phase
@@ -338,6 +374,86 @@ def parse_ctr_images(out: str, normalize: Callable[[str], str]) -> dict[str, str
             raise LiveReadError("a node image reference has two digests")
         found[ref] = parts[2]
     return found
+
+
+def _bounded_lines(out: str, what: str) -> list[str]:
+    if len(out.encode()) > MAX_CTR_BYTES:
+        raise LiveReadError(f"the node {what} listing exceeds its bound")
+    lines = [ln for ln in out.splitlines() if ln.strip()]
+    if len(lines) > MAX_CTR_LINES:
+        raise LiveReadError(f"the node {what} listing exceeds its bound")
+    return lines
+
+
+def parse_ctr_containers(out: str, normalize: Callable[[str], str]) -> dict[str, str]:
+    """`ctr containers list` (header, then `CONTAINER IMAGE RUNTIME`) as `{container id: image
+    reference}`, the reference normalized. Bounded; anything unreadable or listed twice fails
+    closed."""
+    lines = _bounded_lines(out, "container")
+    if not lines or lines[0].split()[:3] != ["CONTAINER", "IMAGE", "RUNTIME"]:
+        raise LiveReadError("the node container listing has no CONTAINER IMAGE RUNTIME header")
+    found: dict[str, str] = {}
+    for line in lines[1:]:
+        parts = line.split()
+        if len(parts) < 3 or _CONTAINER_ID.fullmatch(parts[0]) is None:
+            raise LiveReadError("a node container listing line is unreadable")
+        if parts[0] in found:
+            raise LiveReadError("a node container is listed twice")
+        try:
+            found[parts[0]] = normalize(parts[1])
+        except Exception:
+            raise LiveReadError("a node container image reference is unreadable") from None
+    return found
+
+
+def parse_ctr_tasks(out: str) -> dict[str, str]:
+    """`ctr tasks list` (header, then `TASK PID STATUS`) as `{container id: status}`. Bounded;
+    anything unreadable or listed twice fails closed."""
+    lines = _bounded_lines(out, "task")
+    if not lines or lines[0].split()[:3] != ["TASK", "PID", "STATUS"]:
+        raise LiveReadError("the node task listing has no TASK PID STATUS header")
+    found: dict[str, str] = {}
+    for line in lines[1:]:
+        parts = line.split()
+        if len(parts) < 3 or _CONTAINER_ID.fullmatch(parts[0]) is None or not parts[1].isdigit():
+            raise LiveReadError("a node task listing line is unreadable")
+        if parts[0] in found:
+            raise LiveReadError("a node task is listed twice")
+        found[parts[0]] = parts[2]
+    return found
+
+
+def running_chaos_mesh_version(containers: Mapping[str, str], tasks: Mapping[str, str]) -> str:
+    """The one Chaos Mesh version of the running Chaos Mesh containers (OD-1-M (a)). The controller
+    manager and the daemon must both be running; every running `ghcr.io/chaos-mesh/` image must
+    carry a tag and no digest; its version is the tag without one leading `v`, `X.Y.Z`; exactly one
+    version across them. Anything else, a running task without a listed container included,
+    fails closed."""
+    images = []
+    for container, status in tasks.items():
+        if status != "RUNNING":
+            continue
+        if container not in containers:
+            raise LiveReadError("a running node task has no listed container")
+        if containers[container].startswith(CHAOS_MESH_PREFIX):
+            images.append(containers[container])
+    versions, repositories = set(), set()
+    for ref in images:
+        if "@" in ref:
+            raise LiveReadError("a running Chaos Mesh image is named by digest, not a version tag")
+        repository, sep, tag = ref.rpartition(":")
+        if not sep or "/" in tag or not repository.startswith(CHAOS_MESH_PREFIX):
+            raise LiveReadError("a running Chaos Mesh image carries no version tag")
+        version = tag[1:] if tag.startswith("v") else tag
+        if _CHAOS_VERSION.fullmatch(version) is None:
+            raise LiveReadError("a running Chaos Mesh image's tag is not a version")
+        versions.add(version)
+        repositories.add(repository)
+    if any(r not in repositories for r in CHAOS_MESH_REQUIRED):
+        raise LiveReadError("a required Chaos Mesh component is not running")
+    if len(versions) != 1:
+        raise LiveReadError("the running Chaos Mesh images disagree on their version")
+    return versions.pop()
 
 
 def pick_locked_images(found: Mapping[str, str], refs: tuple[str, ...]) -> dict[str, str]:
@@ -509,6 +625,23 @@ class Production:
         if qdir is not None and (qdir.exists() or qdir.is_symlink()):
             service.qdir = qdir
         return service
+
+    def do_nothing(self):
+        """M14B-4a-2's do-nothing orchestration (DN-OD-3) with its production defaults: the same
+        readers, verifier and evidence as Phase A, and no test seam passed (RF-N1, PA-N1)."""
+        from safeops.experiment.campaign.execution.do_nothing import DoNothingCampaign
+
+        feed = CheckoutFeed(self.where.repo_root)
+        return DoNothingCampaign(
+            campaign_dir=self.where.campaign_dir,
+            qualification_root=self.where.qualification_root,
+            conditions=self.conditions,
+            evidence=Evidence(self.readers, feed, fresh_source=True),
+            rate_rows=self.rate_rows,
+            instance=self.readers.instance,
+            verifier=self.readers.verifier(),
+            environ=self.environ,
+        )
 
     def open(self, *, at: str) -> Opened:
         """B3b-1's opening authority, fed one live checkout observation taken now and the live

@@ -817,6 +817,10 @@ def test_qr_rv1_changes_only_the_authorized_code() -> None:
     assert _changed_since_b4a_baseline("safeops/experiment/campaign/execution/commands.py") == {
         "reconcile",
         "qualify",  # QRRF1-R2 owner ruling: the never-admitted reservation is abandoned
+        # M14B-4a-2 (DN-OD-3 owner ruling): run's dispatch and its PHASE_A_COMPLETE text, pinned
+        # against 5f03a9a by tests/test_m14b4a2_scope.py
+        "run",
+        "_EXIT_TEXT",
     }
 
 

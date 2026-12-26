@@ -100,13 +100,23 @@ def _baseline(rel: str) -> str:
     return proc.stdout
 
 
+# M14B-4a-2's two owner-authorized changes inside this list (DN-OD-2: decision 0048; OD-1-M and
+# DN-OD-3: production.py's platform reader and do-nothing factory), each pinned member by member
+# against 5f03a9a in tests/test_m14b4a2_scope.py. Nothing else here may differ.
+B4A2_AUTHORIZED = (
+    "docs/decisions/0048-m14b4a2-do-nothing-record-and-execution.md",
+    "safeops/experiment/campaign/execution/production.py",
+)
+
+
 def test_protected_surfaces_and_gate_v1_dependencies_are_unchanged_since_7de0638() -> None:
     proc = _git("diff", "--name-only", BASELINE, "--", *PROTECTED)
     if proc.returncode != 0:
         pytest.skip("the B3b-2b-1 closure commit is not available here")
-    assert proc.stdout.split() == []
     untracked = _git("ls-files", "--others", "--exclude-standard", "--", *PROTECTED)
-    assert untracked.stdout.split() == []
+    assert sorted(set(proc.stdout.split()) | set(untracked.stdout.split())) == sorted(
+        B4A2_AUTHORIZED
+    )
 
 
 RECONCILIATION = "safeops/experiment/campaign/reconciliation.py"
@@ -181,6 +191,9 @@ def test_commands_changed_only_in_reconcile_and_the_phase_a_complete_text() -> N
         # pinned against bf3bf45 by
         # tests/test_m14b4a_qr_rv1.py::test_qr_rv1_changes_only_the_authorized_code
         "qualify",
+        # M14B-4a-2 (DN-OD-3 owner ruling): run dispatches to the do-nothing block after Phase-A
+        # completion; pinned against 5f03a9a by tests/test_m14b4a2_scope.py
+        "run",
     }
 
 

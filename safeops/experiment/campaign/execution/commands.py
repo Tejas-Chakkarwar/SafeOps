@@ -285,8 +285,9 @@ _EXIT_CODES = {
 }
 
 _EXIT_TEXT = {
-    Exit.PHASE_A_COMPLETE: "every Phase-A position is resolved; the do-nothing block is"
-    " M14B-4's, and `safeops campaign close` (B1's fold) refuses until it is resolved",
+    Exit.PHASE_A_COMPLETE: "every Phase-A position is resolved; run `safeops campaign run` again"
+    " to execute the do-nothing block (DN-OD-3); `safeops campaign close` (B1's fold) refuses"
+    " until it is resolved",
     Exit.CLOSED: "the campaign is closed",
     Exit.STOPPED: "a STOP awaits its owner review (`safeops campaign review`)",
     Exit.REBUILD_REQUIRED: "a rebuild obligation is outstanding: run `safeops campaign rebuild`",
@@ -298,19 +299,41 @@ _EXIT_TEXT = {
 
 
 def run(prod: Production) -> Outcome:
-    svc = prod.phase_a()
-    report = svc.run()
-    lines = [
-        f"attempt position {a.position} unit {list(a.unit)} attempt {a.attempt_number}:"
-        f" admitted={a.admitted} status={a.status} accounting="
-        f"{None if a.accounting is None else a.accounting.value} cost_usd={a.cost_usd}"
+    """Phase A until it is complete; the next run after Phase-A completion executes the do-nothing
+    block (DN-OD-3). The do-nothing service decides which, under its one campaign lock (N-8)."""
+    from safeops.experiment.campaign.execution.do_nothing import (
+        DN_EXIT_TEXT,
+        Branch,
+        DNExit,
+        run_campaign,
+    )
+
+    done = run_campaign(prod)
+    svc, report = done.service, done.report
+    if done.branch is Branch.PHASE_A:
+        lines = [
+            f"attempt position {a.position} unit {list(a.unit)} attempt {a.attempt_number}:"
+            f" admitted={a.admitted} status={a.status} accounting="
+            f"{None if a.accounting is None else a.accounting.value} cost_usd={a.cost_usd}"
+            f" quarantine={None if a.quarantine is None else a.quarantine.value}"
+            for a in report.attempts
+        ]
+        lines.append(f"exit {report.exit.value}: {_EXIT_TEXT[report.exit]}")
+        if report.exit is Exit.WORKER_QUARANTINED and svc.refusal_detail:
+            lines.append(f"detail: {svc.refusal_detail}")
+        return Outcome(_EXIT_CODES[report.exit], tuple(lines))
+    lines = [  # the do-nothing block's report (no accounting: it has no provider)
+        f"attempt do-nothing position {a.position} unit {list(a.unit)} attempt"
+        f" {a.attempt_number}: admitted={a.admitted} status={a.status}"
         f" quarantine={None if a.quarantine is None else a.quarantine.value}"
         for a in report.attempts
     ]
-    lines.append(f"exit {report.exit.value}: {_EXIT_TEXT[report.exit]}")
-    if report.exit is Exit.WORKER_QUARANTINED and svc.refusal_detail:
+    lines.append(f"exit {report.exit.value}: {DN_EXIT_TEXT[report.exit]}")
+    if report.exit is DNExit.WORKER_QUARANTINED and svc.refusal_detail:
         lines.append(f"detail: {svc.refusal_detail}")
-    return Outcome(_EXIT_CODES[report.exit], tuple(lines))
+    if report.exit is DNExit.DO_NOTHING_COMPLETE:
+        return Outcome(Code.OK, tuple(lines))
+    return Outcome(_EXIT_CODES[Exit(report.exit.value)], tuple(lines))
 
 
 # --- rebuild ---------------------------------------------------------------------------------

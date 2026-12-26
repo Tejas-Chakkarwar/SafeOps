@@ -16,11 +16,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # Every production module of the campaign package, written out literally: M14B-1's, then the
 # M14B-2 control plane's (admission, evidence, freeze, money), then M14B-3a's pure qualification
 # and durable-evidence modules (qualification, durable, reconciliation), then M14B-3b-1's
-# (opening, rebuild, refusal_detail), under the same package rule. The execution subpackage
+# (opening, rebuild, refusal_detail), then M14B-4a-2's do-nothing record family (do_nothing_record),
+# under the same package rule. The execution subpackage
 # (campaign/execution/) is pinned in test_m14b3a_classifier.
 CAMPAIGN_MODULES = (
     "safeops/experiment/campaign/__init__.py",
     "safeops/experiment/campaign/admission.py",
+    "safeops/experiment/campaign/do_nothing_record.py",  # M14B-4a-2, the same package rule
     "safeops/experiment/campaign/durable.py",
     "safeops/experiment/campaign/evidence.py",
     "safeops/experiment/campaign/freeze.py",

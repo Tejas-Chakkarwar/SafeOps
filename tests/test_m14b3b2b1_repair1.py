@@ -53,6 +53,12 @@ class Node:
             raise NodeCheckError("the node container is not the owned control plane")
 
     def _docker(self, *args) -> str:
+        if args[2:] in (prod_mod.CTR_CONTAINERS_ARGV, prod_mod.CTR_TASKS_ARGV):
+            # M14B-4a-2 (OD-1-M): the platform reader's two listings are not this fake's subject.
+            # Unanswered, the platform section stays unavailable, as these tests assert.
+            from safeops.environment.node import NodeCheckError
+
+            raise NodeCheckError("this fake answers only the image inventory")
         self.calls += 1
         assert args == ("exec", self.node, *prod_mod.CTR_IMAGES_ARGV)
         lines = ["REF TYPE DIGEST SIZE PLATFORMS LABELS"]

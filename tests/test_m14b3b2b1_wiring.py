@@ -349,8 +349,10 @@ def test_images_go_through_the_identity_checked_node_with_a_fixed_argv(graph, mo
 
 
 def test_od1_the_platform_section_is_never_self_attested(graph, monkeypatch) -> None:
-    """OD-1 (deferred to M14B-4): the platform section is never reported, so admission refuses
-    it. Every source a self-attesting section could draw on is supplied synthetically at its
+    """OD-1 (M14B-4a-2, owner ruling OD-1-M): the platform section is observed from the running
+    Chaos Mesh images only (tests/test_m14b4a2_od1.py), never self-attested: with no readable
+    freeze here it is not observed at all, so admission refuses it. Every source a self-attesting
+    section could draw on is supplied synthetically at its
     external-effect boundary (a recording Kubectl for the server version, a fake process runner
     for `kind version`; the configuration's chart version is right there), so a regression is
     caught by its result (DID NOT RAISE), never by a credential failure. The production Kubectl
@@ -378,7 +380,7 @@ def test_od1_the_platform_section_is_never_self_attested(graph, monkeypatch) -> 
     assert graph.readers.kubernetes_version() == "v1.37.0"  # the sources really are available
     assert graph.readers.kind_version() == "v0.31.0"
     built.clear()
-    with pytest.raises(P.LiveReadError, match="OD-1"):
+    with pytest.raises(P.LiveReadError, match="no platform is observed"):
         graph.readers.platform()
     assert built == [] and trapped == []  # OD-1 observes nothing; no production Kubectl
 

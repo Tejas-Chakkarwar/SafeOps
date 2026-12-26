@@ -23,6 +23,7 @@ B3A_EXECUTION_MODULES = (
     "safeops/experiment/campaign/execution/closing.py",  # M14B-3b-2b-2, the same package rule
     "safeops/experiment/campaign/execution/commands.py",  # M14B-3b-2b-1, the same package rule
     "safeops/experiment/campaign/execution/criteria.py",
+    "safeops/experiment/campaign/execution/do_nothing.py",  # M14B-4a-2, the same package rule
     "safeops/experiment/campaign/execution/identity.py",
     "safeops/experiment/campaign/execution/phase_a.py",  # M14B-3b-2a, the same package rule
     "safeops/experiment/campaign/execution/pricing.py",

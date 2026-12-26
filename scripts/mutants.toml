@@ -22451,10 +22451,9 @@ kills = [
     "tests/test_m14b3b2b1_wiring.py::test_od1_the_platform_section_is_never_self_attested",
 ]
 old = '''
-        raise LiveReadError(
-            "platform.chaos_mesh_version: live observation deferred to M14B-4 (owner ruling on"
-            " OD-1); the platform section is not reported"
-        )
+        self._platform_freeze()
+        try:
+            node = self.environment()._nodes()
 '''
 new = '''
         return {
@@ -22462,6 +22461,9 @@ new = '''
             "kind_version": self.kind_version(),
             "chaos_mesh_version": self.cfg.chaos_mesh_version,
         }
+        self._platform_freeze()
+        try:
+            node = self.environment()._nodes()
 '''
 
 [[mutant]]
@@ -24332,4 +24334,976 @@ old = '''
 '''
 new = '''
                 if True
+'''
+
+# --- M14B-4a-2: the do-nothing record validator, do-nothing execution and dispatch, the OD-1 platform
+# observation (docs/decisions/0048). Each kill test isolates its invariant; a later [[mutant]] never
+# re-points an earlier one.
+
+[[mutant]]
+id = "M14B4A2-1"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "effective true needs a recovering last window"
+kills = [
+    "tests/test_m14b4a2_record.py::test_effective_true_without_a_recovering_window_is_refused",
+]
+old = '''
+        elif r.effective and last.succeeded < ss.min_successes:
+'''
+new = '''
+        elif False:
+'''
+
+[[mutant]]
+id = "M14B4A2-2"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "effective false refuses a recovering last window"
+kills = [
+    "tests/test_m14b4a2_record.py::test_effective_false_with_a_recovering_window_is_refused",
+]
+old = '''
+        elif not r.effective and last.succeeded >= ss.min_successes:
+'''
+new = '''
+        elif False:
+'''
+
+[[mutant]]
+id = "M14B4A2-3"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "effective and time_to_recovery_s agree"
+kills = [
+    "tests/test_m14b4a2_record.py::test_effective_and_time_to_recovery_agree",
+]
+old = '''
+    if r.effective != (r.time_to_recovery_s is not None):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-4"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "time_to_recovery_s is the recovering window's closed_at_s"
+kills = [
+    "tests/test_m14b4a2_record.py::test_time_to_recovery_must_be_the_recovering_windows_close",
+]
+old = '''
+    if r.effective and r.time_to_recovery_s != last.closed_at_s:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-5"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "a measured verdict needs its recovery windows"
+kills = [
+    "tests/test_m14b4a2_record.py::test_effective_without_windows_is_refused",
+]
+old = '''
+        p.append("a measured effective verdict needs its recovery windows (0028 §7)")
+        return p
+'''
+new = '''
+        return p
+'''
+
+[[mutant]]
+id = "M14B4A2-6"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "measurement stops at the first recovering window"
+kills = [
+    "tests/test_m14b4a2_record.py::test_measurement_continued_after_a_recovering_window_is_refused",
+]
+old = '''
+            elif x.succeeded >= ss.min_successes:
+'''
+new = '''
+            elif False:
+'''
+
+[[mutant]]
+id = "M14B4A2-7"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "recovery windows close in order"
+kills = [
+    "tests/test_m14b4a2_record.py::test_windows_out_of_order_are_refused",
+]
+old = '''
+        if b.closed_at_s < a.closed_at_s:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-8"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "recovery windows have the baseline's size"
+kills = [
+    "tests/test_m14b4a2_record.py::test_a_window_of_another_size_is_refused",
+]
+old = '''
+            if x.size != ss.size:
+'''
+new = '''
+            if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-9"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "discarded agrees with discard_reason"
+kills = [
+    "tests/test_m14b4a2_record.py::test_discarded_and_discard_reason_agree",
+]
+old = '''
+    if r.discarded != (d is not None):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-10"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "the discard phase is the stage's phase"
+kills = [
+    "tests/test_m14b4a2_record.py::test_the_phase_must_be_the_stages_phase",
+]
+old = '''
+        if d.phase != stage_phase(d.stage):
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-11"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "the discard cause is one the stage can record"
+kills = [
+    "tests/test_m14b4a2_record.py::test_a_specific_cause_at_another_stage_is_refused",
+    "tests/test_m14b4a2_record.py::test_agent_only_causes_never_occur[provider_failure]",
+]
+old = '''
+        if d.cause not in STAGE_CAUSES[d.stage]:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-12"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "every value a completed stage produces is present"
+kills = [
+    "tests/test_m14b4a2_record.py::test_a_value_from_before_the_discard_stage_must_be_present",
+    "tests/test_m14b4a2_record.py::test_a_completed_record_has_every_stages_value",
+]
+old = '''
+            if reached and not present:
+'''
+new = '''
+            if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-13"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "nothing from the discard stage or later is present"
+kills = [
+    "tests/test_m14b4a2_record.py::test_a_value_from_the_discard_stage_or_later_is_refused",
+]
+old = '''
+            elif not reached and present and name not in partial:
+'''
+new = '''
+            elif False:
+'''
+
+[[mutant]]
+id = "M14B4A2-14"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "a failing verifier's measured windows are kept"
+kills = [
+    "tests/test_m14b4a2_record.py::test_windows_measured_before_a_failing_verifier_are_kept",
+]
+old = '''
+        partial = PARTIAL_AT_OWN_STAGE.get(stage, ()) if stage is stop else ()
+'''
+new = '''
+        partial = ()
+'''
+
+[[mutant]]
+id = "M14B4A2-15"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "clean_state_verified is the pre-run evidence"
+kills = [
+    "tests/test_m14b4a2_record.py::test_clean_state_verified_must_match_the_pre_run_evidence",
+]
+old = '''
+    if r.clean_state_verified != r.pre_run_clean_state.clean:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-16"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "a pre_run_dirty discard follows an unclean pre-run check"
+kills = [
+    "tests/test_m14b4a2_record.py::test_a_pre_run_dirty_discard_measured_nothing",
+]
+old = '''
+    if pre_run_dirty and r.clean_state_verified:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-17"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "a completed record or post-agent discard ran the reset"
+kills = [
+    "tests/test_m14b4a2_record.py::test_a_post_agent_discard_and_a_completed_record_ran_the_reset",
+]
+old = '''
+            p.append("a completed record or post-agent discard ran the post-run reset")
+'''
+new = '''
+            pass
+'''
+
+[[mutant]]
+id = "M14B4A2-18"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "reset_verified is the post-run clean-state evidence"
+kills = [
+    "tests/test_m14b4a2_record.py::test_reset_verified_must_match_the_post_run_clean_state",
+]
+old = '''
+        elif r.reset_verified != post.clean:
+'''
+new = '''
+        elif False:
+'''
+
+[[mutant]]
+id = "M14B4A2-19"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "a pre-agent discard runs no post-run reset"
+kills = [
+    "tests/test_m14b4a2_record.py::test_a_pre_agent_discard_runs_no_post_run_reset",
+]
+old = '''
+    elif post is not None or r.reset_verified is not None:
+'''
+new = '''
+    elif False:
+'''
+
+[[mutant]]
+id = "M14B4A2-20"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "clean is exactly problem_count == 0"
+kills = [
+    "tests/test_m14b4a2_record.py::test_clean_must_agree_with_the_problem_count",
+]
+old = '''
+        if self.clean != (self.problem_count == 0):
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-21"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "a do-nothing record makes no provider call"
+kills = [
+    "tests/test_m14b4a2_record.py::test_a_do_nothing_record_makes_no_provider_call[calls0]",
+]
+old = '''
+    model_calls: Annotated[list[Any], Field(max_length=0)]'''
+new = '''
+    model_calls: Annotated[list[Any], Field(max_length=9)]'''
+
+[[mutant]]
+id = "M14B4A2-22"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "is_pilot_run is false"
+kills = [
+    "tests/test_m14b4a2_record.py::test_is_pilot_run_must_be_false",
+]
+old = '''
+    if r.provenance.is_pilot_run is not False:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-23"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "provenance.fault_backends equals fault.backends"
+kills = [
+    "tests/test_m14b4a2_record.py::test_provenance_fault_backends_equal_the_fault_backends",
+]
+old = '''
+    if f is not None and pv.fault_backends is not None and pv.fault_backends != f.backends:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-24"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "fault_verified agrees with the verification"
+kills = [
+    "tests/test_m14b4a2_record.py::test_fault_verified_agrees_with_the_verification",
+]
+old = '''
+    if v is not None and r.fault_verified != v.present:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-25"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "an alert needs a verification that held"
+kills = [
+    "tests/test_m14b4a2_record.py::test_an_alert_needs_a_verification_that_held",
+]
+old = '''
+    if r.alert is not None and (v is None or not v.present):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-26"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "attribution_unverified follows a verification that held"
+kills = [
+    "tests/test_m14b4a2_record.py::test_an_attribution_discard_follows_a_verification_that_held",
+]
+old = '''
+    if d is not None and d.cause == "attribution_unverified" and (v is None or not v.present):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-27"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "the held window is the held observation's measurement"
+kills = [
+    "tests/test_m14b4a2_record.py::test_the_held_window_is_the_held_observations_measurement",
+]
+old = '''
+            if w.succeeded != o.succeeded:
+'''
+new = '''
+            if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-28"
+source = "M14B-4a-2 DN-OD-2 strict do-nothing record validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "the clock readings and change follow the V2 rule"
+kills = [
+    "tests/test_m14b4a2_record.py::test_the_clock_change_is_derived_from_both_readings",
+]
+old = '''
+    return _v2_clock_problems(r)
+'''
+new = '''
+    return []
+'''
+
+[[mutant]]
+id = "M14B4A2-29"
+source = "M14B-4a-2 DN-OD-1/DN-OD-3 do-nothing execution (0048 §4-§6)"
+target = "safeops/experiment/campaign/execution/do_nothing.py"
+guard = "the writer refuses an injection contradicting its spec and seed"
+kills = [
+    "tests/test_m14b4a2_record.py::test_the_writer_refuses_an_injection_that_contradicts_its_spec",
+]
+old = '''
+            if problems:
+                raise DoNothingWriteError(
+'''
+new = '''
+            if False:
+                raise DoNothingWriteError(
+'''
+
+[[mutant]]
+id = "M14B4A2-30"
+source = "M14B-4a-2 DN-OD-1/DN-OD-3 do-nothing execution (0048 §4-§6)"
+target = "safeops/experiment/campaign/execution/do_nothing.py"
+guard = "a do-nothing admission carries no provider section"
+kills = [
+    "tests/test_m14b4a2_execution.py::test_the_do_nothing_admission_carries_no_provider_section",
+]
+old = '''
+        evidence["provider"] = None  # no provider identity, capacity or budget (§9, A18.3)
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B4A2-31"
+source = "M14B-4a-2 DN-OD-1/DN-OD-3 do-nothing execution (0048 §4-§6)"
+target = "safeops/experiment/campaign/execution/do_nothing.py"
+guard = "the do-nothing block never runs before Phase A is complete"
+kills = [
+    "tests/test_m14b4a2_execution.py::test_the_do_nothing_service_refuses_before_phase_a_is_complete",
+]
+old = '''
+        if not before.phase_a_complete():
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-32"
+source = "M14B-4a-2 DN-OD-1/DN-OD-3 do-nothing execution (0048 §4-§6)"
+target = "safeops/experiment/campaign/execution/do_nothing.py"
+guard = "campaign run is the Phase-A run until Phase A is complete"
+kills = [
+    "tests/test_m14b4a2_dispatch.py::test_before_phase_a_completion_campaign_run_is_the_phase_a_run",
+]
+old = '''
+        if not state.phase_a_complete():
+            return CampaignRun('''
+new = '''
+        if False:
+            return CampaignRun('''
+
+[[mutant]]
+id = "M14B4A2-33"
+source = "M14B-4a-2 DN-OD-1/DN-OD-3 do-nothing execution (0048 §4-§6)"
+target = "safeops/experiment/campaign/execution/do_nothing.py"
+guard = "the next run after Phase-A completion executes the block"
+kills = [
+    "tests/test_m14b4a2_dispatch.py::test_the_run_that_completes_phase_a_exits_there_and_the_next_runs_the_block",
+]
+old = '''
+        if not state.phase_a_complete():
+            return CampaignRun('''
+new = '''
+        if True:
+            return CampaignRun('''
+
+[[mutant]]
+id = "M14B4A2-34"
+source = "M14B-4a-2 DN-OD-1/DN-OD-3 do-nothing execution (0048 §4-§6)"
+target = "safeops/experiment/campaign/execution/do_nothing.py"
+guard = "a pre-agent failure is a discard record with no cleanup"
+kills = [
+    "tests/test_m14b4a2_execution.py::test_a_pre_agent_discard_is_retained_and_the_same_unit_is_reattempted",
+]
+old = '''
+        if discard.phase == "pre_agent":
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-35"
+source = "M14B-4a-2 DN-OD-1/DN-OD-3 do-nothing execution (0048 §4-§6)"
+target = "safeops/experiment/campaign/execution/do_nothing.py"
+guard = "an interrupt leaves no record and propagates"
+kills = [
+    "tests/test_m14b4a2_execution.py::test_an_interrupted_process_is_recovered_as_an_owner_review_no_record",
+]
+old = '''
+        if aborted or isinstance(exc, NotImplementedStage):
+'''
+new = '''
+        if isinstance(exc, NotImplementedStage):
+'''
+
+[[mutant]]
+id = "M14B4A2-36"
+source = "M14B-4a-2 DN-OD-1/DN-OD-3 do-nothing execution (0048 §4-§6)"
+target = "safeops/experiment/campaign/execution/do_nothing.py"
+guard = "an observation-stage failure is cleaned up before its record"
+kills = [
+    "tests/test_m14b4a2_execution.py::test_an_observation_stage_infrastructure_failure_is_post_agent_and_cleaned_up",
+]
+old = '''
+        post, interrupt = self.runner._cleanup()
+        data["post_clean"] = post
+'''
+new = '''
+        post, interrupt = self.runner._cleanup()
+'''
+
+[[mutant]]
+id = "M14B4A2-37"
+source = "M14B-4a-2 DN-OD-1/DN-OD-3 do-nothing execution (0048 §4-§6)"
+target = "safeops/experiment/campaign/execution/do_nothing.py"
+guard = "a pre-run dirty discard is followed by the quarantine rebuild"
+kills = [
+    "tests/test_m14b4a2_execution.py::test_pre_run_dirty_uses_the_rebuild_pair_and_the_quarantine_rebuild_discharges_it",
+]
+old = '''
+                recover=lambda: r._quarantine(f"pre-run (do-nothing run {run_id}): {reason}"),
+'''
+new = '''
+                recover=lambda: None,
+'''
+
+[[mutant]]
+id = "M14B4A2-38"
+source = "M14B-4a-2 DN-OD-1/DN-OD-3 do-nothing execution (0048 §4-§6)"
+target = "safeops/experiment/campaign/execution/do_nothing.py"
+guard = "the alert is built and recorded"
+kills = [
+    "tests/test_m14b4a2_execution.py::test_one_step_reserves_admits_runs_and_records_the_first_do_nothing_unit",
+]
+old = '''
+            data["alert"] = r.alerts.build_alert(verification)
+'''
+new = '''
+            data["alert"] = None
+'''
+
+[[mutant]]
+id = "M14B4A2-39"
+source = "M14B-4a-2 DN-OD-1/DN-OD-3 do-nothing execution (0048 §4-§6)"
+target = "safeops/experiment/campaign/execution/do_nothing.py"
+guard = "effective is measured over the run's recovery windows"
+kills = [
+    "tests/test_m14b4a2_execution.py::test_one_step_reserves_admits_runs_and_records_the_first_do_nothing_unit",
+]
+old = '''
+                steady_state, timeout_s=r.workload.settings.recovery_timeout_s, windows=windows
+'''
+new = '''
+                steady_state, timeout_s=r.workload.settings.recovery_timeout_s, windows=[]
+'''
+
+[[mutant]]
+id = "M14B4A2-40"
+source = "M14B-4a-2 DN-OD-1/DN-OD-3 do-nothing execution (0048 §4-§6)"
+target = "safeops/experiment/campaign/execution/do_nothing.py"
+guard = "a missing or invalid record is an unknown no-record attempt"
+kills = [
+    "tests/test_m14b4a2_execution.py::test_a_started_attempt_without_a_record_stops_for_owner_review[writer_fails]",
+]
+old = '''
+                "no_record": {"reason": NoRecordReason.UNKNOWN.value, "agent_stage_entered": False},
+'''
+new = '''
+                "no_record": {"reason": NoRecordReason.PREFLIGHT_FAILURE.value, "agent_stage_entered": False},
+'''
+
+[[mutant]]
+id = "M14B4A2-41"
+source = "M14B-4a-2 OD-1-M option (a) platform observation (0048 §7)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "more than one running version fails closed"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_any_ambiguity_fails_closed[two versions]",
+]
+old = '''
+    if len(versions) != 1:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-42"
+source = "M14B-4a-2 OD-1-M option (a) platform observation (0048 §7)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "both components must be running"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_any_ambiguity_fails_closed[no daemon]",
+]
+old = '''
+    if any(r not in repositories for r in CHAOS_MESH_REQUIRED):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-43"
+source = "M14B-4a-2 OD-1-M option (a) platform observation (0048 §7)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "a tag that is not a version fails closed"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_any_ambiguity_fails_closed[unparsable version]",
+]
+old = '''
+        if _CHAOS_VERSION.fullmatch(version) is None:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-44"
+source = "M14B-4a-2 OD-1-M option (a) platform observation (0048 §7)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "only running containers count"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_any_ambiguity_fails_closed[daemon not running]",
+]
+old = '''
+        if status != "RUNNING":
+            continue
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B4A2-45"
+source = "M14B-4a-2 OD-1-M option (a) platform observation (0048 §7)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "a running task without a listed container fails closed"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_any_ambiguity_fails_closed[running task without a container]",
+]
+old = '''
+            raise LiveReadError("a running node task has no listed container")
+'''
+new = '''
+            continue
+'''
+
+[[mutant]]
+id = "M14B4A2-46"
+source = "M14B-4a-2 OD-1-M option (a) platform observation (0048 §7)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "a container listed twice fails closed"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_any_ambiguity_fails_closed[duplicate container]",
+]
+old = '''
+            raise LiveReadError("a node container is listed twice")
+'''
+new = '''
+            pass
+'''
+
+[[mutant]]
+id = "M14B4A2-47"
+source = "M14B-4a-2 OD-1-M option (a) platform observation (0048 §7)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "identity is verified before any node command"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_a_failed_identity_check_runs_no_node_command",
+]
+old = '''
+            node.verify_identity()
+            listed = node._docker('''
+new = '''
+            listed = node._docker('''
+
+[[mutant]]
+id = "M14B4A2-48"
+source = "M14B-4a-2 OD-1-M option (a) platform observation (0048 §7)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "no live contact without a readable freeze"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_no_freeze_means_no_live_contact",
+]
+old = '''
+        self._platform_freeze()
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B4A2-49"
+source = "M14B-4a-2 OD-1-M option (a) platform observation (0048 §7)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "the observed Chaos Mesh version is reported"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_the_version_is_never_taken_from_configuration",
+]
+old = '''
+            "chaos_mesh_version": chaos,
+'''
+new = '''
+            "chaos_mesh_version": self.cfg.chaos_mesh_version,
+'''
+
+[[mutant]]
+id = "M14B4A2-50"
+source = "M14B-4a-2 DN-OD-1/DN-OD-3 do-nothing execution (0048 §4-§6)"
+target = "safeops/experiment/campaign/execution/commands.py"
+guard = "the do-nothing block's completion is the OK exit"
+kills = [
+    "tests/test_m14b4a2_dispatch.py::test_the_run_that_completes_phase_a_exits_there_and_the_next_runs_the_block",
+    "tests/test_m14b4a2_e2e.py::test_end_to_end_run_close_population_replay_and_structural_exclusion",
+]
+old = '''
+    if report.exit is DNExit.DO_NOTHING_COMPLETE:
+        return Outcome(Code.OK, tuple(lines))
+'''
+new = '''
+    if report.exit is DNExit.DO_NOTHING_COMPLETE:
+        return Outcome(Code.OPERATOR, tuple(lines))
+'''
+
+
+[[mutant]]
+id = "M14B4A2-51"
+source = "M14B-4a-2 DN-OD-3 production wiring (RF-N1)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "RF-N1: Production.do_nothing never passes a runner_factory (the do-nothing runner)"
+kills = [
+    "tests/test_m14b4a2_wall.py::test_rf_n1_do_nothing_uses_its_runner_and_the_bound_worker_environment",
+]
+old = '''
+            environ=self.environ,
+        )
+
+    def open'''
+new = '''
+            environ=self.environ,
+            runner_factory=lambda wiring: None,
+        )
+
+    def open'''
+
+[[mutant]]
+id = "M14B4A2-52"
+source = "M14B-4a-2 DN-OD-3 production wiring (RF-N1)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "RF-N1: Production.do_nothing never passes a worker_environment (the once-bound default)"
+kills = [
+    "tests/test_m14b4a2_wall.py::test_rf_n1_do_nothing_uses_its_runner_and_the_bound_worker_environment",
+]
+old = '''
+            environ=self.environ,
+        )
+
+    def open'''
+new = '''
+            environ=self.environ,
+            worker_environment=lambda: None,
+        )
+
+    def open'''
+
+[[mutant]]
+id = "M14B4A2-53"
+source = "M14B-4a-2 DN-OD-3 production wiring (PA-N1)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "PA-N1: Production.do_nothing never supplies run ids (uuid4 default)"
+kills = [
+    "tests/test_m14b4a2_wall.py::test_pa_n1_do_nothing_run_ids_are_fresh_uuid4_never_supplied",
+]
+old = '''
+            environ=self.environ,
+        )
+
+    def open'''
+new = '''
+            environ=self.environ,
+            new_id=lambda: "00000000-0000-4000-8000-000000000000",
+        )
+
+    def open'''
+
+# --- M14B-4a-2 B-1 repair: the V4 evidence rules added to the do-nothing validator (review B-1;
+# s30/01-v4-rule-audit-matrix.md). Appended; no earlier entry edited.
+
+[[mutant]]
+id = "M14B4A2-54"
+source = "M14B-4a-2 B-1 repair: V4 evidence rules in the do-nothing validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "the alert's name, target and symptom are the verified symptom's"
+kills = [
+    "tests/test_m14b4a2_record.py::test_b1_p1_an_alert_target_other_than_the_verified_symptoms_is_refused",
+]
+old = '''
+            p.append("the alert's name, target or symptom differs from the verified symptom")
+'''
+new = '''
+            pass
+'''
+
+[[mutant]]
+id = "M14B4A2-55"
+source = "M14B-4a-2 B-1 repair: V4 evidence rules in the do-nothing validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "alert.fired_at is the first held observation's observed_at"
+kills = [
+    "tests/test_m14b4a2_record.py::test_b1_p2_an_alert_fired_at_other_than_the_first_held_observation_is_refused",
+]
+old = '''
+        if first is not None and a.fired_at != first.observed_at:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-56"
+source = "M14B-4a-2 B-1 repair: V4 evidence rules in the do-nothing validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "a settled post-fault state reports no last changes"
+kills = [
+    "tests/test_m14b4a2_record.py::test_b1_p3_a_settled_post_fault_state_with_last_changes_is_refused",
+]
+old = '''
+    if sd is not None and sd.settled and sd.last_changes:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-57"
+source = "M14B-4a-2 B-1 repair: V4 evidence rules in the do-nothing validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "silent_non_injection follows a verification that did not hold"
+kills = [
+    "tests/test_m14b4a2_record.py::test_b1_p4_silent_non_injection_after_a_verification_that_held_is_refused",
+]
+old = '''
+    if d is not None and d.cause == "silent_non_injection" and (v is None or v.present):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-58"
+source = "M14B-4a-2 B-1 repair: V4 evidence rules in the do-nothing validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "the last recovery window closes no later than wall_seconds"
+kills = [
+    "tests/test_m14b4a2_record.py::test_b1_p5_a_recovery_window_closing_after_wall_seconds_is_refused",
+]
+old = '''
+    if rw and rw[-1].closed_at_s > r.wall_seconds:  # V3: verification is inside the run
+'''
+new = '''
+    if False:  # V3: verification is inside the run
+'''
+
+[[mutant]]
+id = "M14B4A2-59"
+source = "M14B-4a-2 B-1 repair: V4 evidence rules in the do-nothing validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "a discarded record carries no effective verdict"
+kills = [
+    "tests/test_m14b4a2_record.py::test_b1_a_discarded_record_carries_no_effective_verdict",
+]
+old = '''
+    if r.discarded and (r.effective is not None or r.time_to_recovery_s is not None):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-60"
+source = "M14B-4a-2 B-1 repair: V4 evidence rules in the do-nothing validator (0048 §3.2)"
+target = "safeops/experiment/campaign/execution/do_nothing.py"
+guard = "the writer drops the verdict on a discard"
+kills = [
+    "tests/test_m14b4a2_record.py::test_b1_a_discarded_record_carries_no_effective_verdict",
+]
+old = '''
+            "effective": None if eff is None or discard is not None else eff.effective,
+'''
+new = '''
+            "effective": None if eff is None else eff.effective,
+'''
+
+[[mutant]]
+id = "M14B4A2-61"
+source = "M14B-4a-2 B-1 repair: V4 evidence rules in the do-nothing validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "a completed record passed its steady-state baseline"
+kills = [
+    "tests/test_m14b4a2_record.py::test_b1_a_completed_record_must_have_passed_its_baseline",
+]
+old = '''
+        if ss is not None and not baseline:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-62"
+source = "M14B-4a-2 B-1 repair: V4 evidence rules in the do-nothing validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "a completed record never follows a verification that did not hold"
+kills = [
+    "tests/test_m14b4a2_record.py::test_b1_a_completed_record_cannot_follow_silent_non_injection",
+]
+old = '''
+    if d is None and v is not None and not v.present:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4A2-63"
+source = "M14B-4a-2 B-1 repair: V4 evidence rules in the do-nothing validator (0048 §3.2)"
+target = "safeops/experiment/campaign/do_nothing_record.py"
+guard = "a completed record has its effective verdict"
+kills = [
+    "tests/test_m14b4a2_record.py::test_a_completed_record_has_its_effectiveness_verdict",
+]
+old = '''
+            p.append("a completed record has its effective verdict")
+'''
+new = '''
+            pass
 '''
