@@ -21,6 +21,8 @@ REPO = Path(__file__).resolve().parent.parent
 BASELINE = "03cc0f341c8322a8dc585407a5ad91643d3e300b"  # PERF-N1 closed
 FINAL_FREEZE = m14b4b_pin.FINAL_FREEZE
 DECISION_0049 = m14b4b_pin.DECISION_0049
+# Decision 0050 (the M14B owner-ruling compilation; it does not amend Decision 0047), by exact path.
+DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
 B4B_PRODUCTION_NEW = (m14b4b_pin.SHARED, FINAL_FREEZE)
 B4B_TESTS_NEW = m14b4b_pin.TESTS_NEW
 PROTECTED = (
@@ -99,7 +101,7 @@ def _changed(*paths: str) -> list[str]:
 
 
 def test_exactly_the_m14b4b_paths_change_since_03cc0f3() -> None:
-    assert _changed() == sorted(m14b4b_pin.PATHS)
+    assert _changed() == sorted((*m14b4b_pin.PATHS, DECISION_0050))
 
 
 def test_protected_surfaces_and_gate_v1_dependencies_are_unchanged_since_03cc0f3() -> None:
@@ -115,7 +117,7 @@ def test_the_qualification_package_changes_only_in_the_harness_reader() -> None:
 
 
 def test_docs_change_only_by_decision_0049() -> None:
-    assert _changed("docs") == [DECISION_0049]
+    assert _changed("docs") == [DECISION_0049, DECISION_0050]
 
 
 def test_decision_0049_quotes_the_owner_instruction_word_for_word() -> None:

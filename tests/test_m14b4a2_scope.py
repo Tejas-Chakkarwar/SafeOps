@@ -20,6 +20,8 @@ BASELINE = "5f03a9a8ab0de637f827b401a451bb6fea4bf6f9"  # M14B-4a-1 closed
 COMMANDS = "safeops/experiment/campaign/execution/commands.py"
 PRODUCTION = "safeops/experiment/campaign/execution/production.py"
 DECISION = "docs/decisions/0048-m14b4a2-do-nothing-record-and-execution.md"
+# Decision 0050 (the M14B owner-ruling compilation; it does not amend Decision 0047), by exact path.
+DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
 
 PROTECTED = (
     # Gate-v1 dependencies (0047 §5) and the whole configuration
@@ -117,7 +119,11 @@ def test_docs_change_only_by_decision_0048() -> None:
         pytest.skip("the M14B-4a-1 closure commit is not available here")
     untracked = _git("ls-files", "--others", "--exclude-standard", "--", "docs").stdout.split()
     # M14B-4b: decision 0049 (its own implementation resolutions), by exact path.
-    assert sorted(proc.stdout.split() + untracked) == [DECISION, m14b4b_pin.DECISION_0049]
+    assert sorted(proc.stdout.split() + untracked) == [
+        DECISION,
+        m14b4b_pin.DECISION_0049,
+        DECISION_0050,
+    ]
 
 
 def _top_level(text: str) -> dict[str, str]:

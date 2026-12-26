@@ -25,6 +25,8 @@ PERFN1_TESTS = (
     "tests/test_perfn1_phase_a_manifest.py",
     "tests/test_perfn1_scope.py",
 )
+# Decision 0050 (the M14B owner-ruling compilation; it does not amend Decision 0047), by exact path.
+DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
 CHANGED_EXISTING = (
     "scripts/mutants.toml",
     "tests/test_m14b3b2a_scope.py",
@@ -48,7 +50,7 @@ def test_only_phase_a_tests_and_the_mutation_table_change_since_c1d678c() -> Non
     # M14B-4b, after PERF-N1: exactly its paths (tests/m14b4b_pin.py), phase_a.py not among them.
     assert perfn1_pin.PHASE_A not in m14b4b_pin.PATHS
     assert sorted(set(proc.stdout.split()) | set(untracked)) == sorted(
-        {perfn1_pin.PHASE_A, *CHANGED_EXISTING, *PERFN1_TESTS, *m14b4b_pin.PATHS}
+        {perfn1_pin.PHASE_A, *CHANGED_EXISTING, *PERFN1_TESTS, *m14b4b_pin.PATHS, DECISION_0050}
     )
 
 

@@ -20,6 +20,8 @@ BASELINE = "cb5c4cffe2547f03e4d3e87e10345a04a3a9c531"  # M14B-3b-2a closed
 # M14B-4a-2 committed decision 0048 (DN-OD-2) after this baseline: the one docs change admitted,
 # by exact path (owner instruction, PERF-N1 follow-up; it does not amend Decision 0047).
 DECISION_0048 = "docs/decisions/0048-m14b4a2-do-nothing-record-and-execution.md"
+# Decision 0050 (the M14B owner-ruling compilation; it does not amend Decision 0047), by exact path.
+DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
 
 B3B2B1_PRODUCTION_NEW = (
     "safeops/experiment/campaign/execution/commands.py",
@@ -114,6 +116,7 @@ def test_protected_surfaces_are_unchanged_since_the_b3b2a_closure() -> None:
     assert [p for p in _diff(*PROTECTED) if p not in skip] == [
         DECISION_0048,
         m14b4b_pin.DECISION_0049,
+        DECISION_0050,
     ]
     perfn1_pin.check(REPO, BASELINE)
     m14b4b_pin.check(REPO, BASELINE)

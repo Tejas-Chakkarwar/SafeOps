@@ -111,6 +111,10 @@ B4A2_AUTHORIZED = (
 )
 
 
+# Decision 0050 (the M14B owner-ruling compilation; it does not amend Decision 0047), by exact path.
+DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
+
+
 def test_protected_surfaces_and_gate_v1_dependencies_are_unchanged_since_7de0638() -> None:
     proc = _git("diff", "--name-only", BASELINE, "--", *PROTECTED)
     if proc.returncode != 0:
@@ -121,7 +125,13 @@ def test_protected_surfaces_and_gate_v1_dependencies_are_unchanged_since_7de0638
     # M14B-4b (the owner's issue #11 instruction): the three clean-tree readers differ only by the
     # issue #11 edits (tests/m14b4b_pin.py); decision 0049 by exact path.
     assert sorted(set(proc.stdout.split()) | set(untracked.stdout.split())) == sorted(
-        (*B4A2_AUTHORIZED, perfn1_pin.PHASE_A, *m14b4b_pin.READERS, m14b4b_pin.DECISION_0049)
+        (
+            *B4A2_AUTHORIZED,
+            perfn1_pin.PHASE_A,
+            *m14b4b_pin.READERS,
+            m14b4b_pin.DECISION_0049,
+            DECISION_0050,
+        )
     )
     perfn1_pin.check(REPO, BASELINE)
     m14b4b_pin.check(REPO, BASELINE)
