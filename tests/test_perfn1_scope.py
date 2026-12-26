@@ -11,6 +11,7 @@ import ast
 import subprocess
 from pathlib import Path
 
+import m14b4b_pin
 import perfn1_pin
 import pytest
 
@@ -44,8 +45,10 @@ def test_only_phase_a_tests_and_the_mutation_table_change_since_c1d678c() -> Non
     if proc.returncode != 0:
         pytest.skip("the M14B-4a-2 closure commit is not available here")
     untracked = _git("ls-files", "--others", "--exclude-standard").stdout.split()
+    # M14B-4b, after PERF-N1: exactly its paths (tests/m14b4b_pin.py), phase_a.py not among them.
+    assert perfn1_pin.PHASE_A not in m14b4b_pin.PATHS
     assert sorted(set(proc.stdout.split()) | set(untracked)) == sorted(
-        (perfn1_pin.PHASE_A, *CHANGED_EXISTING, *PERFN1_TESTS)
+        {perfn1_pin.PHASE_A, *CHANGED_EXISTING, *PERFN1_TESTS, *m14b4b_pin.PATHS}
     )
 
 

@@ -12,6 +12,7 @@ import ast
 import subprocess
 from pathlib import Path
 
+import m14b4b_pin
 import pytest
 from test_m14b3b1_scope import (
     LEGACY_TARGET,
@@ -199,7 +200,17 @@ def _git_diff_names(*paths: str) -> list[str]:
     )
     if proc.returncode != 0:  # no baseline object (a shallow checkout): nothing to compare
         pytest.skip("the B3b-1 baseline commit is not available here")
-    return [line for line in proc.stdout.splitlines() if line]
+    untracked = subprocess.run(  # M14B-4b: an added, not yet committed file is a change too
+        ["git", "ls-files", "--others", "--exclude-standard", "--", *paths],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    return sorted(
+        {line for line in proc.stdout.splitlines() + untracked.stdout.splitlines() if line}
+    )
 
 
 def test_b3b2a_leaves_runner_cli_replay_and_the_b1_schema_unchanged() -> None:
@@ -215,7 +226,7 @@ def test_b3b2a_leaves_runner_cli_replay_and_the_b1_schema_unchanged() -> None:
         "config",
         "docs",
         "CLAUDE.md",
-    ) == [DECISION_0048]
+    ) == [DECISION_0048, m14b4b_pin.DECISION_0049]  # M14B-4b: decision 0049, by exact path
 
 
 # --- classification (the frozen 0033 §20.3 classifier, unchanged) ---------------------------------

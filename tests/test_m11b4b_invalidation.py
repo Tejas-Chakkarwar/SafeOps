@@ -317,5 +317,6 @@ def test_every_tracked_safeops_module_is_classified_on_purpose():
         "safeops/environment/__init__.py",
         "safeops/environment/clock.py",
         "safeops/experiment/__init__.py",
+        "safeops/experiment/source_tree.py",  # M14B-4b (issue #11): every provenance reader's
         "safeops/faults/__init__.py",
     }, sorted(unnamed)

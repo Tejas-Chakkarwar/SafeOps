@@ -19,6 +19,7 @@ from safeops.experiment.campaign import qualification as q
 from safeops.experiment.campaign.execution import checkout as co
 from safeops.experiment.campaign.manifest import Accounting, EventKind, parse_manifest
 from safeops.experiment.campaign.state import Action
+from safeops.experiment.source_tree import STATUS_ARGV
 
 CLEAN = op.CheckoutObservation(head_commit=COMMIT, tree_clean=True)
 AT = "2027-01-11T00:00:00Z"
@@ -285,7 +286,8 @@ def test_observe_checkout_samples_git_once_each(tmp_path) -> None:
 
     obs = co.observe_checkout(tmp_path, runner=runner)
     assert obs == op.CheckoutObservation(COMMIT, True)
-    assert [a for a, _ in calls] == [["git", "rev-parse", "HEAD"], ["git", "status", "--porcelain"]]
+    # issue #11 (M14B-4b): the status probe is the one shared clean-tree argv
+    assert [a for a, _ in calls] == [["git", "rev-parse", "HEAD"], list(STATUS_ARGV)]
     assert all(kw["timeout"] == co.GIT_TIMEOUT_S and kw["check"] is False for _, kw in calls)
 
 

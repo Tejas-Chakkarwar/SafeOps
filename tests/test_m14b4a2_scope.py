@@ -11,6 +11,7 @@ import ast
 import subprocess
 from pathlib import Path
 
+import m14b4b_pin
 import perfn1_pin
 import pytest
 
@@ -101,10 +102,13 @@ def test_protected_surfaces_are_unchanged_since_the_b4a1_closure() -> None:
         pytest.skip("the M14B-4a-1 closure commit is not available here")
     # PERF-N1 (the owner's additive instruction, after M14B-4a-2): phase_a.py differs from 5f03a9a
     # only by exactly the PERF-N1 edits (tests/perfn1_pin.py); nothing else protected changed.
-    assert proc.stdout.split() == [perfn1_pin.PHASE_A]
+    # M14B-4b (the owner's issue #11 instruction): the three clean-tree readers differ from
+    # 5f03a9a only by the issue #11 edits (tests/m14b4b_pin.py).
+    assert sorted(proc.stdout.split()) == sorted((perfn1_pin.PHASE_A, *m14b4b_pin.READERS))
     untracked = _git("ls-files", "--others", "--exclude-standard", "--", *PROTECTED)
     assert untracked.stdout.split() == []
     perfn1_pin.check(REPO, BASELINE)
+    m14b4b_pin.check(REPO, BASELINE)
 
 
 def test_docs_change_only_by_decision_0048() -> None:
@@ -112,7 +116,8 @@ def test_docs_change_only_by_decision_0048() -> None:
     if proc.returncode != 0:
         pytest.skip("the M14B-4a-1 closure commit is not available here")
     untracked = _git("ls-files", "--others", "--exclude-standard", "--", "docs").stdout.split()
-    assert sorted(proc.stdout.split() + untracked) == [DECISION]
+    # M14B-4b: decision 0049 (its own implementation resolutions), by exact path.
+    assert sorted(proc.stdout.split() + untracked) == [DECISION, m14b4b_pin.DECISION_0049]
 
 
 def _top_level(text: str) -> dict[str, str]:

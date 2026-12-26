@@ -25424,3 +25424,418 @@ old = '''
 new = '''
         return raw, reconstruct(parse_manifest(raw), qualification_run_ids=trusted), trusted
 '''
+
+[[mutant]]
+id = "M14B4B-1"
+source = "M14B-4b: issue #11, one clean-tree semantics in every authoritative reader"
+target = "safeops/experiment/source_tree.py"
+guard = "status.showUntrackedFiles cannot hide untracked files (--untracked-files=all)"
+kills = [
+    "tests/test_m14b4b_issue11.py::test_local_show_untracked_files_no_cannot_hide_an_untracked_file",
+    "tests/test_m14b4b_issue11.py::test_global_show_untracked_files_no_cannot_hide_an_untracked_file",
+    "tests/test_m14b4b_issue11.py::test_environment_show_untracked_files_no_cannot_hide_an_untracked_file",
+    "tests/test_m14b4b_issue11.py::test_command_parameter_show_untracked_files_no_cannot_hide_an_untracked_file",
+    "tests/test_m14b4b_issue11.py::test_the_status_argv_is_exactly_the_issue_11_semantics",
+]
+old = '''
+    "--porcelain",
+    "--untracked-files=all",
+)
+'''
+new = '''
+    "--porcelain",
+)
+'''
+
+[[mutant]]
+id = "M14B4B-2"
+source = "M14B-4b: issue #11, one clean-tree semantics in every authoritative reader"
+target = "safeops/experiment/source_tree.py"
+guard = "a configured fsmonitor hook is never executed (core.fsmonitor=false)"
+kills = [
+    "tests/test_m14b4b_issue11.py::test_a_locally_configured_fsmonitor_hook_is_never_executed",
+    "tests/test_m14b4b_issue11.py::test_an_environment_configured_fsmonitor_hook_is_never_executed",
+    "tests/test_m14b4b_issue11.py::test_every_reader_agrees_under_every_hostile_setting_together",
+]
+old = '''
+    "-c",
+    "core.fsmonitor=false",
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B4B-3"
+source = "M14B-4b: issue #11, one clean-tree semantics in every authoritative reader"
+target = "safeops/experiment/source_tree.py"
+guard = "a user excludes file cannot hide untracked files (core.excludesFile neutralized)"
+kills = [
+    "tests/test_m14b4b_issue11.py::test_a_global_excludes_file_cannot_hide_an_untracked_file",
+    "tests/test_m14b4b_issue11.py::test_the_default_xdg_excludes_file_cannot_hide_an_untracked_file",
+]
+old = '''
+    "-c",
+    f"core.excludesFile={os.devnull}",
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B4B-4"
+source = "M14B-4b: issue #11, one clean-tree semantics in every authoritative reader"
+target = "safeops/experiment/source_tree.py"
+guard = "no cached untracked-directory state is consulted (core.untrackedCache=false; the exact argv)"
+kills = [
+    "tests/test_m14b4b_issue11.py::test_the_status_argv_is_exactly_the_issue_11_semantics",
+    "tests/test_m14b4b_issue11.py::test_each_reader_runs_exactly_the_shared_argv",
+]
+old = '''
+    "-c",
+    "core.untrackedCache=false",
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14B4B-5"
+source = "M14B-4b: issue #11, one clean-tree semantics in every authoritative reader"
+target = "safeops/experiment/source_tree.py"
+guard = "a failed or missing status reading is never clean (fail closed)"
+kills = [
+    "tests/test_m14b4b_issue11.py::test_status_clean_is_clean_only_for_empty_successful_output",
+    "tests/test_m14b4b_issue11.py::test_a_repository_git_cannot_read_is_dirty_for_every_reader",
+]
+old = '''
+    return type(output) is str and output.strip() == ""
+'''
+new = '''
+    return output is None or output.strip() == ""
+'''
+
+[[mutant]]
+id = "M14B4B-6"
+source = "M14B-4b: issue #11, one clean-tree semantics in every authoritative reader"
+target = "safeops/experiment/records.py"
+guard = "run-record provenance runs the shared argv"
+kills = [
+    "tests/test_m14b4b_issue11.py::test_local_show_untracked_files_no_cannot_hide_an_untracked_file",
+    "tests/test_m14b4b_issue11.py::test_each_reader_runs_exactly_the_shared_argv",
+]
+old = '''
+        status = self._cmd(*STATUS_ARGV)
+'''
+new = '''
+        status = self._cmd("git", "status", "--porcelain")
+'''
+
+[[mutant]]
+id = "M14B4B-7"
+source = "M14B-4b: issue #11, one clean-tree semantics in every authoritative reader"
+target = "safeops/experiment/records.py"
+guard = "run-record provenance reads untracked output as dirty"
+kills = [
+    "tests/test_m14b4b_issue11.py::test_an_untracked_file_is_dirty_for_every_reader",
+    "tests/test_m14b4b_issue11.py::test_a_staged_change_is_dirty_for_every_reader",
+]
+old = '''
+            "safeops_tree_dirty": not status_clean(status),
+'''
+new = '''
+            "safeops_tree_dirty": status is None,
+'''
+
+[[mutant]]
+id = "M14B4B-8"
+source = "M14B-4b: issue #11, one clean-tree semantics in every authoritative reader"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the qualification/smoke surface runs the shared argv"
+kills = [
+    "tests/test_m14b4b_issue11.py::test_local_show_untracked_files_no_cannot_hide_an_untracked_file",
+    "tests/test_m14b4b_issue11.py::test_each_reader_runs_exactly_the_shared_argv",
+]
+old = '''
+    status = git(*STATUS_ARGV[1:])
+    commit = commit if COMMIT.fullmatch(commit) else None
+'''
+new = '''
+    status = git("status", "--porcelain")
+    commit = commit if COMMIT.fullmatch(commit) else None
+'''
+
+[[mutant]]
+id = "M14B4B-9"
+source = "M14B-4b: issue #11, one clean-tree semantics in every authoritative reader"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the qualification/smoke surface reads untracked output as dirty"
+kills = [
+    "tests/test_m14b4b_issue11.py::test_an_untracked_file_is_dirty_for_every_reader",
+    "tests/test_m14b4b_issue11.py::test_an_unstaged_change_is_dirty_for_every_reader",
+]
+old = '''
+    return commit, commit is not None and status_clean(status)
+'''
+new = '''
+    return commit, commit is not None
+'''
+
+[[mutant]]
+id = "M14B4B-10"
+source = "M14B-4b: issue #11, one clean-tree semantics in every authoritative reader"
+target = "safeops/experiment/campaign/execution/checkout.py"
+guard = "the campaign checkout observation runs the shared argv"
+kills = [
+    "tests/test_m14b4b_issue11.py::test_local_show_untracked_files_no_cannot_hide_an_untracked_file",
+    "tests/test_m14b4b_issue11.py::test_each_reader_runs_exactly_the_shared_argv",
+    "tests/test_m14b3b1_open.py::test_observe_checkout_samples_git_once_each",
+]
+old = '''
+    status = git(*STATUS_ARGV[1:])
+    return CheckoutObservation(
+'''
+new = '''
+    status = git("status", "--porcelain")
+    return CheckoutObservation(
+'''
+
+[[mutant]]
+id = "M14B4B-11"
+source = "M14B-4b: issue #11, one clean-tree semantics in every authoritative reader"
+target = "safeops/experiment/campaign/execution/checkout.py"
+guard = "the campaign checkout observation reads untracked output as dirty"
+kills = [
+    "tests/test_m14b4b_issue11.py::test_an_untracked_file_is_dirty_for_every_reader",
+    "tests/test_m14b3b1_open.py::test_observe_checkout_fails_closed",
+]
+old = '''
+        tree_clean=status_clean(status),
+'''
+new = '''
+        tree_clean=status is not None,
+'''
+
+[[mutant]]
+id = "M14B4B-12"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "an artifact is written once, never over an existing file"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_write_once_never_replaces_or_follows_a_symlink",
+]
+old = '''
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+'''
+new = '''
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+'''
+
+[[mutant]]
+id = "M14B4B-13"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "the freeze's Chaos Mesh version is the live reader's form X.Y.Z (no v)"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_a_chaos_mesh_version_not_in_the_readers_form_is_refused",
+    "tests/test_m14b4b_final_freeze.py::test_the_chaos_mesh_form_is_the_live_readers",
+]
+old = '''
+CHAOS_MESH_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+'''
+new = '''
+CHAOS_MESH_VERSION = re.compile(r"v?[0-9]+\.[0-9]+\.[0-9]+")
+'''
+
+[[mutant]]
+id = "M14B4B-14"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "a Revision-5.1 design refuses the freeze (0047 §15.1-§15.2)"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_the_revision_5_1_design_refuses_the_freeze",
+]
+old = '''
+    if blob.decode("ascii", "replace").strip() == REVISION_5_1_DESIGN_BLOB:
+'''
+new = '''
+    if blob.decode("ascii", "replace").strip() == "":
+'''
+
+[[mutant]]
+id = "M14B4B-15"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "a dirty tree (issue #11 semantics) refuses the freeze"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_an_untracked_file_refuses_the_freeze_even_when_git_config_hides_it",
+    "tests/test_m14b4b_final_freeze.py::test_a_staged_or_unstaged_change_refuses_the_freeze",
+]
+old = '''
+or obs.tree_clean is not True:
+'''
+new = '''
+or obs.tree_clean is None:
+'''
+
+[[mutant]]
+id = "M14B4B-16"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "every surface file is byte-identical in the checkout and the commit"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_a_surface_file_unlike_its_committed_bytes_is_refused",
+]
+old = '''
+        if observed[path] != digest:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B4B-17"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "the capacity proof proves at least $60.00 (A9, A18.1)"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_an_insufficient_or_malformed_capacity_is_refused",
+]
+old = '''
+    if not capacity_sufficient(amount):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4B-18"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "a capacity proof names the retained freeze's provider identity (A19.7)"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_a_proof_of_another_identity_than_the_retained_freeze_is_refused",
+]
+old = '''
+    if freeze is not None and dict(freeze.provider) != provider:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4B-19"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "a freeze names the retained capacity proof's provider identity (A19.7)"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_a_capacity_proof_of_another_identity_refuses_the_freeze",
+]
+old = '''
+    if proof is not None and dict(proof.provider) != provider:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4B-20"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "a running reference with more than one digest is refused"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_an_ambiguous_or_contradictory_observation_is_refused",
+]
+old = '''
+        if len(digests) != 1:
+'''
+new = '''
+        if not digests:
+'''
+
+[[mutant]]
+id = "M14B4B-21"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "a running reference reporting another repository's digest is refused"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_an_ambiguous_or_contradictory_observation_is_refused",
+]
+old = '''
+            if repository != _repository(normalized):
+'''
+new = '''
+            if False:
+'''
+
+[[mutant]]
+id = "M14B4B-22"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "every built image runs at its built index digest"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_an_ambiguous_or_contradictory_observation_is_refused",
+]
+old = '''
+        if lock.get(key) != info.get("index_digest"):
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B4B-23"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "two running references normalizing to one key are refused"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_an_ambiguous_or_contradictory_observation_is_refused",
+]
+old = '''
+        if normalized in lock:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14B4B-24"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "an existing campaign manifest refuses a new freeze (A18.2)"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_an_existing_campaign_manifest_refuses_the_freeze",
+]
+old = '''
+    if _exists(cdir, MANIFEST_NAME):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4B-25"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "HEAD moving while the freeze is built refuses it"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_head_moving_while_the_freeze_is_built_refuses_it",
+]
+old = '''
+    if _clean_head(root, runner) != head:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14B4B-26"
+source = "M14B-4b: final-freeze tooling (0047 A19.8)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "check flags a future-dated capacity proof"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_check_refuses_inconsistent_artifacts",
+]
+old = '''
+        if proof.established_at > now.astimezone(UTC):
+'''
+new = '''
+        if False:
+'''

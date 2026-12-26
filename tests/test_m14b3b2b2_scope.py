@@ -9,6 +9,7 @@ import ast
 import subprocess
 from pathlib import Path
 
+import m14b4b_pin
 import perfn1_pin
 import pytest
 
@@ -117,10 +118,13 @@ def test_protected_surfaces_and_gate_v1_dependencies_are_unchanged_since_7de0638
     untracked = _git("ls-files", "--others", "--exclude-standard", "--", *PROTECTED)
     # PERF-N1 (the owner's additive instruction): phase_a.py differs from 7de0638 only by exactly
     # the PERF-N1 edits (tests/perfn1_pin.py).
+    # M14B-4b (the owner's issue #11 instruction): the three clean-tree readers differ only by the
+    # issue #11 edits (tests/m14b4b_pin.py); decision 0049 by exact path.
     assert sorted(set(proc.stdout.split()) | set(untracked.stdout.split())) == sorted(
-        (*B4A2_AUTHORIZED, perfn1_pin.PHASE_A)
+        (*B4A2_AUTHORIZED, perfn1_pin.PHASE_A, *m14b4b_pin.READERS, m14b4b_pin.DECISION_0049)
     )
     perfn1_pin.check(REPO, BASELINE)
+    m14b4b_pin.check(REPO, BASELINE)
 
 
 RECONCILIATION = "safeops/experiment/campaign/reconciliation.py"

@@ -8,6 +8,7 @@ import ast
 import subprocess
 from pathlib import Path
 
+import m14b4b_pin
 import perfn1_pin
 import pytest
 
@@ -90,15 +91,32 @@ def _diff(*paths: str) -> list[str]:
     )
     if proc.returncode != 0:  # no baseline object (a shallow checkout): nothing to compare
         pytest.skip("the B3b-2a closure commit is not available here")
-    return [line for line in proc.stdout.splitlines() if line]
+    untracked = subprocess.run(  # M14B-4b: an added, not yet committed file is a change too
+        ["git", "ls-files", "--others", "--exclude-standard", "--", *paths],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    return sorted(
+        {line for line in proc.stdout.splitlines() + untracked.stdout.splitlines() if line}
+    )
 
 
 def test_protected_surfaces_are_unchanged_since_the_b3b2a_closure() -> None:
     # PERF-N1 (the owner's additive instruction): phase_a.py may differ from cb5c4cf only by
     # exactly the PERF-N1 edits (tests/perfn1_pin.py); the only other protected change is the
     # committed decision 0048, admitted by exact path; every other protected path is unchanged.
-    assert [p for p in _diff(*PROTECTED) if p != perfn1_pin.PHASE_A] == [DECISION_0048]
+    # M14B-4b (the owner's issue #11 instruction): the three clean-tree readers differ only by the
+    # issue #11 edits (tests/m14b4b_pin.py), and decision 0049 is admitted by exact path.
+    skip = (perfn1_pin.PHASE_A, *m14b4b_pin.READERS)
+    assert [p for p in _diff(*PROTECTED) if p not in skip] == [
+        DECISION_0048,
+        m14b4b_pin.DECISION_0049,
+    ]
     perfn1_pin.check(REPO, BASELINE)
+    m14b4b_pin.check(REPO, BASELINE)
 
 
 @pytest.mark.parametrize("path", B3B2B1_PRODUCTION_NEW)

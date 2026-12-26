@@ -195,9 +195,10 @@ class ProvenanceSource:
 
     def collect(self) -> dict:
         from safeops.environment.snapshot import SNAPSHOT_PROJECTION_VERSION
+        from safeops.experiment.source_tree import STATUS_ARGV, status_clean
 
         commit = (self._cmd("git", "rev-parse", "HEAD") or "").strip()
-        status = self._cmd("git", "status", "--porcelain")
+        status = self._cmd(*STATUS_ARGV)
         kind = self._cmd("kind", "version")
         digests, running, testbed = self._images()
         return {
@@ -220,7 +221,7 @@ class ProvenanceSource:
             ),
             "snapshot_projection_version": SNAPSHOT_PROJECTION_VERSION,
             "safeops_commit": commit,
-            "safeops_tree_dirty": status is None or bool(status.strip()),
+            "safeops_tree_dirty": not status_clean(status),
             "kubernetes_version": self._kubernetes_version(),
             "kind_version": kind.split()[1] if kind and len(kind.split()) > 1 else None,
             "testbed_version": testbed,

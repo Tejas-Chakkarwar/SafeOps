@@ -64,6 +64,7 @@ from safeops.experiment.records import (
     settledness_record,
     verification_record,
 )
+from safeops.experiment.source_tree import STATUS_ARGV, status_clean
 from safeops.experiment.unit import RunUnit
 from safeops.faults.injector import (
     BadImagePreflightFailed,
@@ -133,9 +134,9 @@ def source_state(root: Path = REPO_ROOT, runner=subprocess.run) -> tuple[str | N
         return proc.stdout if proc.returncode == 0 else None
 
     commit = (git("rev-parse", "HEAD") or "").strip()
-    status = git("status", "--porcelain")
+    status = git(*STATUS_ARGV[1:])
     commit = commit if COMMIT.fullmatch(commit) else None
-    return commit, commit is not None and status is not None and not status.strip()
+    return commit, commit is not None and status_clean(status)
 
 
 @dataclass
