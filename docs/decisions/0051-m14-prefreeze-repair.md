@@ -405,3 +405,86 @@ guarded by M14B4B-22.
 - **After the repair commit (OQ-17).** Exactly Revision 6, then the CLAUDE.md update, then the image-lock commit. Moving
   past the rolling test after the image-lock commit needs a separately reviewed, owner-approved M14 closure change made
   after the campaign closes under B1's rules, which defines its own rebaseline.
+
+## Amendment, 2026-12-27: owner ruling CI-FIX-1 (the hosted CI failure on the repair commit)
+
+**Status:** Recorded (2026-12-27) in the one follow-up commit after the repair commit
+`4d5a7781929dbe83e2ee31d27ea1e453c590e1d0`. **It does not amend Decision 0047.** The text above this amendment is
+unchanged. Gate v1 stays byte-identical to `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`, and
+`scripts/freeze_git_preflight.py` and every production file stay byte-identical to `4d5a778`.
+
+### A.1 The ruling, word for word
+
+Source: `~/SafeOps-backups/m14-ci-fix-prompt/M14-CI-FIX-PROMPT.md`, SHA-256
+`3f786a9c16460d42b582c2f822b2efd113d7192303392cf6809811c34729bfd9` (7534 bytes), **between the markers** (§0). It is
+quoted from its recorded file, `~/SafeOps-backups/m14-ci-fix/s00/owner-ruling-ci-fix-1.md` (1764 bytes, SHA-256
+`0415606f766843c3e3ccdf744d24144d5b768de8824ee264bc80183ef9870250`), **whole file**; the file holds exactly the bytes
+between the markers, one separating space removed at each end. The ruling is one line.
+
+> Owner ruling CI-FIX-1 (2026-12-27). This does not amend Decision 0047. I authorize one follow-up commit after 4d5a7781929dbe83e2ee31d27ea1e453c590e1d0 to fix the hosted CI failure in run 52123046117. It may change only these paths. (1) tests/test_m14_repair_git_preflight.py: the boolean-grammar comparison test, so that for every value the tool's reading must either equal the installed Git's reading or be invalid; the test must still fail if the tool accepts a value the installed Git rejects or reads a different boolean than Git; and for Git's documented boolean forms (true, yes, on, 1, false, no, off, 0, and the empty value) the tool's reading must equal Git's exactly, never invalid. (2) tests/test_m14_repair_scope.py: re-baseline the rolling test. BASE moves to 4d5a7781929dbe83e2ee31d27ea1e453c590e1d0; the repair-commit path set becomes exactly this follow-up commit's paths; a closed pin fixes 9cc37b4..4d5a778 to exactly the 33 repair paths; the three later templates (Revision 6, the CLAUDE.md update, the image-lock commit, in that order) and the rule that every commit after the image-lock commit fails stay unchanged. (3) scripts/mutants.toml: only if a kill node or match text must follow these test changes, append-only or same-ID repoint, each disclosed. (4) docs/decisions/0051-m14-prefreeze-repair.md: an appended, dated amendment recording this ruling word for word, the cause, the re-baseline, and a correction of the opening paragraph's stale statement that M14R-85 is beyond §4's table; the earlier text stays unchanged. scripts/freeze_git_preflight.py and every production file stay byte-identical. Exact-SHA CI must pass, with the history pins run unskipped and the 250-unit duration printed, before the repair pass counts as closed.
+
+### A.2 The cause
+
+Hosted CI run 52123046117 on `4d5a778` failed one test, `1 failed, 10108 passed, 110 skipped`:
+`tests/test_m14_repair_git_preflight.py::test_the_boolean_grammar_matches_real_git[v26]`. The test required the
+preflight tool's `parse_bool` reading of each value to equal exactly the installed Git's
+`git config --type=bool` reading. For the value `-2147483648`, CI's Git 2.56.1 reads `true`, while the tool and the
+local Apple Git 2.39.5 treat it as invalid. Git versions differ at this edge of the integer grammar, so exact equality
+does not hold across them. The tool is the stricter one there, and strictness is the safe direction: an invalid
+`core.filemode` reading is not `True`, so the tool fails that check (`filemode_problems`). The repair commit's local run
+used Apple Git 2.39.5, where the two readings agree, so the difference surfaced only on CI.
+
+### A.3 The test change
+
+`test_the_boolean_grammar_matches_real_git` now applies `boolean_reading_problem` (ruling item 1):
+- for every value, the tool's reading must equal the installed Git's reading or be invalid; the test still fails if the
+  tool accepts a value the installed Git rejects or reads a different boolean than Git;
+- for Git's documented boolean forms (`true`, `yes`, `on`, `1`, `false`, `no`, `off`, `0` and the empty value, the words
+  compared case-insensitively), the tool's reading must equal Git's exactly, never invalid, so an always-invalid parser
+  fails the test.
+
+Every earlier case is kept, with its id (`v0` to `v32`). Three cases are appended, `yes`, `on` and `off` (`v33` to
+`v35`), so each documented form is checked against real Git in its own spelling; a companion test pins that every
+listed form is a case. The rule itself has hand-written self-tests (`BOOLEAN_RULE_CASES`) showing it refuses a tool less
+cautious than Git: accepting a rejected value, reading the other boolean, or reading a documented form as invalid. A
+further test pins that an always-invalid parser fails every documented form.
+
+No Git 2.56 was run for this change. The one observed difference is `-2147483648` (Apple Git 2.39.5 rejects it; CI's Git
+2.56.1 reads `true`), and the new rule accepts both readings of it because the tool's reading is invalid. CI run
+52123046117 passed the other 32 earlier cases under exact equality, so for each of them the tool's reading equalled Git
+2.56.1's, which the new rule also accepts. The three appended spellings were not observed under Git 2.56.
+
+### A.4 The re-baseline of the rolling test
+
+`tests/test_m14_repair_scope.py` (ruling item 2):
+- `BASE` moves to `4d5a7781929dbe83e2ee31d27ea1e453c590e1d0`. The first commit after it, and while it is uncommitted
+  the working-tree change against it, must change exactly this follow-up's paths, each status M:
+  `docs/decisions/0051-m14-prefreeze-repair.md`, `tests/test_m14_repair_git_preflight.py` and
+  `tests/test_m14_repair_scope.py`. `scripts/mutants.toml` is unchanged: no kill node or match text had to follow
+  (ruling item 3). No mutant names the boolean-grammar test, and the `old` text of every mutant of the scope test
+  (`M14R-7` to `M14R-12`) is unchanged.
+- A closed pin fixes `9cc37b4..4d5a778` to exactly the 33 repair paths with their A/M statuses, and `9cc37b4` as the
+  repair commit's only parent; a disposable-repository self-test proves the pin refuses an extra, missing or re-statused
+  path and a wrong parent. A changed repair commit has another hash, so `4d5a778` is then no ancestor of `HEAD`, and the
+  rolling test refuses it.
+- The three later templates (Revision 6, the CLAUDE.md update, the image-lock commit, in that order) and the rule that
+  every commit after the image-lock commit fails are unchanged.
+- The component pins, the class-member pins and the `cli.py` classification now read the closed interval
+  `9cc37b4..4d5a778` directly. Before, they read `BASE` and the first commit after it, which were the same two commits
+  once the repair was committed. Decision 0050's closed pin (`ffe2b7f..9cc37b4`) is unchanged, and the no-merge check
+  now runs from `3a890ec` to `4d5a778`.
+
+§3.1's description of the rolling test (the working-tree change against 9cc37b4, the first commit after 9cc37b4) is
+superseded by this re-baseline. Its account of the three templates and of every commit after the image-lock commit still
+holds.
+
+### A.5 Correction
+
+The opening paragraph ("State of this record") says that F-4's test comes "with mutant `M14R-85` beyond §4's table". That
+statement is stale: §4's table has the row `85 | full-range review F-4: an unprintable root .gitignore pattern is never
+printed`, so `M14R-85` is in §4's table. The paragraph is left as it was; this amendment corrects it.
+
+### A.6 Closure condition
+
+Per the ruling, the repair pass counts as closed only when exact-SHA CI on this follow-up commit passes, with the history
+pins run unskipped and the 250-unit duration printed.

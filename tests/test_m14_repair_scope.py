@@ -3,13 +3,15 @@ OQ-17 and OQ-20 above all; it does not amend Decision 0047):
 
 - the repair inventory, exactly the owner-approved paths, held as data, with the frozen classifier's
   expectation for each (0047 §18-16);
-- the rolling protected-surface test over the first-parent chain 9cc37b4..HEAD plus the working
-  tree: one repair commit with exactly the repair paths, then at most the three later commits in
-  the order Revision 6, CLAUDE.md, image lock (OQ-17 (a), (b)), and nothing after the image-lock
-  commit, whatever it contains (OQ-17 (e));
+- the rolling protected-surface test over the first-parent chain 4d5a778..HEAD plus the working
+  tree (re-baselined by owner ruling CI-FIX-1, decision 0051's CI-FIX-1 amendment): one CI-fix
+  commit with exactly the CI-fix paths, then at most the three later commits in the order
+  Revision 6, CLAUDE.md, image lock (OQ-17 (a), (b)), and nothing after the image-lock commit,
+  whatever it contains (OQ-17 (e));
+- the closed pin of the repair commit (9cc37b4..4d5a778: exactly the 33 repair paths; CI-FIX-1);
 - the closed pin of Decision 0050's own commit (ffe2b7f..9cc37b4; MF-3);
 - Gate v1 pinned by blob identity to 90c6e9d (0047 §1, §18), with the import closure re-derived;
-- component pins of the protected production files the repair touches;
+- component pins of the protected production files the repair touches (closed: 9cc37b4..4d5a778);
 - the `campaign run --help` text names the do-nothing block (item 5).
 
 Offline and static: git plumbing over the repository's own history, AST reads of its own sources."""
@@ -30,7 +32,9 @@ from safeops.experiment.qualification import invalidation as V
 from safeops.experiment.qualification.protocol import FAMILY_ORDER
 
 REPO = Path(__file__).resolve().parent.parent
-BASE = "9cc37b4ce5f42e80f8398419409762db16625bba"  # Decision 0050 committed (main = origin/main)
+REPAIR_BASE = "9cc37b4ce5f42e80f8398419409762db16625bba"  # Decision 0050: the repair's parent
+REPAIR_COMMIT = "4d5a7781929dbe83e2ee31d27ea1e453c590e1d0"  # the one repair commit (decision 0051)
+BASE = REPAIR_COMMIT  # owner ruling CI-FIX-1: the rolling test's baseline
 FFE2B7F = m14b4b_pin.B4B_CLOSURE  # M14B-4b closed
 DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
 DECISION_0051 = "docs/decisions/0051-m14-prefreeze-repair.md"
@@ -75,6 +79,14 @@ REPAIR_PATHS_LANDED: tuple[tuple[str, str], ...] = (
 )
 PENDING_ITEM_6: tuple[tuple[str, str], ...] = ()
 REPAIR_PATHS = REPAIR_PATHS_LANDED
+
+# --- the CI-fix follow-up (owner ruling CI-FIX-1; decision 0051's CI-FIX-1 amendment) ------------
+# The one commit after the repair commit that fixes hosted CI run 52123046117; exactly these paths.
+CI_FIX_PATHS: tuple[tuple[str, str], ...] = (
+    ("M", DECISION_0051),
+    ("M", "tests/test_m14_repair_git_preflight.py"),
+    ("M", "tests/test_m14_repair_scope.py"),
+)
 
 # The frozen classifier's expectation for every approved path (0047 §18-16). cli.py is
 # component-classified; its actual repair diff is checked separately.
@@ -166,19 +178,20 @@ def template_of(change: Change) -> str | None:
 
 
 def rolling_problems(
-    repair: tuple[tuple[str, str], ...], commits: list[Change], pending: Change | None
+    first: tuple[tuple[str, str], ...], commits: list[Change], pending: Change | None
 ) -> list[str]:
-    """Every violation of the repair's allowlist, as a pure function of the history after BASE.
-    `commits` are BASE's first-parent descendants, oldest first; `pending` is the working-tree
-    change against HEAD (against BASE while there is no commit), None when there is none."""
-    expected = tuple(sorted(repair, key=lambda sp: sp[1]))
+    """Every violation of the allowlist, as a pure function of the history after BASE. `first` is
+    the first commit's exact (status, path) set (since CI-FIX-1, the CI-fix commit's). `commits`
+    are BASE's first-parent descendants, oldest first; `pending` is the working-tree change against
+    HEAD (against BASE while there is no commit), None when there is none."""
+    expected = tuple(sorted(first, key=lambda sp: sp[1]))
     if not commits:
         if pending is None or pending.paths != expected:
-            return ["the uncommitted candidate is not exactly the repair paths"]
+            return ["the uncommitted candidate is not exactly the CI-fix paths"]
         return []
     problems = []
     if commits[0].paths != expected:
-        problems.append("the repair commit does not change exactly the repair paths")
+        problems.append(f"commit 1 after {BASE[:7]} does not change exactly the CI-fix paths")
     later = commits[1:]
     for i, change in enumerate(later):
         if i >= len(TEMPLATES):
@@ -262,18 +275,53 @@ def collect(repo: Path, base: str) -> tuple[list[Change], Change | None, list[st
     return commits, pending, merges
 
 
-def test_the_history_after_9cc37b4_is_the_repair_then_the_allowlisted_commits() -> None:
+def test_the_history_after_4d5a778_is_the_ci_fix_then_the_allowlisted_commits() -> None:
     commits, pending, merges = collect(REPO, BASE)
     assert merges == []
-    assert rolling_problems(REPAIR_PATHS, commits, pending) == []
+    assert rolling_problems(CI_FIX_PATHS, commits, pending) == []
+
+
+def test_the_ci_fix_paths_are_the_owner_rulings() -> None:
+    """CI-FIX-1 allows exactly these three paths, plus scripts/mutants.toml only if a kill node or
+    match text had to follow the test changes (none had to)."""
+    assert [p for _, p in CI_FIX_PATHS] == sorted(
+        (
+            "docs/decisions/0051-m14-prefreeze-repair.md",
+            "tests/test_m14_repair_git_preflight.py",
+            "tests/test_m14_repair_scope.py",
+        )
+    )
+    assert {s for s, _ in CI_FIX_PATHS} == {"M"}
 
 
 def repair_text(rel: str) -> str:
-    """`rel` as the repair left it: at the repair commit once committed, else the working tree."""
-    commits = _git("rev-list", "--reverse", "--first-parent", f"{BASE}..HEAD").split()
-    if commits:
-        return m14b4b_pin.history_text(REPO, commits[0], rel)
-    return (REPO / rel).read_text()
+    """`rel` as the repair left it: at the repair commit (a closed pin; CI-FIX-1)."""
+    return m14b4b_pin.history_text(REPO, REPAIR_COMMIT, rel)
+
+
+# --- the closed pin of the repair commit (owner ruling CI-FIX-1) ---------------------------------
+
+
+def closed_commit_problems(
+    repo: Path, parent: str, commit: str, expected: tuple[tuple[str, str], ...]
+) -> list[str]:
+    """`commit` against the fixed `parent`: `parent` is its only parent, and it changes exactly
+    `expected` (status, path), renames not followed."""
+    m14b4b_pin.require_commit(repo, parent)
+    m14b4b_pin.require_commit(repo, commit)
+    problems = []
+    parents = _git("rev-list", "--parents", "-n", "1", commit, repo=repo).split()[1:]
+    if parents != [parent]:
+        problems.append(f"{commit[:7]}'s parents are {[p[:7] for p in parents]}, not {parent[:7]}")
+    rows = _git("diff-tree", "-r", "--no-renames", "--name-status", parent, commit, repo=repo)
+    if _name_status(rows) != tuple(sorted(expected, key=lambda sp: sp[1])):
+        problems.append(f"{parent[:7]}..{commit[:7]} does not change exactly the expected paths")
+    return problems
+
+
+def test_the_repair_commit_changed_exactly_the_33_repair_paths() -> None:
+    assert len(REPAIR_PATHS) == 33
+    assert closed_commit_problems(REPO, REPAIR_BASE, REPAIR_COMMIT, REPAIR_PATHS) == []
 
 
 # --- self-tests of the pure rolling function (killed mutants M14R-7 to M14R-11) -------------------
@@ -492,6 +540,22 @@ def test_the_plumbing_reads_an_invalid_lock_as_invalid(disposable) -> None:
     assert pending.lock_valid is False and rolling_problems(REPAIR, commits, pending)
 
 
+def test_the_closed_commit_pin_detects_a_changed_commit(disposable) -> None:
+    repo, base = disposable
+    (repo / "a.py").write_text("changed\n")
+    (repo / "b.py").write_text("new\n")
+    _git("add", "-A", repo=repo)
+    _commit(repo, "fix: the repair")
+    head = _git("rev-parse", "HEAD", repo=repo).strip()
+    assert closed_commit_problems(repo, base, head, REPAIR) == []
+    for expected in (REPAIR + (("M", "c.py"),), REPAIR[:1], (("M", "a.py"), ("M", "b.py"))):
+        assert closed_commit_problems(repo, base, head, expected), expected
+    _commit(repo, "a later commit")
+    later = _git("rev-parse", "HEAD", repo=repo).strip()
+    assert closed_commit_problems(repo, base, later, REPAIR)  # not base's child
+    assert closed_commit_problems(repo, head, later, REPAIR)  # an empty commit: wrong paths
+
+
 def test_a_missing_baseline_skips_locally_and_fails_in_ci(disposable, monkeypatch) -> None:
     repo, _ = disposable
     missing = "0" * 40
@@ -509,7 +573,7 @@ def test_a_missing_baseline_skips_locally_and_fails_in_ci(disposable, monkeypatc
 
 
 def test_decision_0050s_commit_changed_exactly_0050_and_the_six_scope_tests() -> None:
-    assert m14b4b_pin.history_names(REPO, FFE2B7F, BASE) == sorted(
+    assert m14b4b_pin.history_names(REPO, FFE2B7F, REPAIR_BASE) == sorted(
         (
             DECISION_0050,
             "tests/test_m14b3b2a_scope.py",
@@ -646,7 +710,8 @@ def _top_level(text: str) -> dict[str, str]:
 
 
 def changed_components(rel: str) -> set[str]:
-    base, now = _top_level(m14b4b_pin.history_text(REPO, BASE, rel)), _top_level(repair_text(rel))
+    base = _top_level(m14b4b_pin.history_text(REPO, REPAIR_BASE, rel))
+    now = _top_level(repair_text(rel))
     return {k for k in base.keys() | now.keys() if base.get(k) != now.get(k)}
 
 
@@ -749,7 +814,7 @@ def _members(text: str, cls: str) -> dict[str, str]:
 
 @pytest.mark.parametrize(("rel", "cls"), sorted(MEMBERS))
 def test_each_changed_class_changes_only_in_its_authorized_members(rel, cls) -> None:
-    base = _members(m14b4b_pin.history_text(REPO, BASE, rel), cls)
+    base = _members(m14b4b_pin.history_text(REPO, REPAIR_BASE, rel), cls)
     now = _members(repair_text(rel), cls)
     assert {k for k in base.keys() | now.keys() if base.get(k) != now.get(k)} == MEMBERS[(rel, cls)]
 
@@ -767,7 +832,7 @@ def test_each_protected_file_changes_only_in_its_authorized_components(rel) -> N
 def test_the_cli_change_is_classified_none() -> None:
     rel = "safeops/cli.py"
     reasons = V.classify(
-        V.FileChange(rel, m14b4b_pin.history_text(REPO, BASE, rel), repair_text(rel))
+        V.FileChange(rel, m14b4b_pin.history_text(REPO, REPAIR_BASE, rel), repair_text(rel))
     )
     assert {r.component for r in reasons} == {"campaign_run"}
     assert all(r.families == frozenset() for r in reasons)

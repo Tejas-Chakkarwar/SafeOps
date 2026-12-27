@@ -892,12 +892,35 @@ BOOLEANS = [
     "true", "Yes", "ON", "false", "no", "OFF", "", "1", "0", "-1", "+1", "007", "08", "0x10",
     "0X1a", "0x", "0xg", "1k", "2M", "3g", "1x", " 1", "1 ", "2147483647", "2147483648",
     "-2147483647", "-2147483648", "2097151k", "2097152k", "1g", "2g", "maybe", "tru e",
+    "yes", "on", "off",  # owner ruling CI-FIX-1: every documented form also in its own spelling
 ]  # fmt: skip
+
+# Git's documented boolean forms (git-config(1), "boolean"; the words are case-insensitive), as
+# owner ruling CI-FIX-1 lists them. Test data, written out here, never taken from the tool.
+DOCUMENTED_BOOLEANS = ("true", "yes", "on", "1", "false", "no", "off", "0", "")
+
+
+def boolean_reading_problem(value: str, tool: bool | None, git: bool | None) -> str | None:
+    """RP-6 under owner ruling CI-FIX-1. `tool` is parse_bool's reading of `value` and `git` the
+    installed Git's (None: invalid / rejected). The tool may be stricter than the installed Git,
+    never less cautious: its reading equals Git's or is invalid, so it never accepts a value Git
+    rejects and never reads a different boolean. A documented form must read exactly as Git reads
+    it, never invalid. Returns None when the readings agree under this rule."""
+    if value.lower() in DOCUMENTED_BOOLEANS:
+        if tool is None or tool is not git:
+            return f"documented form {value!r}: the tool reads {tool!r}, Git reads {git!r}"
+        return None
+    if tool is not None and tool is not git:
+        return f"{value!r}: the tool reads {tool!r}, Git reads {git!r}"
+    return None
 
 
 @pytest.mark.parametrize("value", BOOLEANS, ids=[f"v{i}" for i in range(len(BOOLEANS))])
 def test_the_boolean_grammar_matches_real_git(world, value) -> None:
-    """RP-6: parse_bool against real git, synthetic values only."""
+    """RP-6: parse_bool against real git, synthetic values only. Owner ruling CI-FIX-1: Git
+    versions differ at the edge of the integer grammar (`-2147483648`: Apple Git 2.39.5 rejects it,
+    CI's Git 2.56.1 reads true), so the tool's reading must equal the installed Git's or be invalid,
+    and a documented form must equal Git's exactly (boolean_reading_problem)."""
     cfg = world.write("bool.cfg", f'[core]\n\tfilemode = "{value}"\n', base=world.tmp)
     proc = subprocess.run(
         [REAL_GIT, "config", "--file", str(cfg), "--type=bool", "--get", "core.filemode"],
@@ -907,13 +930,79 @@ def test_the_boolean_grammar_matches_real_git(world, value) -> None:
         timeout=60,
         check=False,
     )
-    expected = (
-        {"true": True, "false": False}.get(proc.stdout.strip()) if proc.returncode == 0 else None
-    )
+    git = {"true": True, "false": False}.get(proc.stdout.strip()) if proc.returncode == 0 else None
     ctx = P.Context(world.repo, world.environ(), world.git_env(), world.builtin)
     (raw,) = P.config_values(ctx, cfg, r"^core\.filemode$")
     assert raw == value.encode()
-    assert P.parse_bool(raw) is expected
+    assert boolean_reading_problem(value, P.parse_bool(raw), git) is None
+
+
+def test_every_documented_boolean_form_is_a_case() -> None:
+    """Each form owner ruling CI-FIX-1 lists is checked against real Git in its own spelling."""
+    forms = ("true", "yes", "on", "1", "false", "no", "off", "0", "")
+    assert set(forms) <= set(BOOLEANS)
+    assert len(BOOLEANS) == len(set(BOOLEANS)) == 36
+
+
+# (value, the tool's reading, Git's reading) -> whether the CI-FIX-1 rule accepts it. Written out
+# by hand: each case is the rule applied to one pair of readings, independent of any Git version.
+BOOLEAN_RULE_CASES = {
+    "stricter-than-git-on-int-min": ("-2147483648", None, True, True),
+    "agrees-with-git-on-int-min": ("-2147483648", True, True, True),
+    "agrees-invalid": ("maybe", None, None, True),
+    "agrees-true": ("-1", True, True, True),
+    "agrees-false": ("0x0", False, False, True),
+    "stricter-than-git-on-a-false-number": ("08", None, False, True),
+    "accepts-a-rejected-value-as-true": ("maybe", True, None, False),
+    "accepts-a-rejected-value-as-false": ("2147483648", False, None, False),
+    "reads-false-where-git-reads-true": ("-1", False, True, False),
+    "reads-true-where-git-reads-false": ("0x0", True, False, False),
+    "documented-true-agrees": ("true", True, True, True),
+    "documented-yes-agrees": ("yes", True, True, True),
+    "documented-on-agrees": ("on", True, True, True),
+    "documented-1-agrees": ("1", True, True, True),
+    "documented-false-agrees": ("false", False, False, True),
+    "documented-no-agrees": ("no", False, False, True),
+    "documented-off-agrees": ("off", False, False, True),
+    "documented-0-agrees": ("0", False, False, True),
+    "documented-empty-agrees": ("", False, False, True),
+    "documented-Yes-agrees": ("Yes", True, True, True),
+    "documented-true-invalid": ("true", None, True, False),
+    "documented-yes-invalid": ("yes", None, True, False),
+    "documented-on-invalid": ("on", None, True, False),
+    "documented-1-invalid": ("1", None, True, False),
+    "documented-false-invalid": ("false", None, False, False),
+    "documented-no-invalid": ("no", None, False, False),
+    "documented-off-invalid": ("off", None, False, False),
+    "documented-0-invalid": ("0", None, False, False),
+    "documented-empty-invalid": ("", None, False, False),
+    "documented-Yes-invalid": ("Yes", None, True, False),
+    "documented-ON-invalid": ("ON", None, True, False),
+    "documented-OFF-invalid": ("OFF", None, False, False),
+    "documented-both-invalid": ("true", None, None, False),
+    "documented-true-read-false": ("true", False, True, False),
+    "documented-0-read-true": ("0", True, False, False),
+    "documented-accepted-where-git-rejects": ("on", True, None, False),
+}
+
+
+@pytest.mark.parametrize("name", sorted(BOOLEAN_RULE_CASES))
+def test_the_boolean_rule_refuses_a_tool_less_cautious_than_git(name) -> None:
+    """The comparison still fails when the tool accepts a value Git rejects, reads a different
+    boolean than Git, or reads a documented form as invalid (an always-invalid parser fails)."""
+    value, tool, git, accepted = BOOLEAN_RULE_CASES[name]
+    assert (boolean_reading_problem(value, tool, git) is None) is accepted, name
+
+
+def test_an_always_invalid_parser_fails_the_real_git_comparison() -> None:
+    """The documented forms with Git's readings written out: an always-invalid parse fails each."""
+    readings = {
+        "true": True, "Yes": True, "ON": True, "1": True, "yes": True, "on": True,
+        "false": False, "no": False, "OFF": False, "0": False, "": False, "off": False,
+    }  # fmt: skip
+    for value, git in readings.items():
+        assert boolean_reading_problem(value, None, git) is not None, value
+        assert boolean_reading_problem(value, git, git) is None, value
 
 
 def test_a_valueless_boolean_is_true_like_git(world) -> None:
