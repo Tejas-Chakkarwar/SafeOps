@@ -1,0 +1,787 @@
+"""The M14 pre-freeze repair pass's scope (docs/decisions/0051; the owner's answers OQ-1 to OQ-21,
+OQ-17 and OQ-20 above all; it does not amend Decision 0047):
+
+- the repair inventory, exactly the owner-approved paths, held as data, with the frozen classifier's
+  expectation for each (0047 §18-16);
+- the rolling protected-surface test over the first-parent chain 9cc37b4..HEAD plus the working
+  tree: one repair commit with exactly the repair paths, then at most the three later commits in
+  the order Revision 6, CLAUDE.md, image lock (OQ-17 (a), (b)), and nothing after the image-lock
+  commit, whatever it contains (OQ-17 (e));
+- the closed pin of Decision 0050's own commit (ffe2b7f..9cc37b4; MF-3);
+- Gate v1 pinned by blob identity to 90c6e9d (0047 §1, §18), with the import closure re-derived;
+- component pins of the protected production files the repair touches;
+- the `campaign run --help` text names the do-nothing block (item 5).
+
+Offline and static: git plumbing over the repository's own history, AST reads of its own sources."""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import re
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+import m14b4b_pin
+import pytest
+
+from safeops.experiment.qualification import invalidation as V
+from safeops.experiment.qualification.protocol import FAMILY_ORDER
+
+REPO = Path(__file__).resolve().parent.parent
+BASE = "9cc37b4ce5f42e80f8398419409762db16625bba"  # Decision 0050 committed (main = origin/main)
+FFE2B7F = m14b4b_pin.B4B_CLOSURE  # M14B-4b closed
+DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
+DECISION_0051 = "docs/decisions/0051-m14-prefreeze-repair.md"
+
+# --- the repair inventory (OQ-20; the owner's N-9 approval) ---------------------------------------
+# (status, path). Sub-pass 1 landed these; sub-pass 2 (item 6, the freeze-time Git preflight tool)
+# added its two paths, so PENDING_ITEM_6 is empty and REPAIR_PATHS is the whole inventory.
+REPAIR_PATHS_LANDED: tuple[tuple[str, str], ...] = (
+    ("M", ".github/workflows/ci.yml"),
+    ("A", DECISION_0051),
+    ("M", "safeops/cli.py"),
+    ("M", "safeops/experiment/campaign/execution/checkout.py"),
+    ("M", "safeops/experiment/campaign/execution/commands.py"),
+    ("M", "safeops/experiment/campaign/execution/final_freeze.py"),
+    ("M", "safeops/experiment/campaign/execution/production.py"),
+    ("M", "safeops/experiment/campaign/execution/quarantine.py"),
+    ("M", "safeops/experiment/campaign/opening.py"),
+    ("M", "safeops/experiment/qualification/harness.py"),
+    ("M", "safeops/experiment/records.py"),
+    ("M", "safeops/experiment/source_tree.py"),
+    ("A", "scripts/freeze_git_preflight.py"),
+    ("M", "scripts/mutants.toml"),
+    ("M", "tests/m14b4b_pin.py"),
+    ("M", "tests/perfn1_pin.py"),
+    ("M", "tests/test_m11b4b_invalidation.py"),
+    ("A", "tests/test_m14_repair_git_isolation.py"),
+    ("A", "tests/test_m14_repair_git_preflight.py"),
+    ("A", "tests/test_m14_repair_scope.py"),
+    ("M", "tests/test_m14b3b1_open.py"),
+    ("M", "tests/test_m14b3b2a_repair2.py"),
+    ("M", "tests/test_m14b3b2a_scope.py"),
+    ("M", "tests/test_m14b3b2b1_scope.py"),
+    ("M", "tests/test_m14b3b2b1_wiring.py"),
+    ("M", "tests/test_m14b3b2b2_scope.py"),
+    ("M", "tests/test_m14b4a2_scope.py"),
+    ("M", "tests/test_m14b4a_qr_rv1.py"),
+    ("M", "tests/test_m14b4b_final_freeze.py"),
+    ("M", "tests/test_m14b4b_issue11.py"),
+    ("M", "tests/test_m14b4b_scope.py"),
+    ("M", "tests/test_m5_records.py"),
+    ("M", "tests/test_perfn1_scope.py"),
+)
+PENDING_ITEM_6: tuple[tuple[str, str], ...] = ()
+REPAIR_PATHS = REPAIR_PATHS_LANDED
+
+# The frozen classifier's expectation for every approved path (0047 §18-16). cli.py is
+# component-classified; its actual repair diff is checked separately.
+CORE = "shared surface: the M14 campaign evidence core"
+ALL_PATHS = {
+    "safeops/experiment/campaign/execution/checkout.py": CORE,
+    "safeops/experiment/campaign/execution/commands.py": CORE,
+    "safeops/experiment/campaign/execution/final_freeze.py": CORE,
+    "safeops/experiment/campaign/execution/production.py": CORE,
+    "safeops/experiment/campaign/execution/quarantine.py": CORE,
+    "safeops/experiment/campaign/opening.py": CORE,
+    "safeops/experiment/qualification/harness.py": "shared surface: the qualification harness",
+    "safeops/experiment/records.py": "shared surface: the V4 writer and its components",
+    "safeops/experiment/source_tree.py": None,  # unclassified: every family
+}
+
+
+def test_the_inventory_is_the_owner_approved_33_paths() -> None:
+    every = REPAIR_PATHS_LANDED + PENDING_ITEM_6
+    paths = [p for _, p in every]
+    assert len(paths) == len(set(paths)) == 33
+    assert sum(s == "A" for s, _ in every) == 5
+    assert sum(s == "M" for s, _ in every) == 28
+    assert list(REPAIR_PATHS_LANDED) == sorted(REPAIR_PATHS_LANDED, key=lambda sp: sp[1])
+
+
+def test_the_item_6_paths_have_landed() -> None:
+    assert PENDING_ITEM_6 == ()
+    for path in ("scripts/freeze_git_preflight.py", "tests/test_m14_repair_git_preflight.py"):
+        assert ("A", path) in REPAIR_PATHS_LANDED
+        assert (REPO / path).is_file(), path
+
+
+@pytest.mark.parametrize("path", sorted(ALL_PATHS))
+def test_every_production_repair_path_invalidates_c1_to_c4(path) -> None:
+    reasons = V.classify(V.FileChange(path, "x = 1\n", "x = 2\n"))
+    assert reasons
+    assert frozenset().union(*(r.families for r in reasons)) == frozenset(FAMILY_ORDER)
+    if ALL_PATHS[path] is not None:
+        assert [r.why for r in reasons] == [ALL_PATHS[path]]
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted(
+        p
+        for _, p in REPAIR_PATHS_LANDED + PENDING_ITEM_6
+        if p not in ALL_PATHS and p != "safeops/cli.py"
+    ),
+)
+def test_every_other_repair_path_is_classified_none(path) -> None:
+    (reason,) = V.classify(V.FileChange(path, "x = 1\n", "x = 2\n"))
+    assert reason.families == frozenset()
+    assert reason.why.startswith("code M11C never exercised: ")
+
+
+# --- the rolling protected-surface test (MF-3; OQ-17) ---------------------------------------------
+
+MARKER = "[allow-design-change]"
+DESIGN = "docs/safeops-design.md"
+LOCK = "config/campaign-images.json"
+REVISION_5_1_DESIGN_BLOB = "63dfe5ea93e943aa87e13f5444c5f9c637f3e812"  # final_freeze's constant
+TEMPLATES = ("revision-6", "claude-md", "image-lock")  # OQ-17 (a): exactly this order, one each
+
+
+@dataclass(frozen=True)
+class Change:
+    """One commit after BASE, or the pending working-tree change (message None)."""
+
+    paths: tuple[tuple[str, str], ...]  # (status, path), sorted by path
+    message: str | None = None
+    design_blob: str | None = None  # the changed docs/safeops-design.md's new blob id
+    lock_valid: bool | None = None  # the created lock parses under the campaign lock grammar
+
+
+def template_of(change: Change) -> str | None:
+    """The one later-commit template `change` matches (OQ-17 (b)), or None. A pending change's
+    message is unknown: its marker is enforced at push by check_repo_policy.py."""
+    if change.paths == (("M", DESIGN),):
+        marked = change.message is None or MARKER in change.message
+        if marked and change.design_blob not in (None, REVISION_5_1_DESIGN_BLOB):
+            return "revision-6"
+        return None
+    if change.paths == (("M", "CLAUDE.md"),):
+        return "claude-md"
+    if change.paths == (("A", LOCK),) and change.lock_valid is True:
+        return "image-lock"
+    return None
+
+
+def rolling_problems(
+    repair: tuple[tuple[str, str], ...], commits: list[Change], pending: Change | None
+) -> list[str]:
+    """Every violation of the repair's allowlist, as a pure function of the history after BASE.
+    `commits` are BASE's first-parent descendants, oldest first; `pending` is the working-tree
+    change against HEAD (against BASE while there is no commit), None when there is none."""
+    expected = tuple(sorted(repair, key=lambda sp: sp[1]))
+    if not commits:
+        if pending is None or pending.paths != expected:
+            return ["the uncommitted candidate is not exactly the repair paths"]
+        return []
+    problems = []
+    if commits[0].paths != expected:
+        problems.append("the repair commit does not change exactly the repair paths")
+    later = commits[1:]
+    for i, change in enumerate(later):
+        if i >= len(TEMPLATES):
+            problems.append(f"commit {i + 2} after {BASE[:7]} follows the image-lock commit")
+        elif template_of(change) != TEMPLATES[i]:
+            problems.append(f"commit {i + 2} after {BASE[:7]} is not the {TEMPLATES[i]} commit")
+    if pending is not None:
+        i = len(later)
+        if i >= len(TEMPLATES):
+            problems.append("a working-tree change follows the image-lock commit")
+        elif template_of(pending) != TEMPLATES[i]:
+            problems.append(f"the working-tree change is not the {TEMPLATES[i]} change")
+    return problems
+
+
+def _git(*args: str, repo: Path = REPO) -> str:
+    proc = subprocess.run(
+        ["git", *args], cwd=repo, capture_output=True, text=True, timeout=60, check=False
+    )
+    assert proc.returncode == 0, (args, proc.stderr)
+    return proc.stdout
+
+
+def _name_status(text: str) -> tuple[tuple[str, str], ...]:
+    rows = [line.split("\t") for line in text.splitlines() if line]
+    return tuple(sorted(((s[0], p) for s, p in rows), key=lambda sp: sp[1]))
+
+
+def _lock_valid(raw: bytes) -> bool:
+    from safeops.experiment.campaign.freeze import FreezeError, parse_image_lock
+
+    try:
+        parse_image_lock(raw)
+    except FreezeError:
+        return False
+    return True
+
+
+def collect(repo: Path, base: str) -> tuple[list[Change], Change | None, list[str]]:
+    """The commits after `base` (first parent, oldest first), the pending working-tree change, and
+    the merge commits (which are refused outright)."""
+    m14b4b_pin.require_commit(repo, base)
+    _git("merge-base", "--is-ancestor", base, "HEAD", repo=repo)
+    merges = _git("rev-list", "--min-parents=2", f"{base}..HEAD", repo=repo).split()
+    commits = []
+    for c in _git("rev-list", "--reverse", "--first-parent", f"{base}..HEAD", repo=repo).split():
+        paths = _name_status(
+            _git("diff-tree", "--no-commit-id", "-r", "--no-renames", "--name-status", c, repo=repo)
+        )
+        names = {p for _, p in paths}
+        commits.append(
+            Change(
+                paths=paths,
+                message=_git("log", "-1", "--format=%B", c, repo=repo),
+                design_blob=_git("rev-parse", f"{c}:{DESIGN}", repo=repo).strip()
+                if DESIGN in names
+                else None,
+                lock_valid=_lock_valid(_git("show", f"{c}:{LOCK}", repo=repo).encode())
+                if (("A", LOCK) in paths)
+                else None,
+            )
+        )
+    against = "HEAD" if commits else base
+    rows = _name_status(_git("diff", "--name-status", "--no-renames", against, repo=repo))
+    untracked = _git("ls-files", "--others", "--exclude-standard", "-z", repo=repo)
+    rows = tuple(
+        sorted(rows + tuple(("A", p) for p in untracked.split("\0") if p), key=lambda r: r[1])
+    )
+    pending = None
+    if rows:
+        names = {p for _, p in rows}
+        pending = Change(
+            paths=rows,
+            design_blob=_git("hash-object", "--", DESIGN, repo=repo).strip()
+            if DESIGN in names and (repo / DESIGN).is_file()
+            else None,
+            lock_valid=_lock_valid((repo / LOCK).read_bytes())
+            if ("A", LOCK) in rows and (repo / LOCK).is_file()
+            else None,
+        )
+    return commits, pending, merges
+
+
+def test_the_history_after_9cc37b4_is_the_repair_then_the_allowlisted_commits() -> None:
+    commits, pending, merges = collect(REPO, BASE)
+    assert merges == []
+    assert rolling_problems(REPAIR_PATHS, commits, pending) == []
+
+
+def repair_text(rel: str) -> str:
+    """`rel` as the repair left it: at the repair commit once committed, else the working tree."""
+    commits = _git("rev-list", "--reverse", "--first-parent", f"{BASE}..HEAD").split()
+    if commits:
+        return m14b4b_pin.history_text(REPO, commits[0], rel)
+    return (REPO / rel).read_text()
+
+
+# --- self-tests of the pure rolling function (killed mutants M14R-7 to M14R-11) -------------------
+
+REPAIR = (("M", "a.py"), ("A", "b.py"))
+REV6 = Change(((("M", DESIGN)),), message=f"docs: Revision 6\n\n{MARKER}\n", design_blob="1" * 40)
+CLAUDE = Change((("M", "CLAUDE.md"),), message="docs: CLAUDE.md after the freeze\n")
+LOCKC = Change((("A", LOCK),), message="config: campaign image lock\n", lock_valid=True)
+REPAIRC = Change(REPAIR, message="fix: M14 pre-freeze repair\n")
+PA = Change((("A", "docs/decisions/0052-x.md"),), message="docs: a new decision\n")
+
+
+@pytest.mark.parametrize(
+    "commits",
+    [
+        [REPAIRC],
+        [REPAIRC, REV6],
+        [REPAIRC, REV6, CLAUDE],
+        [REPAIRC, REV6, CLAUDE, LOCKC],
+    ],
+)
+def test_the_allowed_sequences_pass(commits) -> None:
+    assert rolling_problems(REPAIR, commits, None) == []
+
+
+@pytest.mark.parametrize(
+    ("commits", "pending"),
+    [
+        ([REPAIRC], REV6),
+        ([REPAIRC, REV6], CLAUDE),
+        ([REPAIRC, REV6, CLAUDE], LOCKC),
+        ([], Change(REPAIR)),
+    ],
+)
+def test_one_pending_change_matching_the_next_template_passes(commits, pending) -> None:
+    pending = Change(pending.paths, None, pending.design_blob, pending.lock_valid)
+    assert rolling_problems(REPAIR, commits, pending) == []
+
+
+def _rev6(message: str = f"x\n{MARKER}\n", blob: str = "1" * 40) -> Change:
+    return Change((("M", DESIGN),), message=message, design_blob=blob)
+
+
+FORBIDDEN = {
+    "repair-extra-path": [Change(REPAIR + (("M", "c.py"),))],
+    "repair-missing-path": [Change(REPAIR[:1])],
+    "repair-wrong-status": [Change((("M", "a.py"), ("M", "b.py")))],
+    "design-without-marker": [REPAIRC, _rev6(message="docs: Revision 6\n")],
+    "design-still-revision-5-1": [REPAIRC, _rev6(blob=REVISION_5_1_DESIGN_BLOB)],
+    "design-added": [REPAIRC, Change((("A", DESIGN),), message=MARKER, design_blob="1" * 40)],
+    "design-with-extra-path": [
+        REPAIRC,
+        Change((("M", "CLAUDE.md"), ("M", DESIGN)), message=MARKER, design_blob="1" * 40),
+    ],
+    "claude-first": [REPAIRC, CLAUDE],
+    "lock-first": [REPAIRC, LOCKC],
+    "lock-before-claude": [REPAIRC, REV6, LOCKC],
+    "claude-twice": [REPAIRC, REV6, CLAUDE, CLAUDE],
+    "design-twice": [REPAIRC, REV6, REV6],
+    "lock-modified": [REPAIRC, REV6, CLAUDE, Change((("M", LOCK),), lock_valid=True)],
+    "lock-deleted": [REPAIRC, REV6, CLAUDE, Change((("D", LOCK),))],
+    "lock-invalid-content": [REPAIRC, REV6, CLAUDE, Change((("A", LOCK),), lock_valid=False)],
+    "lock-with-extra-path": [
+        REPAIRC,
+        REV6,
+        CLAUDE,
+        Change((("A", LOCK), ("M", "README.md")), lock_valid=True),
+    ],
+    "claude-with-extra-path": [REPAIRC, REV6, Change((("M", "CLAUDE.md"), ("M", "x.py")))],
+    "claude-added": [REPAIRC, REV6, Change((("A", "CLAUDE.md"),))],
+    "a-fourth-commit": [REPAIRC, REV6, CLAUDE, LOCKC, CLAUDE],
+    "pa-new-decision-second": [REPAIRC, PA],
+    "pa-new-decision-third": [REPAIRC, REV6, PA],
+    "pa-new-decision-fourth": [REPAIRC, REV6, CLAUDE, PA],
+    "pa-new-decision-after-lock": [REPAIRC, REV6, CLAUDE, LOCKC, PA],
+    "empty-commit": [REPAIRC, Change(())],
+}
+
+
+@pytest.mark.parametrize("name", sorted(FORBIDDEN))
+def test_every_forbidden_history_fails(name) -> None:
+    assert rolling_problems(REPAIR, FORBIDDEN[name], None), name
+
+
+@pytest.mark.parametrize(
+    ("commits", "pending"),
+    [
+        ([], None),
+        ([], Change(REPAIR[:1])),
+        ([REPAIRC], CLAUDE),
+        ([REPAIRC], LOCKC),
+        ([REPAIRC], PA),
+        ([REPAIRC], Change((("M", DESIGN),), design_blob=REVISION_5_1_DESIGN_BLOB)),
+        ([REPAIRC, REV6], Change((("M", "CLAUDE.md"), ("M", "y.py")))),
+        ([REPAIRC, REV6, CLAUDE], Change((("A", LOCK),), lock_valid=False)),
+        ([REPAIRC, REV6, CLAUDE], Change((("M", LOCK),), lock_valid=True)),
+    ],
+)
+def test_a_pending_change_not_matching_the_next_template_fails(commits, pending) -> None:
+    assert rolling_problems(REPAIR, commits, pending)
+
+
+AFTER_LOCK = {
+    "empty": Change(()),
+    "revision-6-shaped": REV6,
+    "claude-md-shaped": CLAUDE,
+    "lock-shaped": LOCKC,
+    "a-decision": PA,
+    "a-production-file": Change((("M", "safeops/cli.py"),)),
+    "the-repair-paths-again": Change(REPAIR),
+}
+
+
+@pytest.mark.parametrize("name", sorted(AFTER_LOCK))
+def test_any_commit_after_the_image_lock_commit_fails_whatever_it_contains(name) -> None:
+    """OQ-17 (e): no automatic post-campaign transition exists; only a separately reviewed,
+    owner-approved M14 closure change may move past the rolling test."""
+    done = [REPAIRC, REV6, CLAUDE, LOCKC]
+    assert rolling_problems(REPAIR, [*done, AFTER_LOCK[name]], None), name
+    pending = Change(AFTER_LOCK[name].paths, None, "1" * 40, True)
+    if pending.paths:
+        assert rolling_problems(REPAIR, done, pending), name
+
+
+def test_the_design_constant_is_final_freezes() -> None:
+    from safeops.experiment.campaign.execution import final_freeze
+
+    assert final_freeze.REVISION_5_1_DESIGN_BLOB == REVISION_5_1_DESIGN_BLOB
+
+
+# --- the real git plumbing, in a disposable repository --------------------------------------------
+
+
+def _lock_bytes() -> bytes:
+    from safeops.experiment.campaign.freeze import IMAGE_LOCK_SCHEMA_VERSION, canonical_bytes
+
+    images = {"docker.io/library/postgres:16-alpine": "sha256:" + "a" * 64}
+    return canonical_bytes({"images": images, "schema_version": IMAGE_LOCK_SCHEMA_VERSION})
+
+
+def _commit(repo: Path, message: str, *args: str) -> None:
+    _git(*args, repo=repo) if args else None
+    _git("-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false",
+         "commit", "-q", "--allow-empty", "-m", message, repo=repo)  # fmt: skip
+
+
+@pytest.fixture
+def disposable(tmp_path) -> tuple[Path, str]:
+    repo = tmp_path / "r"
+    repo.mkdir()
+    _git("init", "-q", "-b", "main", repo=repo)
+    for rel in ("a.py", DESIGN, "CLAUDE.md"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(f"{rel}\n")
+    (repo / "config").mkdir()
+    _git("add", "-A", repo=repo)
+    _commit(repo, "base")
+    return repo, _git("rev-parse", "HEAD", repo=repo).strip()
+
+
+def test_the_plumbing_reads_the_allowed_sequence_and_refuses_what_follows(disposable) -> None:
+    repo, base = disposable
+    (repo / "a.py").write_text("changed\n")
+    (repo / "b.py").write_text("new\n")
+    commits, pending, merges = collect(repo, base)
+    assert not commits and pending.paths == REPAIR and merges == []
+    assert rolling_problems(REPAIR, commits, pending) == []
+    _git("add", "-A", repo=repo)
+    _commit(repo, "fix: the repair")
+    (repo / DESIGN).write_text("Revision 6\n")
+    commits, pending, _ = collect(repo, base)
+    assert rolling_problems(REPAIR, commits, pending) == []  # the pending Revision 6
+    _git("add", "-A", repo=repo)
+    _commit(repo, "docs: Revision 6 (no marker)")
+    commits, pending, _ = collect(repo, base)
+    assert rolling_problems(REPAIR, commits, pending)  # refused: no marker
+    _git("reset", "-q", "--soft", "HEAD~1", repo=repo)
+    _commit(repo, f"docs: Revision 6\n\n{MARKER}")
+    (repo / "CLAUDE.md").write_text("after the freeze\n")
+    _git("add", "-A", repo=repo)
+    _commit(repo, "docs: CLAUDE.md")
+    (repo / LOCK).write_bytes(_lock_bytes())
+    commits, pending, _ = collect(repo, base)
+    assert pending.lock_valid is True and rolling_problems(REPAIR, commits, pending) == []
+    _git("add", "-A", repo=repo)
+    _commit(repo, "config: the campaign image lock")
+    commits, pending, merges = collect(repo, base)
+    assert len(commits) == 4 and pending is None and merges == []
+    assert rolling_problems(REPAIR, commits, pending) == []
+    _commit(repo, "an empty commit after the lock")
+    commits, pending, _ = collect(repo, base)
+    assert rolling_problems(REPAIR, commits, pending) == [
+        f"commit 5 after {BASE[:7]} follows the image-lock commit"
+    ]
+
+
+def test_the_plumbing_reports_a_merge_commit(disposable) -> None:
+    repo, base = disposable
+    _git("checkout", "-q", "-b", "side", repo=repo)
+    _commit(repo, "side")
+    _git("checkout", "-q", "main", repo=repo)
+    _commit(repo, "main")
+    _git("-c", "user.name=t", "-c", "user.email=t@localhost", "merge", "-q", "--no-edit",
+         "--no-ff", "side", repo=repo)  # fmt: skip
+    assert collect(repo, base)[2]
+
+
+def test_the_plumbing_reads_an_invalid_lock_as_invalid(disposable) -> None:
+    repo, base = disposable
+    (repo / "a.py").write_text("changed\n")
+    (repo / "b.py").write_text("new\n")
+    _git("add", "-A", repo=repo)
+    _commit(repo, "fix: the repair")
+    (repo / LOCK).write_text('{"images": {}, "schema_version": 1}\n')
+    commits, pending, _ = collect(repo, base)
+    assert pending.lock_valid is False and rolling_problems(REPAIR, commits, pending)
+
+
+def test_a_missing_baseline_skips_locally_and_fails_in_ci(disposable, monkeypatch) -> None:
+    repo, _ = disposable
+    missing = "0" * 40
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    with pytest.raises(pytest.skip.Exception):
+        collect(repo, missing)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    with pytest.raises(pytest.fail.Exception, match="fetch-depth: 0"):
+        collect(repo, missing)
+    with pytest.raises(pytest.fail.Exception):
+        m14b4b_pin.history_names(repo, missing, missing)
+
+
+# --- the closed pin of Decision 0050's commit (MF-3) ----------------------------------------------
+
+
+def test_decision_0050s_commit_changed_exactly_0050_and_the_six_scope_tests() -> None:
+    assert m14b4b_pin.history_names(REPO, FFE2B7F, BASE) == sorted(
+        (
+            DECISION_0050,
+            "tests/test_m14b3b2a_scope.py",
+            "tests/test_m14b3b2b1_scope.py",
+            "tests/test_m14b3b2b2_scope.py",
+            "tests/test_m14b4a2_scope.py",
+            "tests/test_m14b4b_scope.py",
+            "tests/test_perfn1_scope.py",
+        )
+    )
+
+
+def test_the_first_parent_chain_since_3a890ec_has_no_merge() -> None:
+    m14b4b_pin.require_commit(REPO, "3a890ec")
+    assert _git("rev-list", "--min-parents=2", f"3a890ec..{BASE}").split() == []
+
+
+# --- Gate v1 by blob identity (0047 §1, §18: unchanged from 90c6e9d) ------------------------------
+
+GATE_V1_BLOBS = {  # the 90c6e9d blob ids (derived by AST over git blobs; decision 0051)
+    "safeops/__init__.py": "5be6a939df7a2d0ac27821268aab9823392c5485",
+    "safeops/actions.py": "07801f2e08dfdb1b3083139f64f0854c4b0ecc44",
+    "safeops/context.py": "9ca39a0ea52bb2d23dcf3115963e1e4a0f8ad7f5",
+    "safeops/domain.py": "5c02d5a549bbf29d05390119ce032a9aae349f96",
+    "safeops/enums.py": "07341268a23d0b5abe1d92365f0386782f81cc62",
+    "safeops/features/__init__.py": "f38f68fafa2f0240d051dfd092a82f7573f14895",
+    "safeops/features/blast.py": "82e8d22f20f2d9c77723fcb48e75bc3fd849962f",
+    "safeops/features/conflict.py": "4e0936c95aff5c95a5427a85cdc28497712f7023",
+    "safeops/features/evidence.py": "9410c69a598ba59f48e227b36abb0b5bdf001b07",
+    "safeops/features/extractor.py": "c8dd37e03f987d0ef4a1041fd10d2c78e6071a23",
+    "safeops/features/policy.py": "e81beaf16c608a29ca148d7b9c299c0038934b73",
+    "safeops/gate/__init__.py": "6082908097ece63e2fd6985e949fd178f43f5d55",
+    "safeops/gate/always_act.py": "25afed07dfba95e6564d743dc3045b773a43072b",
+    "safeops/gate/protocol.py": "37c943ea51d37e879e0e5cbba4c22954bfd3e49e",
+    "safeops/gate/shadow.py": "0fa40d2bf1b1c25268a8a8fc600b75d44007dc67",
+    "safeops/policy.py": "c5693c77b4f258e18c250b3e84f184552b0b90b2",
+    "safeops/topology.py": "c4090291f98083b96fa0c6d7bf99fde131ed9a0a",
+}
+GATE_V1_CONFIG_BLOBS = {
+    "config/action_semantics.yaml": "9572fadb7f90fedb9e7e1ef1dde6e2b21c24e35d",
+    "config/conflict_rules.yaml": "0a74342146af8e95cef1cb35c5a433270d864da7",
+    "config/evidence_requirements.yaml": "2ff4a135e2218b271e8ae24760fd8cdf1871dc66",
+    "config/gate_weights.yaml": "90407ccdd41b34c110e67200c0e279014b58326d",
+    "config/topology.yaml": "53be379082d9feff59978c469133a79aa73d924a",
+    "config/desired_state.yaml": "f219b43844b81fb5d092b76e5b30cedd2139bcfc",
+}
+
+
+def git_blob_id(data: bytes) -> str:
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def gate_v1_mismatches(root: Path) -> list[str]:
+    """Every Gate-v1 dependency at `root` that is missing or not its 90c6e9d blob."""
+    pinned = {**GATE_V1_BLOBS, **GATE_V1_CONFIG_BLOBS}
+    return sorted(
+        rel
+        for rel, blob in pinned.items()
+        if not (root / rel).is_file() or git_blob_id((root / rel).read_bytes()) != blob
+    )
+
+
+def test_every_gate_v1_dependency_is_blob_identical_to_90c6e9d() -> None:
+    assert len({**GATE_V1_BLOBS, **GATE_V1_CONFIG_BLOBS}) == 23
+    assert gate_v1_mismatches(REPO) == []
+
+
+def test_the_blob_pin_detects_a_changed_or_missing_dependency(tmp_path) -> None:
+    for rel in {**GATE_V1_BLOBS, **GATE_V1_CONFIG_BLOBS}:
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_bytes((REPO / rel).read_bytes())
+    assert gate_v1_mismatches(tmp_path) == []
+    shadow = tmp_path / "safeops/gate/shadow.py"
+    shadow.write_bytes(shadow.read_bytes() + b"\n")
+    (tmp_path / "config/gate_weights.yaml").unlink()
+    assert gate_v1_mismatches(tmp_path) == ["config/gate_weights.yaml", "safeops/gate/shadow.py"]
+
+
+def test_the_blob_id_is_gits() -> None:
+    assert git_blob_id(b"") == "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    assert git_blob_id(b"hello\n") == "ce013625030ba8dba906f756967f9e9ca394464a"
+
+
+def gate_v1_closure(root: Path) -> set[str]:
+    """The import closure of safeops/gate and safeops/features (parent packages included), by AST
+    over the working tree; never imports SafeOps."""
+    files = {p.relative_to(root).as_posix() for p in (root / "safeops").rglob("*.py")}
+
+    def mod_path(mod: str) -> str | None:
+        p = mod.replace(".", "/")
+        return next((c for c in (p + ".py", p + "/__init__.py") if c in files), None)
+
+    seen: set[str] = set()
+    todo = sorted(f for f in files if re.fullmatch(r"safeops/(gate|features)/[^/]+\.py", f))
+    while todo:
+        f = todo.pop()
+        if f in seen:
+            continue
+        seen.add(f)
+        pkg = f[:-3].replace("/", ".")
+        pkg = pkg[: -len(".__init__")] if f.endswith("__init__.py") else pkg.rsplit(".", 1)[0]
+        for n in ast.walk(ast.parse((root / f).read_text())):
+            mods: list[str] = []
+            if isinstance(n, ast.Import):
+                mods = [a.name for a in n.names]
+            elif isinstance(n, ast.ImportFrom):
+                base = n.module or ""
+                if n.level:
+                    parts = pkg.split(".")
+                    parts = parts[: len(parts) - (n.level - 1)]
+                    base = ".".join(parts + ([n.module] if n.module else []))
+                mods = [base] + [f"{base}.{a.name}" for a in n.names]
+            todo += [p for m in mods if m.startswith("safeops") and (p := mod_path(m))]
+        parts = f.split("/")[:-1]
+        todo += [
+            i
+            for k in range(1, len(parts) + 1)
+            if (i := "/".join(parts[:k]) + "/__init__.py") in files
+        ]
+    return seen
+
+
+def test_the_gate_v1_import_closure_is_the_pinned_17() -> None:
+    assert gate_v1_closure(REPO) == set(GATE_V1_BLOBS)
+
+
+# --- component pins of the protected production files the repair touches -------------------------
+
+
+def _top_level(text: str) -> dict[str, str]:
+    from tests.test_m14b3b2b2_scope import _top_level as top
+
+    return top(text)
+
+
+def changed_components(rel: str) -> set[str]:
+    base, now = _top_level(m14b4b_pin.history_text(REPO, BASE, rel)), _top_level(repair_text(rel))
+    return {k for k in base.keys() | now.keys() if base.get(k) != now.get(k)}
+
+
+_ST = "import safeops.experiment.source_tree:"
+_FZ = "import safeops.experiment.campaign.freeze:FROZEN_CONFIG_PATHS,IMAGE_LOCK_PATH,FreezeError,"
+_PROD = "import safeops.experiment.campaign.execution.production:"
+COMPONENTS = {
+    # NB-1, CF-DOC1 and OD-9: the module docstring and the ledger status text only
+    "safeops/experiment/campaign/execution/commands.py": {"<docstring>", "_ledger_status"},
+    # NB-1: the module docstring and the CheckoutObservation comment only
+    "safeops/experiment/campaign/opening.py": {"<docstring>", "CheckoutObservation"},
+    # item 5: the campaign run --help text only
+    "safeops/cli.py": {"campaign_run"},
+    # item 3 (S5-OD1): the readers' git reads only
+    "safeops/experiment/campaign/execution/checkout.py": {
+        "<docstring>",
+        _ST + "STATUS_ARGV,status_clean",
+        _ST + "STATUS_ARGV,git_argv,reader_env,status_clean",
+        "observe_checkout",
+    },
+    "safeops/experiment/qualification/harness.py": {
+        _ST + "STATUS_ARGV,status_clean",
+        _ST + "STATUS_ARGV,git_argv,reader_env,status_clean",
+        "source_state",
+    },
+    "safeops/experiment/records.py": {"ProvenanceSource"},
+    # item 3 (OD-2, OD-3): the shared semantics
+    "safeops/experiment/source_tree.py": {
+        "<docstring>",
+        "LOCATION_VARIABLES",
+        "STATUS_ARGV",
+        "git_argv",
+        "reader_env",
+    },
+    # item 4 (OD-9, WQL-N1): the ledger write and read only
+    "safeops/experiment/campaign/execution/quarantine.py": {
+        "<docstring>",
+        "import :os",
+        "STAGING_DIR",
+        "TORN",
+        "read_worker_ledger",
+        "_staged_link",
+        "_ledger_write",
+    },
+    # item 5 (NB-1) and N-9 part B (the owner's N-9 approval): the docstring, the admission
+    # fallback for the configured digest-pinned image, and its helpers
+    "safeops/experiment/campaign/execution/production.py": {
+        "<docstring>",
+        _FZ + "FreezeUnavailable,parse_freeze,parse_image_lock,read_freeze,read_regular_file",
+        _FZ + "FreezeUnavailable,normalize_reference,parse_freeze,parse_image_lock,read_freeze,"
+        "read_regular_file",
+        "LiveReaders",
+        "_untagged",
+        "digest_ref",
+        "digest_pinned_locks",
+        "pick_locked_images",
+    },
+    # item 1 (MF-1, N-7, N-8, OQ-13) and N-9 part A
+    "safeops/experiment/campaign/execution/final_freeze.py": {
+        "<docstring>",
+        _PROD + "CAMPAIGN_SUBDIR",
+        _PROD + "CAMPAIGN_SUBDIR,QUALIFICATION_SUBDIR,digest_pinned_locks,digest_ref",
+        _ST + "git_argv,reader_env",
+        "KUBERNETES_VERSION",
+        "KIND_VERSION",
+        "_BARE_IMAGE_ID",
+        "_KIND_IMPORT",
+        "CLUSTER_CONFIG",
+        "_DIR_FLAGS",
+        "_walk_create",
+        "_open_dir",
+        "write_once",
+        "_image_ids",
+        "lock_from_observation",
+        "configured_pins",
+        "write_image_lock",
+        "write_capacity_proof",
+        "_git_bytes",
+        "reader_form_problems",
+        "platform_section",
+        "_qualification_started",
+        "write_freeze",
+        "check",
+    },
+}
+MEMBERS = {  # (file, class) -> the members that may change
+    ("safeops/experiment/campaign/execution/production.py", "LiveReaders"): {"images"},
+    ("safeops/experiment/records.py", "ProvenanceSource"): {"_cmd", "collect"},
+}
+
+
+def _members(text: str, cls: str) -> dict[str, str]:
+    (node,) = [n for n in ast.parse(text).body if isinstance(n, ast.ClassDef) and n.name == cls]
+    out = {}
+    for n in node.body:
+        key = n.name if isinstance(n, ast.FunctionDef | ast.ClassDef) else ast.unparse(n)
+        out[key] = ast.get_source_segment(text, n)
+    return out
+
+
+@pytest.mark.parametrize(("rel", "cls"), sorted(MEMBERS))
+def test_each_changed_class_changes_only_in_its_authorized_members(rel, cls) -> None:
+    base = _members(m14b4b_pin.history_text(REPO, BASE, rel), cls)
+    now = _members(repair_text(rel), cls)
+    assert {k for k in base.keys() | now.keys() if base.get(k) != now.get(k)} == MEMBERS[(rel, cls)]
+
+
+def test_every_protected_production_repair_path_has_a_component_pin() -> None:
+    production = {p for _, p in REPAIR_PATHS if p.startswith("safeops/")}
+    assert production == set(COMPONENTS)
+
+
+@pytest.mark.parametrize("rel", sorted(COMPONENTS))
+def test_each_protected_file_changes_only_in_its_authorized_components(rel) -> None:
+    assert changed_components(rel) == COMPONENTS[rel]
+
+
+def test_the_cli_change_is_classified_none() -> None:
+    rel = "safeops/cli.py"
+    reasons = V.classify(
+        V.FileChange(rel, m14b4b_pin.history_text(REPO, BASE, rel), repair_text(rel))
+    )
+    assert {r.component for r in reasons} == {"campaign_run"}
+    assert all(r.families == frozenset() for r in reasons)
+
+
+# --- item 5: the campaign run help text ----------------------------------------------------------
+
+
+def test_campaign_run_help_names_the_do_nothing_block() -> None:
+    from typer.testing import CliRunner
+
+    from safeops.cli import app
+
+    result = CliRunner().invoke(app, ["campaign", "run", "--help"])
+    assert result.exit_code == 0
+    text = " ".join(result.output.split())
+    assert "do-nothing" in text and "Phase A" in text

@@ -721,11 +721,18 @@ def test_c2h_an_unreadable_cleared_record_is_no_clean_verification(flow) -> None
     assert flow.svc.step().exit is pa.Exit.WORKER_QUARANTINED
     d = hashlib.sha256(flow.marker.read_bytes()).hexdigest()
     flow.marker.unlink()
-    (flow.w.campaign / qu.LEDGER_DIR / f"{d}.cleared.json").write_bytes(b"{truncated")
+    torn = flow.w.campaign / qu.LEDGER_DIR / f"{d}.cleared.json"
+    torn.write_bytes(b"{truncated")
     flow.worker_clean = False
     before = charge(flow)
-    assert restart(flow).step().exit is pa.Exit.WORKER_QUARANTINED  # not counted as cleared
-    assert charge(flow) == before and ledger(flow).cleared == frozenset()
+    svc = restart(flow)
+    assert svc.step().exit is pa.Exit.WORKER_QUARANTINED  # never counted as cleared
+    # WQL-N1 (the M14 repair; OD-9): never read past silently, an explicit owner STOP instead
+    assert "STOP for the owner's decision (OD-9)" in svc.refusal_detail
+    assert charge(flow) == before
+    with pytest.raises(qu.WorkerQuarantineError, match="torn worker-quarantine record"):
+        ledger(flow)
+    assert torn.read_bytes() == b"{truncated"  # never deleted or rewritten
 
 
 def test_c2h_a_foreign_file_in_the_ledger_fails_closed(flow) -> None:
@@ -814,3 +821,209 @@ def test_mutn1_rm9_conflicting_bindings_refuse_rebuild_and_run_before_any_reserv
     with pytest.raises(Exception):  # noqa: B017 - fails closed (B1 refuses the second record)
         flow.svc.step()
     assert len(reservations(flow)) == nres and flow.rebuilds == 1 and be.mutations == 0
+
+
+# --- WQL-N1 (the M14 repair; OD-9; decision 0051): a ledger record is never torn ----------------
+
+AT = "2027-01-10T09:00:00Z"
+D1 = "a" * 64
+
+
+def _cleared(campaign: Path, d: str = D1, at: str = AT) -> None:
+    qu.record_cleared(campaign, d, basis=qu.REVERIFIED_AFTER_REMOVAL, reservation_id=None, at=at)
+
+
+def _final(campaign: Path, d: str = D1) -> Path:
+    return campaign / qu.LEDGER_DIR / f"{d}.cleared.json"
+
+
+class _OsProxy:
+    """The `os` module as quarantine.py sees it, with one function replaced."""
+
+    def __init__(self, **override) -> None:
+        self.__dict__.update(override)
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+
+class WriteCrash(Exception):
+    pass
+
+
+def _crash_points(monkeypatch):
+    """name -> installs a crash at that point of the staged write."""
+
+    def first_write(fd, data):
+        raise WriteCrash("after the staging file was created, before any byte")
+
+    calls = {"n": 0}
+
+    def half_write(fd, data):
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise WriteCrash("mid-write")
+        return os.write(fd, bytes(data)[: max(1, len(data) // 2)])
+
+    def no_fsync(fd):
+        raise WriteCrash("before the staging file's fsync")
+
+    def no_unlink(path, *a, **k):
+        raise WriteCrash("before the staging file's unlink")
+
+    def no_dir_sync(directory):
+        raise WriteCrash("after the link, before the ledger directory's fsync")
+
+    def no_link(src, dst, *a, **k):
+        raise WriteCrash("before the link")
+
+    return {
+        "after-create": lambda: monkeypatch.setattr(qu, "os", _OsProxy(write=first_write)),
+        "mid-write": lambda: monkeypatch.setattr(qu, "os", _OsProxy(write=half_write)),
+        "before-fsync": lambda: monkeypatch.setattr(qu, "os", _OsProxy(fsync=no_fsync)),
+        "before-link": lambda: monkeypatch.setattr(qu, "os", _OsProxy(link=no_link)),
+        "after-link-before-dir-sync": lambda: monkeypatch.setattr(
+            qu, "sync_directory", no_dir_sync
+        ),
+        "before-unlink": lambda: monkeypatch.setattr(qu, "os", _OsProxy(unlink=no_unlink)),
+    }
+
+
+@pytest.mark.parametrize(
+    "point",
+    [
+        "after-create",
+        "mid-write",
+        "before-fsync",
+        "before-link",
+        "after-link-before-dir-sync",
+        "before-unlink",
+    ],
+)
+def test_wqln1_a_crash_at_any_point_leaves_the_record_absent_or_complete(
+    tmp_path, monkeypatch, point
+) -> None:
+    campaign = tmp_path / "campaign"
+    campaign.mkdir()
+    qu.record_observed(campaign, D1, at=AT)
+    _crash_points(monkeypatch)[point]()
+    with pytest.raises(WriteCrash):
+        _cleared(campaign)
+    monkeypatch.undo()
+    final = _final(campaign)
+    if final.exists():  # complete and valid, never torn
+        assert qu.read_worker_ledger(campaign).cleared == frozenset({D1})
+    else:
+        assert qu.read_worker_ledger(campaign).unresolved() == (D1,)
+    _cleared(campaign)  # the restart proceeds (idempotently when the record is already there)
+    assert qu.read_worker_ledger(campaign).cleared == frozenset({D1})
+    assert sorted(p.name for p in (campaign / qu.LEDGER_DIR).iterdir()) == [
+        f"{D1}.cleared.json",
+        f"{D1}.observed.json",
+    ]
+
+
+def test_wqln1_a_leftover_staging_file_is_never_a_record_and_never_deleted(
+    tmp_path, monkeypatch
+) -> None:
+    campaign = tmp_path / "campaign"
+    campaign.mkdir()
+    _crash_points(monkeypatch)["before-unlink"]()
+    with pytest.raises(WriteCrash):
+        _cleared(campaign)
+    monkeypatch.undo()
+    (leftover,) = (campaign / qu.STAGING_DIR).iterdir()
+    _cleared(campaign, "b" * 64)
+    assert leftover.exists()
+    assert qu.read_worker_ledger(campaign).cleared == frozenset({D1, "b" * 64})
+
+
+def test_wqln1_the_staging_file_is_fsynced_before_the_link(tmp_path, monkeypatch) -> None:
+    campaign = tmp_path / "campaign"
+    campaign.mkdir()
+    order = []
+
+    def fsync(fd):
+        order.append("fsync")
+        return os.fsync(fd)
+
+    def link(src, dst, *a, **k):
+        order.append("link")
+        assert Path(src).read_bytes() == Path(src).read_bytes() and Path(src).stat().st_size
+        return os.link(src, dst, *a, **k)
+
+    def unlink(path, *a, **k):
+        order.append("unlink")
+        return os.unlink(path, *a, **k)
+
+    real_sync = qu.sync_directory
+    monkeypatch.setattr(qu, "os", _OsProxy(fsync=fsync, link=link, unlink=unlink))
+    monkeypatch.setattr(
+        qu, "sync_directory", lambda d: order.append(f"sync:{Path(d).name}") or real_sync(d)
+    )
+    _cleared(campaign)
+    assert order == ["fsync", "link", f"sync:{qu.LEDGER_DIR}", "unlink", f"sync:{qu.STAGING_DIR}"]
+
+
+def test_wqln1_an_existing_valid_record_is_never_replaced(tmp_path) -> None:
+    campaign = tmp_path / "campaign"
+    campaign.mkdir()
+    _cleared(campaign)
+    before = _final(campaign).read_bytes()
+    _cleared(campaign, at="2027-02-01T00:00:00Z")  # idempotent: the first record stands
+    assert _final(campaign).read_bytes() == before
+
+
+def test_wqln1_a_present_invalid_record_refuses_a_new_write(tmp_path) -> None:
+    campaign = tmp_path / "campaign"
+    (campaign / qu.LEDGER_DIR).mkdir(parents=True)
+    _final(campaign).write_bytes(b'{"format": "x"}')
+    with pytest.raises(qu.WorkerQuarantineError, match="STOP for the owner's decision"):
+        _cleared(campaign)
+    assert _final(campaign).read_bytes() == b'{"format": "x"}'
+
+
+def test_wqln1_the_staging_directory_is_beside_the_ledger_never_in_it() -> None:
+    assert qu.STAGING_DIR != qu.LEDGER_DIR and "/" not in qu.STAGING_DIR
+    assert qu._LEDGER_NAME.fullmatch(qu.STAGING_DIR) is None
+
+
+def test_wqln1_a_torn_record_stops_even_a_clean_worker(flow) -> None:
+    (flow.w.campaign / qu.LEDGER_DIR).mkdir(parents=True, exist_ok=True)
+    _final(flow.w.campaign).write_bytes(b"{truncated")
+    flow.worker_clean = True
+    before = charge(flow)
+    svc = restart(flow)
+    assert svc.step().exit is pa.Exit.WORKER_QUARANTINED
+    assert "STOP for the owner's decision (OD-9)" in svc.refusal_detail
+    assert charge(flow) == before
+
+
+def test_wqln1_a_torn_record_stops_the_do_nothing_block_too(tmp_path, monkeypatch) -> None:
+    from m14b4a2_fakes import DFlow
+
+    from safeops.experiment.campaign.execution import do_nothing as dn
+
+    offline_reader(monkeypatch)
+    dflow = DFlow(tmp_path)
+    (dflow.w.campaign / qu.LEDGER_DIR).mkdir(parents=True, exist_ok=True)
+    _final(dflow.w.campaign).write_bytes(b"{truncated")
+    before = len(dflow.dn_reservations())
+    report = dflow.dn.run()
+    assert report.exit is dn.DNExit.WORKER_QUARANTINED
+    assert "STOP for the owner's decision (OD-9)" in dflow.dn.refusal_detail
+    assert len(dflow.dn_reservations()) == before
+
+
+def test_wqln1_campaign_status_shows_the_torn_state(tmp_path) -> None:
+    from types import SimpleNamespace
+
+    from safeops.experiment.campaign.execution import commands
+
+    campaign = tmp_path / "campaign"
+    (campaign / qu.LEDGER_DIR).mkdir(parents=True)
+    _final(campaign).write_bytes(b"{truncated")
+    status = commands._ledger_status(SimpleNamespace(where=SimpleNamespace(campaign_dir=campaign)))
+    assert "STOP for the owner's decision (OD-9)" in status["state"]
+    assert "no automatic recovery" in status["state"] and "torn" in status["problem"]
+    assert "recovery procedure" not in status["state"]

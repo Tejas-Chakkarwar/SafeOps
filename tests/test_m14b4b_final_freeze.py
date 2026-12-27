@@ -32,6 +32,7 @@ from safeops.experiment.campaign.execution import production as prod
 from safeops.experiment.campaign.execution.checkout import observe_checkout
 from safeops.experiment.campaign.execution.commands import Code
 from safeops.experiment.campaign.execution.identity import current_provider_section
+from safeops.experiment.source_tree import git_argv
 
 REPO = Path(__file__).resolve().parent.parent
 IDENTITY = "anthropic-console-api-key-name:safeops-m14-synthetic"
@@ -109,6 +110,9 @@ def root(tmp_path) -> Path:
         p = r / path
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(f"synthetic {path} (Revision 6 stand-in)\n")
+    # N-9 (decision 0051): image-lock reads the configured digest-pinned image through the
+    # cluster configuration loader, so this one surface file is the repository's real one.
+    (r / "config" / "cluster.yaml").write_bytes((REPO / "config" / "cluster.yaml").read_bytes())
     git(r, "add", "-A")
     git(r, "commit", "-q", "-m", "surface")
     (r / ".safeops").mkdir()
@@ -352,7 +356,7 @@ def test_an_ambiguous_or_contradictory_observation_is_refused(root, raw, why) ->
 
 
 def test_the_lock_normalizes_references_as_the_node_inspection_does() -> None:
-    lock = fz.parse_image_lock(ff.lock_from_observation(observation()))
+    lock = fz.parse_image_lock(ff.lock_from_observation(observation(), ff.configured_pins(REPO)))
     assert lock == LOCK
     assert set(lock) == {fz.normalize_reference(ref) for ref in RUNNING}
 
@@ -552,7 +556,7 @@ def test_head_moving_while_the_freeze_is_built_refuses_it(root) -> None:
     seen = {"rev": 0}
 
     def moving(argv, **kw):
-        if argv[1:] == ["rev-parse", "HEAD"]:
+        if argv == list(git_argv(root, "rev-parse", "HEAD")):  # OQ-13: the isolated form
             seen["rev"] += 1
             if seen["rev"] == 2:  # the second observation: another commit
                 return subprocess.CompletedProcess(argv, 0, "e" * 40 + "\n", "")
@@ -568,7 +572,10 @@ def test_a_surface_file_unlike_its_committed_bytes_is_refused(root) -> None:
     head = git(root, "rev-parse", "HEAD").strip()
 
     def other_bytes(argv, **kw):
-        if argv[1:3] == ["cat-file", "blob"] and argv[3].endswith(":config/topology.yaml"):
+        sub = argv[len(git_argv(root)) :]  # OQ-13: after the isolated prefix, exactly
+        if argv[: len(git_argv(root))] == list(git_argv(root)) and sub[:2] == ["cat-file", "blob"]:
+            if not sub[2].endswith(":config/topology.yaml"):
+                return git_only(argv, **kw)
             return subprocess.CompletedProcess(argv, 0, b"another topology\n", b"")
         return git_only(argv, **kw)
 
@@ -659,3 +666,540 @@ def test_write_once_never_replaces_or_follows_a_symlink(tmp_path) -> None:
     with pytest.raises(ff.Refused):
         ff.write_once(tmp_path, "link.json", b"x\n")
     assert (tmp_path / "target").read_bytes() == b"elsewhere\n"
+
+
+# === the M14 repair (decision 0051) ===============================================================
+# --- item 1, MF-1: the platform versions in the live readers' form --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("k8s", "kind"),
+    [("1.37.0", "v0.33.0"), ("v1.37.0", "0.33.0"), ("1.37.0", "0.33.0")],
+)
+def test_freeze_refuses_platform_versions_the_live_readers_never_report(root, k8s, kind) -> None:
+    locked(root)
+    argv = ["freeze", "--provider-identity", IDENTITY, "--kubernetes-version", k8s]
+    argv += ["--kind-version", kind, "--chaos-mesh-version", "2.8.8"]
+    assert run(root, *argv) == ff.REFUSED
+    assert not (cdir(root) / "freeze.json").exists()
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["v1.37.0", "v1.37.0+k3s1", "v1.34.0-rc.1", "v1.37.0-gke.100+abc"],
+)
+def test_the_kubernetes_reader_forms_are_accepted(value) -> None:
+    assert ff.platform_section(value, "v0.33.0", "2.8.8")["kubernetes_version"] == value
+
+
+@pytest.mark.parametrize("value", ["v0.33.0", "v0.34.0-alpha.1"])
+def test_the_kind_reader_forms_are_accepted(value) -> None:
+    assert ff.platform_section("v1.37.0", value, "2.8.8")["kind_version"] == value
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["v1.37.٠", "v١.37.0", " v1.37.0", "v1.37.0 ", "V1.37.0", "v1.37", "v1.37.0\n", "vv1.37.0"],
+)
+def test_unicode_digits_spaces_and_other_shapes_are_refused(value) -> None:
+    with pytest.raises(ff.Refused):
+        ff.platform_section(value, "v0.33.0", "2.8.8")
+    with pytest.raises(ff.Refused):
+        ff.platform_section("v1.37.0", value.replace("37", "33"), "2.8.8")
+
+
+def _hand_placed(root: Path, monkeypatch, k8s: str = "1.37.0", kind: str = "0.33.0") -> None:
+    """A freeze written as if by hand with platform values in another form (the reader-form
+    guard bypassed only for this fabrication)."""
+    import re
+
+    locked(root)
+    monkeypatch.setattr(ff, "KUBERNETES_VERSION", re.compile(r".+"))
+    monkeypatch.setattr(ff, "KIND_VERSION", re.compile(r".+"))
+    argv = ["freeze", "--provider-identity", IDENTITY, "--kubernetes-version", k8s]
+    assert run(root, *argv, "--kind-version", kind, "--chaos-mesh-version", "2.8.8") == ff.OK
+    monkeypatch.undo()
+
+
+def test_check_refuses_a_hand_placed_freeze_without_reader_forms(root, monkeypatch) -> None:
+    _hand_placed(root, monkeypatch)
+    assert run(root, "capacity-proof", "--provider-identity", IDENTITY, "--capacity-usd", "60") == 0
+    assert run(root, "check", clock=lambda: NOW) == ff.INTEGRITY
+
+
+# --- item 1, N-7: check and freeze ------------------------------------------------------------
+
+
+def test_check_with_a_freeze_and_no_lock_is_integrity_not_outstanding(root) -> None:
+    locked(root)
+    assert run(root, *freeze_args()) == ff.OK
+    (root / fz.IMAGE_LOCK_PATH).unlink()
+    assert run(root, "check", clock=lambda: NOW) == ff.INTEGRITY
+
+
+def test_check_with_nothing_yet_is_still_outstanding(root) -> None:
+    assert run(root, "check") == ff.OPERATOR
+
+
+@pytest.mark.parametrize("entry", ["file", "dir", "symlink-root", "file-root"])
+def test_freeze_refuses_once_the_qualification_root_holds_anything(root, tmp_path, entry) -> None:
+    locked(root)
+    with (root / ".gitignore").open(
+        "a"
+    ) as f:  # ignored, as in the repository: the tree stays clean
+        f.write("data/qualification/\n")
+    git(root, "commit", "-q", "-am", "ignore the qualification root")
+    qroot = root.joinpath(*prod.QUALIFICATION_SUBDIR)
+    qroot.parent.mkdir(parents=True, exist_ok=True)
+    if entry == "file":
+        qroot.mkdir()
+        (qroot / ("a" * 64)).write_text("x")
+    elif entry == "dir":
+        (qroot / ("a" * 64)).mkdir(parents=True)
+    elif entry == "symlink-root":
+        (tmp_path / "q").mkdir()
+        qroot.symlink_to(tmp_path / "q")
+    else:
+        qroot.write_text("x")
+    assert run(root, *freeze_args()) == ff.REFUSED
+    assert not (cdir(root) / "freeze.json").exists()
+
+
+def test_freeze_proceeds_with_an_empty_qualification_root(root) -> None:
+    locked(root)
+    root.joinpath(*prod.QUALIFICATION_SUBDIR).mkdir(parents=True)
+    assert run(root, *freeze_args()) == ff.OK
+
+
+# --- item 1, N-8: no intermediate symlink is ever followed ----------------------------------------
+
+
+@pytest.mark.parametrize("link", ["data", "data/campaign"])
+def test_a_symlinked_intermediate_directory_is_refused(root, tmp_path, link) -> None:
+    locked(root)
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (root / link).parent.mkdir(parents=True, exist_ok=True)
+    (root / link).symlink_to(target)
+    for argv in (
+        freeze_args(),
+        ["capacity-proof", "--provider-identity", IDENTITY, "--capacity-usd", "60.00"],
+    ):
+        assert run(root, *argv) == ff.REFUSED
+    assert list(target.rglob("*")) == []
+
+
+def test_the_walk_creates_plain_directories_and_writes_once(tmp_path) -> None:
+    d = tmp_path / "data" / "campaign" / "m14"
+    ff.write_once(d, "x.json", b"{}\n", create=True, root=tmp_path)
+    assert (d / "x.json").read_bytes() == b"{}\n"
+    for p in (tmp_path / "data", tmp_path / "data" / "campaign", d):
+        assert p.is_dir() and not p.is_symlink()
+    with pytest.raises(ff.Refused):
+        ff.write_once(d, "x.json", b"other\n", create=True, root=tmp_path)
+    with pytest.raises(ff.Refused):
+        ff.write_once(tmp_path / "data", "y", b"", create=True)  # no root, no creation
+    with pytest.raises(ff.Refused):
+        ff.write_once(tmp_path.parent / "outside", "y", b"", create=True, root=tmp_path)
+
+
+# --- OQ-13: the freeze's own git reads are isolated as the readers' are ---------------------------
+
+
+def test_the_freezes_git_reads_are_fixed_to_the_repository(root, monkeypatch) -> None:
+    from safeops.experiment import source_tree as st
+
+    locked(root)
+    seen = []
+
+    def recording(argv, **kw):
+        seen.append((list(argv), kw.get("env")))
+        return git_only(argv, **kw)
+
+    monkeypatch.setenv("GIT_DIR", str(root / "nowhere"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(root / "nowhere-index"))
+    assert run(root, *freeze_args(), runner=recording) == ff.OK
+    reads = [(a, env) for a, env in seen if a[0] == "git"]
+    assert any("cat-file" in a for a, _ in reads) and any("rev-parse" in a for a, _ in reads)
+    for argv, env in reads:
+        assert argv[: len(git_argv(root))] == list(git_argv(root)), argv
+        assert env is not None and not set(env) & set(st.LOCATION_VARIABLES), argv
+
+
+# --- N-9 (the owner's approval, readings R-A and R-B) ---------------------------------------------
+
+PIN_KEY, PIN_DIGEST = next(iter(ff.configured_pins(REPO).items()))  # the real postgres_image
+D_LG = "sha256:" + "e5" * 32
+BARE = "sha256:" + "31" * 32  # postgres's local config id (not its manifest digest)
+IMPORT = "docker.io/library/import-2026-12-05"
+M11D_RUNNING = {  # the recorded M11D observation's shape, with synthetic digests
+    "docker.io/library/safeops-loadgen:f293f5994357": [f"{IMPORT}@{D_LG}"],
+    "docker.io/library/safeops-testbed:abc123": [f"{IMPORT}@{D_TB}"],
+    "ghcr.io/chaos-mesh/chaos-coredns:v0.2.8": [f"ghcr.io/chaos-mesh/chaos-coredns@{D_PG}"],
+    "ghcr.io/chaos-mesh/chaos-daemon:v2.8.8": [f"ghcr.io/chaos-mesh/chaos-daemon@{D_DM}"],
+    "ghcr.io/chaos-mesh/chaos-mesh:v2.8.8": [f"ghcr.io/chaos-mesh/chaos-mesh@{D_CM}"],
+    BARE: [f"docker.io/library/postgres@{PIN_DIGEST}"],
+}
+M11D_BUILT = {
+    "loadgen": {"ref": "safeops-loadgen:f293f5994357", "index_digest": D_LG},
+    "testbed": {"ref": "safeops-testbed:abc123", "index_digest": D_TB},
+}
+M11D_LOCK = {
+    "docker.io/library/safeops-loadgen:f293f5994357": D_LG,
+    "docker.io/library/safeops-testbed:abc123": D_TB,
+    "ghcr.io/chaos-mesh/chaos-coredns:v0.2.8": D_PG,
+    "ghcr.io/chaos-mesh/chaos-daemon:v2.8.8": D_DM,
+    "ghcr.io/chaos-mesh/chaos-mesh:v2.8.8": D_CM,
+    PIN_KEY: PIN_DIGEST,
+}
+
+
+def m11d(**change) -> bytes:
+    running = json.loads(json.dumps(M11D_RUNNING))
+    built = json.loads(json.dumps(M11D_BUILT))
+    for key, value in change.items():
+        if key == "built":
+            built = value
+        elif value is None:
+            running.pop(key)
+        else:
+            running[key] = value
+    return observation(running, built)
+
+
+def test_the_pin_is_the_configured_digest_pinned_postgres() -> None:
+    assert PIN_KEY == "docker.io/library/postgres:16-alpine"
+    assert PIN_DIGEST.startswith("sha256:") and len(PIN_DIGEST) == 71
+
+
+def test_the_recorded_m11d_observation_shape_locks_every_running_image(root) -> None:
+    (root / ".safeops" / "images.json").write_bytes(m11d())
+    assert run(root, "image-lock") == ff.OK
+    raw = (root / fz.IMAGE_LOCK_PATH).read_bytes()
+    assert fz.parse_image_lock(raw) == M11D_LOCK
+    assert raw == fz.canonical_bytes({"images": M11D_LOCK, "schema_version": 1})
+
+
+def test_the_bare_id_is_not_required_to_equal_the_manifest_digest() -> None:
+    assert BARE != PIN_DIGEST
+    lock = fz.parse_image_lock(ff.lock_from_observation(m11d(), {PIN_KEY: PIN_DIGEST}))
+    assert lock[PIN_KEY] == PIN_DIGEST and BARE not in lock
+
+
+N9_REFUSED = {
+    # R-A
+    "built-third-repository": m11d(
+        **{"docker.io/library/safeops-testbed:abc123": [f"docker.io/library/other@{D_TB}"]}
+    ),
+    "built-import-wrong-digest": m11d(
+        **{"docker.io/library/safeops-testbed:abc123": [f"{IMPORT}@{D_LG}"]}
+    ),
+    "built-import-and-own-two-digests": m11d(
+        **{
+            "docker.io/library/safeops-testbed:abc123": [
+                f"{IMPORT}@{D_TB}",
+                f"docker.io/library/safeops-testbed@{D_LG}",
+            ]
+        }
+    ),
+    "non-built-import-form": m11d(**{"ghcr.io/chaos-mesh/chaos-mesh:v2.8.8": [f"{IMPORT}@{D_CM}"]}),
+    "import-latest": m11d(
+        **{"docker.io/library/safeops-testbed:abc123": [f"docker.io/library/import-latest@{D_TB}"]}
+    ),
+    "import-month-13": m11d(
+        **{
+            "docker.io/library/safeops-testbed:abc123": [
+                f"docker.io/library/import-2026-13-05@{D_TB}"
+            ]
+        }
+    ),
+    "import-one-digit-day": m11d(
+        **{
+            "docker.io/library/safeops-testbed:abc123": [
+                f"docker.io/library/import-2026-12-5@{D_TB}"
+            ]
+        }
+    ),
+    "import-other-registry": m11d(
+        **{
+            "docker.io/library/safeops-testbed:abc123": [
+                f"quay.io/library/import-2026-12-05@{D_TB}"
+            ]
+        }
+    ),
+    # R-B
+    "bare-wrong-digest": m11d(**{BARE: [f"docker.io/library/postgres@{D_PG}"]}),
+    "bare-zero-matches-repository": m11d(**{BARE: [f"docker.io/library/mysql@{PIN_DIGEST}"]}),
+    "bare-two-digests": m11d(
+        **{BARE: [f"docker.io/library/postgres@{PIN_DIGEST}", f"docker.io/library/postgres@{D_PG}"]}
+    ),
+    "bare-one-digest-conflicting-repositories": m11d(
+        **{BARE: [f"docker.io/library/postgres@{PIN_DIGEST}", f"docker.io/library/pg@{PIN_DIGEST}"]}
+    ),
+    "bare-no-image-id": m11d(**{BARE: []}),
+    "bare-unreadable-image-id": m11d(**{BARE: ["docker.io/library/postgres"]}),
+    "bare-short": m11d(**{"sha256:" + "31" * 31: [f"docker.io/library/postgres@{PIN_DIGEST}"]}),
+    "bare-and-tagged-same-key": m11d(
+        **{"postgres:16-alpine": [f"docker.io/library/postgres@{PIN_DIGEST}"]}
+    ),
+    "bare-uppercase": m11d(**{"sha256:" + "AB" * 32: [f"docker.io/library/postgres@{PIN_DIGEST}"]}),
+}
+
+
+@pytest.mark.parametrize("name", sorted(N9_REFUSED))
+def test_every_n9_contradiction_refuses_the_whole_lock(root, name) -> None:
+    (root / ".safeops" / "images.json").write_bytes(N9_REFUSED[name])
+    assert run(root, "image-lock") == ff.INTEGRITY, name
+    assert not (root / fz.IMAGE_LOCK_PATH).exists(), name
+
+
+def test_every_existing_chart_image_refusal_still_holds_on_the_m11d_shape(root) -> None:
+    """The chart images keep their repository protection exactly (R-A applies to built images
+    only): another repository, a digest-pinned key, two digests, an unreadable id."""
+    chart = "ghcr.io/chaos-mesh/chaos-daemon:v2.8.8"
+    for running in (
+        {chart: [f"ghcr.io/chaos-mesh/chaos-mesh@{D_DM}"]},
+        {chart: [f"docker.io/library/chaos-daemon@{D_DM}"]},
+        {f"ghcr.io/chaos-mesh/chaos-daemon@{D_DM}": [f"ghcr.io/chaos-mesh/chaos-daemon@{D_DM}"]},
+        {
+            chart: [
+                f"ghcr.io/chaos-mesh/chaos-daemon@{D_DM}",
+                f"ghcr.io/chaos-mesh/chaos-daemon@{D_CM}",
+            ]
+        },
+        {chart: ["ghcr.io/chaos-mesh/chaos-daemon"]},
+        {chart: []},
+        {"quay.io/prometheus/prometheus:v3.16.0": [f"quay.io/prometheus/alertmanager@{D_PG}"]},
+    ):
+        (root / ".safeops" / "images.json").write_bytes(m11d(**running))
+        assert run(root, "image-lock") == ff.INTEGRITY, running
+        assert not (root / fz.IMAGE_LOCK_PATH).exists(), running
+
+
+def test_several_matching_pins_refuse_the_whole_lock() -> None:
+    pins = {PIN_KEY: PIN_DIGEST, "docker.io/library/postgres:16": PIN_DIGEST}
+    with pytest.raises(ff.Integrity, match="matches 2 configured"):
+        ff.lock_from_observation(m11d(), pins)
+    with pytest.raises(ff.Integrity, match="no configured digest-pinned image"):
+        ff.lock_from_observation(m11d(), {})
+
+
+@pytest.mark.parametrize(
+    "pin",
+    [
+        "postgres:16-alpine",  # not digest-pinned
+        "postgres@" + "sha256:" + "1d" * 32,  # no tag
+        "postgres:16-alpine@sha512:" + "1d" * 64,
+        "postgres:16-alpine@sha256:" + "1d" * 31,
+        "",
+    ],
+)
+def test_a_pin_that_is_not_tagged_and_digest_pinned_refuses_the_whole_lock(root, pin) -> None:
+    text = (root / "config" / "cluster.yaml").read_text()
+    lines = [
+        f"postgres_image: {pin!r}" if line.startswith("postgres_image:") else line
+        for line in text.splitlines()
+    ]
+    (root / "config" / "cluster.yaml").write_text("\n".join(lines) + "\n")
+    (root / ".safeops" / "images.json").write_bytes(m11d())
+    assert run(root, "image-lock") == ff.INTEGRITY
+    assert not (root / fz.IMAGE_LOCK_PATH).exists()
+
+
+@pytest.mark.parametrize("damage", ["missing", "unreadable", "no-key"])
+def test_a_missing_or_unreadable_pin_refuses_the_whole_lock(root, damage) -> None:
+    path = root / "config" / "cluster.yaml"
+    if damage == "missing":
+        path.unlink()
+    elif damage == "unreadable":
+        path.write_text(":\n  - [unbalanced\n")
+    else:
+        text = path.read_text()
+        path.write_text("".join(ln for ln in text.splitlines(True) if "postgres_image" not in ln))
+    (root / ".safeops" / "images.json").write_bytes(observation())  # needs no pin, still refused
+    assert run(root, "image-lock") == ff.INTEGRITY
+    assert not (root / fz.IMAGE_LOCK_PATH).exists()
+
+
+def test_two_pins_sharing_a_lock_key_are_refused() -> None:
+    with pytest.raises(ValueError, match="share a lock key"):
+        prod.digest_pinned_locks(
+            f"postgres:16@{PIN_DIGEST}", f"docker.io/library/postgres:16@{D_PG}"
+        )
+
+
+# --- N-12 and N-9 together: the tool's outputs through campaign admission, with the real readers'
+# output forms (S4-N1) and containerd's digest-pull listing ---------------------------------------
+
+_INDEX = "application/vnd.oci.image.index.v1+json"
+
+
+def ctr_row(ref: str, digest: str) -> str:
+    """One `ctr images list` row: REF TYPE DIGEST SIZE PLATFORMS LABELS."""
+    return f"{ref} {_INDEX} {digest} 1 MiB linux/arm64 -\n"
+
+
+CTR_DIGEST_PULL = "REF TYPE DIGEST SIZE PLATFORMS LABELS\n" + "".join(
+    ctr_row(ref, digest)
+    for ref, digest in (
+        (f"{IMPORT}@{D_LG}", D_LG),
+        ("docker.io/library/safeops-loadgen:f293f5994357", D_LG),
+        (f"{IMPORT}@{D_TB}", D_TB),
+        ("docker.io/library/safeops-testbed:abc123", D_TB),
+        ("ghcr.io/chaos-mesh/chaos-coredns:v0.2.8", D_PG),
+        (f"ghcr.io/chaos-mesh/chaos-coredns@{D_PG}", D_PG),
+        ("ghcr.io/chaos-mesh/chaos-daemon:v2.8.8", D_DM),
+        ("ghcr.io/chaos-mesh/chaos-mesh:v2.8.8", D_CM),
+        (f"docker.io/library/postgres@{PIN_DIGEST}", PIN_DIGEST),  # tag-removed (digest pull)
+        (BARE, PIN_DIGEST),  # the local config id
+    )
+)
+CTR_CONTAINERS = """CONTAINER IMAGE RUNTIME
+{a} ghcr.io/chaos-mesh/chaos-mesh:v2.8.8 io.containerd.runc.v2
+{b} ghcr.io/chaos-mesh/chaos-daemon:v2.8.8 io.containerd.runc.v2
+""".format(a="a" * 64, b="b" * 64)
+CTR_TASKS = """TASK PID STATUS
+{a} 101 RUNNING
+{b} 102 RUNNING
+""".format(a="a" * 64, b="b" * 64)
+
+
+def _reader_platform(monkeypatch) -> dict[str, str]:
+    """The platform section exactly as the live readers parse it (fake process outputs only)."""
+    import safeops.cluster as cluster
+
+    class FakeKubectl:
+        def __init__(self, cfg, phase, *a, **k):
+            pass
+
+        def read(self, *args):
+            assert args == ("version", "-o", "json")
+            return json.dumps({"serverVersion": {"gitVersion": "v1.37.0"}})
+
+    monkeypatch.setattr(cluster, "Kubectl", FakeKubectl)
+
+    class Stub:
+        cfg = None
+
+        @staticmethod
+        def _run(argv, **kw):
+            assert argv == ["kind", "version"]
+            return subprocess.CompletedProcess(argv, 0, "kind v0.33.0 go1.27.0 darwin/arm64\n", "")
+
+    from safeops.environment.node import normalize_image_ref
+
+    containers = prod.parse_ctr_containers(CTR_CONTAINERS, normalize_image_ref)
+    return {
+        "kubernetes_version": prod.LiveReaders.kubernetes_version(Stub()),
+        "kind_version": prod.LiveReaders.kind_version(Stub()),
+        "chaos_mesh_version": prod.running_chaos_mesh_version(
+            containers, prod.parse_ctr_tasks(CTR_TASKS)
+        ),
+    }
+
+
+def _node_images(listing: str, refs) -> dict[str, str]:
+    from safeops.environment.node import normalize_image_ref
+
+    found = prod.parse_ctr_images(listing, normalize_image_ref)
+    return prod.pick_locked_images(found, tuple(sorted(refs)), prod.digest_pinned_locks(
+        f"postgres:16-alpine@{PIN_DIGEST}"
+    ))  # fmt: skip
+
+
+def _campaign_decision(root: Path, platform: dict, images: dict):
+    from m14b2_fakes import AnchoredLog
+
+    read = fz.read_freeze(cdir(root))
+    freeze = fz.parse_freeze(read.raw)
+    head = git(root, "rev-parse", "HEAD").strip()
+    log = AnchoredLog(read.sha256, commit=head)
+    rid = log.reserve()
+    proofs = read_capacity_proofs(cdir(root))
+    evidence = {
+        "format": "safeops-m14-admission-evidence",
+        "format_version": 1,
+        "source": observe_checkout(root, runner=git_only).source_section(),
+        "surface": observe_files(root, tuple(sorted(freeze.surface))),
+        "image_lock": fz.parse_image_lock((root / fz.IMAGE_LOCK_PATH).read_bytes()),
+        "images": images,
+        "platform": platform,
+        "config": observe_files(root, fz.FROZEN_CONFIG_PATHS),
+        "cluster_credentials": credentials(now=NOW),
+        "provider": current_provider_section(proofs, {"ANTHROPIC_API_KEY": "synthetic"}),
+    }
+    return ad.evaluate_campaign_admission(
+        log.state(),
+        rid,
+        campaign_dir=cdir(root),
+        evidence=evidence,
+        capacity_proofs=proofs,
+        now=NOW,
+    )
+
+
+def _m11d_frozen(root: Path, monkeypatch, *, hand_placed: bool = False) -> None:
+    (root / ".safeops" / "images.json").write_bytes(m11d())
+    if hand_placed:
+        _hand_placed(root, monkeypatch)
+    else:
+        locked(root)
+    assert run(root, "capacity-proof", "--provider-identity", IDENTITY, "--capacity-usd", "60") == 0
+    if not hand_placed:
+        assert run(root, *freeze_args()) == ff.OK
+
+
+def test_n12_the_tools_outputs_pass_campaign_admission_with_the_real_reader_forms(
+    root, monkeypatch
+) -> None:
+    _m11d_frozen(root, monkeypatch)
+    platform = _reader_platform(monkeypatch)
+    assert platform == {
+        "kubernetes_version": "v1.37.0",
+        "kind_version": "v0.33.0",
+        "chaos_mesh_version": "2.8.8",
+    }
+    images = _node_images(CTR_DIGEST_PULL, M11D_LOCK)
+    assert images == M11D_LOCK  # N-9: postgres found through its tag-removed digest row
+    assert _campaign_decision(root, platform, images).failures == ()
+
+
+def test_n12_a_hand_placed_freeze_in_another_form_fails_the_platform_condition(
+    root, monkeypatch
+) -> None:
+    _m11d_frozen(root, monkeypatch, hand_placed=True)
+    platform = _reader_platform(monkeypatch)
+    decision = _campaign_decision(root, platform, _node_images(CTR_DIGEST_PULL, M11D_LOCK))
+    reasons = {(f.check, f.reason) for f in decision.failures}
+    assert reasons == {(ad.Check.PLATFORM, ad.Reason.PLATFORM_VERSION_MISMATCH)}
+
+
+def test_n9_a_node_without_the_pinned_digest_row_is_image_evidence_missing(
+    root, monkeypatch
+) -> None:
+    _m11d_frozen(root, monkeypatch)
+    listing = "".join(
+        ln
+        for ln in CTR_DIGEST_PULL.splitlines(True)
+        if not ln.startswith("docker.io/library/postgres@")
+    )
+    images = _node_images(listing, M11D_LOCK)
+    assert PIN_KEY not in images
+    decision = _campaign_decision(root, _reader_platform(monkeypatch), images)
+    assert {(f.check, f.reason, f.item) for f in decision.failures} == {
+        (ad.Check.IMAGES, ad.Reason.IMAGE_EVIDENCE_MISSING, PIN_KEY)
+    }
+
+
+def test_n9_a_pinned_digest_row_reporting_another_digest_is_a_mismatch(root, monkeypatch) -> None:
+    _m11d_frozen(root, monkeypatch)
+    listing = CTR_DIGEST_PULL.replace(
+        ctr_row(f"docker.io/library/postgres@{PIN_DIGEST}", PIN_DIGEST),
+        ctr_row(f"docker.io/library/postgres@{PIN_DIGEST}", D_PG),
+    )
+    decision = _campaign_decision(
+        root, _reader_platform(monkeypatch), _node_images(listing, M11D_LOCK)
+    )
+    assert {(f.check, f.reason, f.item) for f in decision.failures} == {
+        (ad.Check.IMAGES, ad.Reason.IMAGE_DIGEST_MISMATCH, PIN_KEY)
+    }

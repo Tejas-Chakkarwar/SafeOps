@@ -22077,7 +22077,7 @@ kills = [
     "tests/test_m14b3b2a_repair2.py::test_c2h_an_unreadable_cleared_record_is_no_clean_verification",
 ]
 old = '''
-            continue  # unreadable: not cleared (conservative)
+            raise WorkerQuarantineError(f"{name}: {TORN}")
 '''
 new = '''
             cleared.add(digest)
@@ -25522,10 +25522,10 @@ kills = [
     "tests/test_m14b4b_issue11.py::test_each_reader_runs_exactly_the_shared_argv",
 ]
 old = '''
-        status = self._cmd(*STATUS_ARGV)
+        status = self._cmd(*git_argv(self._root, *STATUS_ARGV[1:]), env=reader_env())
 '''
 new = '''
-        status = self._cmd("git", "status", "--porcelain")
+        status = self._cmd(*git_argv(self._root, "status", "--porcelain"), env=reader_env())
 '''
 
 [[mutant]]
@@ -25759,10 +25759,10 @@ kills = [
     "tests/test_m14b4b_final_freeze.py::test_an_ambiguous_or_contradictory_observation_is_refused",
 ]
 old = '''
-            if repository != _repository(normalized):
+                elif repository != _repository(normalized):
 '''
 new = '''
-            if False:
+                elif False:
 '''
 
 [[mutant]]
@@ -25774,7 +25774,7 @@ kills = [
     "tests/test_m14b4b_final_freeze.py::test_an_ambiguous_or_contradictory_observation_is_refused",
 ]
 old = '''
-        if lock.get(key) != info.get("index_digest"):
+        if lock.get(key) != index_digest:
 '''
 new = '''
         if False:
@@ -25838,4 +25838,1349 @@ old = '''
 '''
 new = '''
         if False:
+'''
+
+[[mutant]]
+id = "M14R-1"
+source = "M14 repair: item 1 (MF-1, N-7, N-8, OQ-13; final-freeze tooling)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "freeze refuses a Kubernetes version not in the live reader's form (MF-1)"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_freeze_refuses_platform_versions_the_live_readers_never_report[1.37.0-v0.33.0]",
+    "tests/test_m14b4b_final_freeze.py::test_unicode_digits_spaces_and_other_shapes_are_refused[V1.37.0]",
+]
+old = '''
+    if type(kubernetes) is not str or KUBERNETES_VERSION.fullmatch(kubernetes) is None:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14R-2"
+source = "M14 repair: item 1 (MF-1, N-7, N-8, OQ-13; final-freeze tooling)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "freeze refuses a kind version not in the live reader's form (MF-1)"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_freeze_refuses_platform_versions_the_live_readers_never_report[v1.37.0-0.33.0]",
+]
+old = '''
+    if type(kind) is not str or KIND_VERSION.fullmatch(kind) is None:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14R-3"
+source = "M14 repair: item 1 (MF-1, N-7, N-8, OQ-13; final-freeze tooling)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "check refuses a retained freeze whose platform is not in reader form (MF-1)"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_check_refuses_a_hand_placed_freeze_without_reader_forms",
+]
+old = '''
+        form = reader_form_problems(dict(freeze.platform))
+'''
+new = '''
+        form = []
+'''
+
+[[mutant]]
+id = "M14R-4"
+source = "M14 repair: item 1 (MF-1, N-7, N-8, OQ-13; final-freeze tooling)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "check reports a freeze without its lock as INTEGRITY 16 (N-7 (a))"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_check_with_a_freeze_and_no_lock_is_integrity_not_outstanding",
+]
+old = '''
+        if lock is None:  # N-7 (a): a freeze names a lock that is gone
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14R-5"
+source = "M14 repair: item 1 (MF-1, N-7, N-8, OQ-13; final-freeze tooling)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "freeze refuses once the qualification root holds anything (N-7 (b))"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_freeze_refuses_once_the_qualification_root_holds_anything[file]",
+    "tests/test_m14b4b_final_freeze.py::test_freeze_refuses_once_the_qualification_root_holds_anything[symlink-root]",
+]
+old = '''
+    if _qualification_started(root):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14R-6"
+source = "M14 repair: item 1 (MF-1, N-7, N-8, OQ-13; final-freeze tooling)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "no directory component is followed through a symlink (N-8)"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_a_symlinked_intermediate_directory_is_refused[data]",
+    "tests/test_m14b4b_final_freeze.py::test_a_symlinked_intermediate_directory_is_refused[data/campaign]",
+]
+old = '''
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+'''
+new = '''
+_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0)
+'''
+
+[[mutant]]
+id = "M14R-7"
+source = "M14 repair: item 2 (MF-3; the rolling repair-scope test and the Gate-v1 blob pin)"
+target = "tests/test_m14_repair_scope.py"
+guard = "a Revision-6 commit carries [allow-design-change]"
+kills = [
+    "tests/test_m14_repair_scope.py::test_every_forbidden_history_fails[design-without-marker]",
+    "tests/test_m14_repair_scope.py::test_the_plumbing_reads_the_allowed_sequence_and_refuses_what_follows",
+]
+old = '''
+        marked = change.message is None or MARKER in change.message
+'''
+new = '''
+        marked = True
+'''
+
+[[mutant]]
+id = "M14R-8"
+source = "M14 repair: item 2 (MF-3; the rolling repair-scope test and the Gate-v1 blob pin)"
+target = "tests/test_m14_repair_scope.py"
+guard = "the image-lock commit only creates the lock (status A)"
+kills = [
+    "tests/test_m14_repair_scope.py::test_every_forbidden_history_fails[lock-modified]",
+]
+old = '''
+    if change.paths == (("A", LOCK),) and change.lock_valid is True:
+'''
+new = '''
+    if change.paths in ((("A", LOCK),), (("M", LOCK),)) and change.lock_valid is True:
+'''
+
+[[mutant]]
+id = "M14R-9"
+source = "M14 repair: item 2 (MF-3; the rolling repair-scope test and the Gate-v1 blob pin)"
+target = "tests/test_m14_repair_scope.py"
+guard = "each later-commit template is used at most once"
+kills = [
+    "tests/test_m14_repair_scope.py::test_every_forbidden_history_fails[claude-twice]",
+    "tests/test_m14_repair_scope.py::test_every_forbidden_history_fails[design-twice]",
+]
+old = '''
+        elif template_of(change) != TEMPLATES[i]:
+'''
+new = '''
+        elif template_of(change) not in TEMPLATES[: i + 1]:
+'''
+
+[[mutant]]
+id = "M14R-10"
+source = "M14 repair: item 2 (MF-3; the rolling repair-scope test and the Gate-v1 blob pin)"
+target = "tests/test_m14_repair_scope.py"
+guard = "an allowed path is never accepted together with another path"
+kills = [
+    "tests/test_m14_repair_scope.py::test_every_forbidden_history_fails[claude-with-extra-path]",
+]
+old = '''
+    if change.paths == (("M", "CLAUDE.md"),):
+'''
+new = '''
+    if ("M", "CLAUDE.md") in change.paths:
+'''
+
+[[mutant]]
+id = "M14R-11"
+source = "M14 repair: item 2 (MF-3; the rolling repair-scope test and the Gate-v1 blob pin)"
+target = "tests/test_m14_repair_scope.py"
+guard = "the later commits come in the order Revision 6, CLAUDE.md, image lock"
+kills = [
+    "tests/test_m14_repair_scope.py::test_every_forbidden_history_fails[claude-first]",
+    "tests/test_m14_repair_scope.py::test_every_forbidden_history_fails[lock-first]",
+    "tests/test_m14_repair_scope.py::test_every_forbidden_history_fails[lock-before-claude]",
+]
+old = '''
+        elif template_of(change) != TEMPLATES[i]:
+'''
+new = '''
+        elif template_of(change) is None:
+'''
+
+[[mutant]]
+id = "M14R-12"
+source = "M14 repair: item 2 (MF-3; the rolling repair-scope test and the Gate-v1 blob pin)"
+target = "tests/test_m14_repair_scope.py"
+guard = "Gate v1 is compared by blob identity to 90c6e9d"
+kills = [
+    "tests/test_m14_repair_scope.py::test_the_blob_pin_detects_a_changed_or_missing_dependency",
+]
+old = '''
+        if not (root / rel).is_file() or git_blob_id((root / rel).read_bytes()) != blob
+'''
+new = '''
+        if False
+'''
+
+[[mutant]]
+id = "M14R-13"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/source_tree.py"
+guard = "GIT_DIR never reaches a reader's child (OD-2)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_an_inherited_location_variable_never_reaches_a_reader[GIT_DIR]",
+]
+old = '''
+    "GIT_DIR",
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14R-14"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/source_tree.py"
+guard = "GIT_WORK_TREE never reaches a reader's child (OD-2)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_an_inherited_location_variable_never_reaches_a_reader[GIT_WORK_TREE]",
+]
+old = '''
+    "GIT_WORK_TREE",
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14R-15"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/source_tree.py"
+guard = "GIT_INDEX_FILE never reaches a reader's child (OD-2)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_an_inherited_location_variable_never_reaches_a_reader[GIT_INDEX_FILE]",
+]
+old = '''
+    "GIT_INDEX_FILE",
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14R-16"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/source_tree.py"
+guard = "GIT_OBJECT_DIRECTORY never reaches a reader's child (OD-2)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_an_inherited_location_variable_never_reaches_a_reader[GIT_OBJECT_DIRECTORY]",
+]
+old = '''
+    "GIT_OBJECT_DIRECTORY",
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14R-17"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/source_tree.py"
+guard = "GIT_ALTERNATE_OBJECT_DIRECTORIES never reaches a reader's child (OD-2)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_an_inherited_location_variable_never_reaches_a_reader[GIT_ALTERNATE_OBJECT_DIRECTORIES]",
+]
+old = '''
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14R-18"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/source_tree.py"
+guard = "GIT_COMMON_DIR never reaches a reader's child (OD-2)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_an_inherited_location_variable_never_reaches_a_reader[GIT_COMMON_DIR]",
+]
+old = '''
+    "GIT_COMMON_DIR",
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14R-19"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/source_tree.py"
+guard = "GIT_CEILING_DIRECTORIES never reaches a reader's child (OD-2)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_an_inherited_location_variable_never_reaches_a_reader[GIT_CEILING_DIRECTORIES]",
+]
+old = '''
+    "GIT_CEILING_DIRECTORIES",
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14R-20"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/source_tree.py"
+guard = "every read names --git-dir=<root>/.git (S5-MF1)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_git_dir_with_git_work_tree_cannot_masquerade",
+    "tests/test_m14b4b_issue11.py::test_each_reader_runs_exactly_the_shared_argv[checkout]",
+]
+old = '''
+    return ("git", f"--git-dir={root}/.git", f"--work-tree={root}", "--no-optional-locks", *args)
+'''
+new = '''
+    return ("git", f"--work-tree={root}", "--no-optional-locks", *args)
+'''
+
+[[mutant]]
+id = "M14R-21"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/source_tree.py"
+guard = "every read names --work-tree=<root> (S5-MF2)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_a_local_core_worktree_cannot_redirect_the_read",
+]
+old = '''
+    return ("git", f"--git-dir={root}/.git", f"--work-tree={root}", "--no-optional-locks", *args)
+'''
+new = '''
+    return ("git", f"--git-dir={root}/.git", "--no-optional-locks", *args)
+'''
+
+[[mutant]]
+id = "M14R-22"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/source_tree.py"
+guard = "the reads write no index and run no hook (--no-optional-locks)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_a_stat_dirty_clean_tree_is_read_without_writing_the_index_or_running_hooks[local]",
+]
+old = '''
+    return ("git", f"--git-dir={root}/.git", f"--work-tree={root}", "--no-optional-locks", *args)
+'''
+new = '''
+    return ("git", f"--git-dir={root}/.git", f"--work-tree={root}", *args)
+'''
+
+[[mutant]]
+id = "M14R-23"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/source_tree.py"
+guard = "a user attributes file cannot assign a hiding filter (core.attributesFile)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_a_user_attributes_file_with_a_clean_filter_cannot_hide_a_modification[global]",
+    "tests/test_m14_repair_git_isolation.py::test_the_effective_configuration_is_neutralized_in_every_scope[core.attributesfile-local]",
+]
+old = '''
+    f"core.excludesFile={os.devnull}",
+    "-c",
+    f"core.attributesFile={os.devnull}",
+'''
+new = '''
+    f"core.excludesFile={os.devnull}",
+'''
+
+[[mutant]]
+id = "M14R-24"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/records.py"
+guard = "run provenance reads HEAD of this repository only (S5-OD1)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_git_dir_with_git_work_tree_cannot_masquerade",
+]
+old = '''
+            self._cmd(*git_argv(self._root, "rev-parse", "HEAD"), env=reader_env()) or ""
+'''
+new = '''
+            self._cmd("git", "rev-parse", "HEAD") or ""
+'''
+
+[[mutant]]
+id = "M14R-25"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the qualification surface reads HEAD of this repository only (S5-OD1)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_git_dir_with_git_work_tree_cannot_masquerade",
+    "tests/test_m14b4b_issue11.py::test_each_reader_runs_exactly_the_shared_argv[harness]",
+]
+old = '''
+                list(git_argv(root, *args)),
+'''
+new = '''
+                list(git_argv(root, *args)) if "status" in args else ["git", *args],
+'''
+
+[[mutant]]
+id = "M14R-26"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/campaign/execution/checkout.py"
+guard = "the campaign checkout observation reads HEAD of this repository only (S5-OD1)"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_git_dir_with_git_work_tree_cannot_masquerade",
+    "tests/test_m14b4b_issue11.py::test_each_reader_runs_exactly_the_shared_argv[checkout]",
+]
+old = '''
+                list(git_argv(repo_root, *args)),
+'''
+new = '''
+                list(git_argv(repo_root, *args)) if "status" in args else ["git", *args],
+'''
+
+[[mutant]]
+id = "M14R-27"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/records.py"
+guard = "run provenance's status read runs without the location variables"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_an_inherited_location_variable_never_reaches_a_reader[GIT_INDEX_FILE]",
+]
+old = '''
+        status = self._cmd(*git_argv(self._root, *STATUS_ARGV[1:]), env=reader_env())
+'''
+new = '''
+        status = self._cmd(*git_argv(self._root, *STATUS_ARGV[1:]))
+'''
+
+[[mutant]]
+id = "M14R-28"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/qualification/harness.py"
+guard = "the qualification surface's reads run without the location variables"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_an_inherited_location_variable_never_reaches_a_reader[GIT_INDEX_FILE]",
+    "tests/test_m14b4b_issue11.py::test_each_reader_runs_exactly_the_shared_argv[harness]",
+]
+old = '''
+                env=reader_env(),
+'''
+new = '''
+                env=None,
+'''
+
+[[mutant]]
+id = "M14R-29"
+source = "M14 repair: item 3 (issue #11 readers; OD-2, OD-3, S5-OD1)"
+target = "safeops/experiment/campaign/execution/checkout.py"
+guard = "the campaign checkout observation's reads run without the location variables"
+kills = [
+    "tests/test_m14_repair_git_isolation.py::test_an_inherited_location_variable_never_reaches_a_reader[GIT_INDEX_FILE]",
+    "tests/test_m14b4b_issue11.py::test_each_reader_runs_exactly_the_shared_argv[checkout]",
+]
+old = '''
+                env=reader_env(),
+'''
+new = '''
+                env=None,
+'''
+
+[[mutant]]
+id = "M14R-30"
+source = "M14 repair: item 4 (WQL-N1; OD-9)"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "a ledger record is staged, never written at its final name (WQL-N1)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_wqln1_the_staging_file_is_fsynced_before_the_link",
+    "tests/test_m14b3b2a_repair2.py::test_wqln1_a_crash_at_any_point_leaves_the_record_absent_or_complete[mid-write]",
+]
+old = '''
+        _staged_link(directory, path.name, canonical(doc))
+'''
+new = '''
+        write_once(path, canonical(doc))
+'''
+
+[[mutant]]
+id = "M14R-31"
+source = "M14 repair: item 4 (WQL-N1; OD-9)"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "the final name is linked, never replaced (WQL-N1)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_wqln1_an_existing_valid_record_is_never_replaced",
+]
+old = '''
+        os.link(tmp, directory / name)
+'''
+new = '''
+        os.replace(tmp, directory / name)
+'''
+
+[[mutant]]
+id = "M14R-32"
+source = "M14 repair: item 4 (WQL-N1; OD-9)"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "a torn cleared record is an explicit owner STOP, never read past (OD-9)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_c2h_an_unreadable_cleared_record_is_no_clean_verification",
+    "tests/test_m14b3b2a_repair2.py::test_wqln1_campaign_status_shows_the_torn_state",
+]
+old = '''
+            raise WorkerQuarantineError(f"{name}: {TORN}")
+'''
+new = '''
+            continue
+'''
+
+[[mutant]]
+id = "M14R-33"
+source = "M14 repair: item 4 (WQL-N1; OD-9)"
+target = "safeops/experiment/campaign/execution/quarantine.py"
+guard = "the staging file is fsynced before the link (WQL-N1)"
+kills = [
+    "tests/test_m14b3b2a_repair2.py::test_wqln1_the_staging_file_is_fsynced_before_the_link",
+]
+old = '''
+        os.fsync(fd)
+'''
+new = '''
+        pass
+'''
+
+[[mutant]]
+id = "M14R-34"
+source = "M14 repair: item 1 (MF-1, N-7, N-8, OQ-13; final-freeze tooling)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "the freeze's own git reads run without the location variables (OQ-13)"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_the_freezes_git_reads_are_fixed_to_the_repository",
+]
+old = '''
+            env=reader_env(),
+'''
+new = '''
+            env=None,
+'''
+
+[[mutant]]
+id = "M14R-35"
+source = "M14 repair: item 1 (MF-1, N-7, N-8, OQ-13; final-freeze tooling)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "the freeze's own git reads are fixed to the repository (OQ-13)"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_the_freezes_git_reads_are_fixed_to_the_repository",
+    "tests/test_m14b4b_final_freeze.py::test_head_moving_while_the_freeze_is_built_refuses_it",
+]
+old = '''
+            list(git_argv(repo_root, *args)),
+'''
+new = '''
+            ["git", *args],
+'''
+
+[[mutant]]
+id = "M14R-36"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "R-A: a built image's image id names its own or kind's import repository"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_every_n9_contradiction_refuses_the_whole_lock[built-third-repository]",
+    "tests/test_m14b4b_final_freeze.py::test_every_n9_contradiction_refuses_the_whole_lock[import-other-registry]",
+]
+old = '''
+                    if repository != _repository(normalized) and not _KIND_IMPORT.fullmatch(
+                        repository
+                    ):
+'''
+new = '''
+                    if False:
+'''
+
+[[mutant]]
+id = "M14R-37"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "R-A: kind's import repository is accepted for built images only"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_every_n9_contradiction_refuses_the_whole_lock[non-built-import-form]",
+]
+old = '''
+                elif repository != _repository(normalized):
+'''
+new = '''
+                elif repository != _repository(normalized) and not _KIND_IMPORT.fullmatch(repository):
+'''
+
+[[mutant]]
+id = "M14R-38"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "R-A: exactly the import-YYYY-MM-DD form"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_every_n9_contradiction_refuses_the_whole_lock[import-latest]",
+    "tests/test_m14b4b_final_freeze.py::test_every_n9_contradiction_refuses_the_whole_lock[import-month-13]",
+    "tests/test_m14b4b_final_freeze.py::test_every_n9_contradiction_refuses_the_whole_lock[import-one-digit-day]",
+]
+old = '''
+    r"docker\.io/library/import-[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])"
+'''
+new = '''
+    r"docker\.io/library/import-.*"
+'''
+
+[[mutant]]
+id = "M14R-39"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "R-B: the pin's digest must equal the image id's"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_every_n9_contradiction_refuses_the_whole_lock[bare-wrong-digest]",
+]
+old = '''
+            matches = [key for key, digest in pins.items() if digest_ref(key, digest) == pair]
+'''
+new = '''
+            matches = [k for k, d in pins.items() if digest_ref(k, d).split("@")[0] == pair.split("@")[0]]
+'''
+
+[[mutant]]
+id = "M14R-40"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "R-B: the pin's repository must equal the image id's"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_every_n9_contradiction_refuses_the_whole_lock[bare-zero-matches-repository]",
+]
+old = '''
+            matches = [key for key, digest in pins.items() if digest_ref(key, digest) == pair]
+'''
+new = '''
+            matches = [k for k, d in pins.items() if digest_ref(k, d).split("@")[1] == pair.split("@")[1]]
+'''
+
+[[mutant]]
+id = "M14R-41"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "R-B: zero matching pins refuse the whole lock as INTEGRITY"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_every_n9_contradiction_refuses_the_whole_lock[bare-zero-matches-repository]",
+    "tests/test_m14b4b_final_freeze.py::test_every_n9_contradiction_refuses_the_whole_lock[bare-wrong-digest]",
+]
+old = '''
+            if len(matches) != 1:
+'''
+new = '''
+            if len(matches) > 1:
+'''
+
+[[mutant]]
+id = "M14R-42"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "R-B: one identical repository@digest across the key's image ids"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_every_n9_contradiction_refuses_the_whole_lock[bare-one-digest-conflicting-repositories]",
+    "tests/test_m14b4b_final_freeze.py::test_every_n9_contradiction_refuses_the_whole_lock[bare-two-digests]",
+]
+old = '''
+            pairs = {normalized for normalized, _ in _image_ids(what, ref, ids)}
+'''
+new = '''
+            pairs = {_image_ids(what, ref, ids)[0][0]}
+'''
+
+[[mutant]]
+id = "M14R-43"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "R-B: several matching pins refuse the whole lock"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_several_matching_pins_refuse_the_whole_lock",
+]
+old = '''
+            if len(matches) != 1:
+'''
+new = '''
+            if not matches:
+'''
+
+[[mutant]]
+id = "M14R-44"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "R-B: no configured pin refuses the whole lock"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_several_matching_pins_refuse_the_whole_lock",
+]
+old = '''
+    if type(pins) is not dict or not pins:
+'''
+new = '''
+    if type(pins) is not dict:
+'''
+
+[[mutant]]
+id = "M14R-45"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "R-B: image-lock reads the pin from config/cluster.yaml (a missing pin refuses)"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_a_missing_or_unreadable_pin_refuses_the_whole_lock[missing]",
+    "tests/test_m14b4b_final_freeze.py::test_a_pin_that_is_not_tagged_and_digest_pinned_refuses_the_whole_lock[postgres:16-alpine]",
+]
+old = '''
+    lock = lock_from_observation(raw, configured_pins(root))
+'''
+new = '''
+    lock = lock_from_observation(raw, {"docker.io/library/postgres:16-alpine": "sha256:" + "0" * 64})
+'''
+
+[[mutant]]
+id = "M14R-46"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "a configured pin carries a tag"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_n9_a_pin_that_is_not_tagged_and_digest_pinned_is_refused[no-tag]",
+]
+old = '''
+        if ":" not in name.rpartition("/")[2] or "@" in key:
+'''
+new = '''
+        if "@" in key:
+'''
+
+[[mutant]]
+id = "M14R-47"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "a configured pin carries a sha256 digest"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_n9_a_pin_that_is_not_tagged_and_digest_pinned_is_refused[sha512]",
+    "tests/test_m14b3b2b1_wiring.py::test_n9_a_pin_that_is_not_tagged_and_digest_pinned_is_refused[short-digest]",
+]
+old = '''
+        if not at or _DIGEST.fullmatch(digest) is None:
+'''
+new = '''
+        if not at:
+'''
+
+[[mutant]]
+id = "M14R-48"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "the admission fallback applies to the configured pinned image only"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_n9_w2_no_other_reference_has_a_fallback",
+]
+old = '''
+        elif pins is not None and ref in pins and digest_ref(ref, pins[ref]) in found:
+            out[ref] = found[digest_ref(ref, pins[ref])]
+'''
+new = '''
+        elif [k for k in found if k.startswith(_untagged(ref) + "@")]:
+            out[ref] = found[[k for k in found if k.startswith(_untagged(ref) + "@")][0]]
+'''
+
+[[mutant]]
+id = "M14R-49"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "a present tag row wins over the pinned digest row"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_n9_w3_a_present_tag_row_wins_over_the_digest_row",
+]
+old = '''
+        if ref in found:
+            out[ref] = found[ref]
+'''
+new = '''
+        if pins is not None and ref in pins and digest_ref(ref, pins[ref]) in found:
+            out[ref] = found[digest_ref(ref, pins[ref])]
+        elif ref in found:
+            out[ref] = found[ref]
+'''
+
+[[mutant]]
+id = "M14R-50"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "only the pinned digest's row counts for the pinned image"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_n9_w4_only_the_pinned_digest_row_counts",
+]
+old = '''
+        elif pins is not None and ref in pins and digest_ref(ref, pins[ref]) in found:
+            out[ref] = found[digest_ref(ref, pins[ref])]
+'''
+new = '''
+        elif pins is not None and ref in pins and [k for k in found if k.startswith(_untagged(ref) + "@")]:
+            out[ref] = found[[k for k in found if k.startswith(_untagged(ref) + "@")][0]]
+'''
+
+[[mutant]]
+id = "M14R-51"
+source = "M14 repair: N-9 (the owner's N-9 approval; readings R-A and R-B)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "admission passes the bound configuration's pin"
+kills = [
+    "tests/test_m14b3b2b1_wiring.py::test_n9_w5_images_passes_the_bound_configurations_pin",
+]
+old = '''
+        return pick_locked_images(parse_ctr_images(out, normalize_image_ref), refs, pins)
+'''
+new = '''
+        return pick_locked_images(parse_ctr_images(out, normalize_image_ref), refs)
+'''
+
+[[mutant]]
+id = "M14R-52"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "the environment check runs (R6; RP-7)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_documented_git_variable_stops_by_name_before_any_git_command[GIT_ASKPASS]",
+    "tests/test_m14_repair_git_preflight.py::test_environment_configuration_stops_without_naming_or_printing_values",
+]
+old = '''
+    names = [env_label(n) for n in ctx.environ if n.startswith("GIT_")]
+'''
+new = '''
+    names = [env_label(n) for n in ctx.environ if n.startswith("GIT_") and False]
+'''
+
+[[mutant]]
+id = "M14R-53"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a GIT_ name not on the OQ-7 list is never printed"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_an_undocumented_git_variable_name_is_never_printed",
+]
+old = '''
+    return name if name in GIT_ENV_NAMES else OTHER_GIT_VARIABLE
+'''
+new = '''
+    return name
+'''
+
+[[mutant]]
+id = "M14R-54"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a false core.filemode fails (OD-A (1); RP-6)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_false_local_filemode_fails[false]",
+    "tests/test_m14_repair_git_preflight.py::test_a_false_filemode_in_any_scope_fails[global]",
+]
+old = '''
+    return [scope for value in values if parse_bool(value) is not True]
+'''
+new = '''
+    return [scope for value in values if parse_bool(value) is None]
+'''
+
+[[mutant]]
+id = "M14R-55"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "an invalid core.filemode fails (OD-A (1); RP-6)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_an_invalid_local_filemode_fails_without_printing_it",
+    "tests/test_m14_repair_git_preflight.py::test_an_invalid_filemode_in_any_scope_fails_without_printing_it[system]",
+]
+old = '''
+    return [scope for value in values if parse_bool(value) is not True]
+'''
+new = '''
+    return [scope for value in values if parse_bool(value) is False]
+'''
+
+[[mutant]]
+id = "M14R-56"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a local core.worktree fails (0050 §8 command 1)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_forbidden_local_key_fails_by_name[worktree]",
+]
+old = '''
+LOCAL_FORBIDDEN_KEYS: tuple[str, ...] = (
+    "core.worktree",
+    "core.fsmonitor",
+'''
+new = '''
+LOCAL_FORBIDDEN_KEYS: tuple[str, ...] = (
+    "core.fsmonitor",
+'''
+
+[[mutant]]
+id = "M14R-57"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a local include key fails (0050 §8 command 1)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_forbidden_local_key_fails_by_name[include-path]",
+]
+old = '''
+LOCAL_FORBIDDEN_SECTIONS: tuple[str, ...] = ("include", "includeif", "filter")
+'''
+new = '''
+LOCAL_FORBIDDEN_SECTIONS: tuple[str, ...] = ("includeif", "filter")
+'''
+
+[[mutant]]
+id = "M14R-58"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a local filter.<name>.* key fails (0050 §8 command 1)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_forbidden_local_key_with_a_subsection_fails_as_a_count[filter]",
+]
+old = '''
+LOCAL_FORBIDDEN_SECTIONS: tuple[str, ...] = ("include", "includeif", "filter")
+'''
+new = '''
+LOCAL_FORBIDDEN_SECTIONS: tuple[str, ...] = ("include", "includeif")
+'''
+
+[[mutant]]
+id = "M14R-59"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "an assigned filter attribute stops (RP-5)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_tracked_gitattributes_filter_stops",
+    "tests/test_m14_repair_git_preflight.py::test_a_global_attributesfile_filter_stops",
+]
+old = '''
+    assigned = sum(1 for i in range(2, len(fields), 3) if fields[i] not in FILTER_UNASSIGNED)
+'''
+new = '''
+    assigned = 0 * len(fields)
+'''
+
+[[mutant]]
+id = "M14R-60"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "an ignored worktree .gitattributes is consulted (check-attr in worktree mode)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_an_ignored_gitattributes_filter_in_a_tracked_directory_stops",
+]
+old = '''
+        ctx, "check-attr", "-z", "--stdin", "filter", stdin=b"".join(p + b"\0" for p in tracked)
+'''
+new = '''
+        ctx, "check-attr", "--cached", "-z", "--stdin", "filter", stdin=b"".join(p + b"\0" for p in tracked)
+'''
+
+[[mutant]]
+id = "M14R-61"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a hook not named *.sample stops (OQ-8)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_non_sample_hook_stops_and_never_runs",
+]
+old = '''
+    bad = [e for e in entries if not (e.endswith(".sample") and stat.S_ISREG(_lmode(hooks / e)))]
+'''
+new = '''
+    bad = [e for e in entries if not (stat.S_ISREG(_lmode(hooks / e)))]
+'''
+
+[[mutant]]
+id = "M14R-62"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a symlinked hook stops (OQ-8: regular by lstat)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_symlinked_sample_hook_stops",
+]
+old = '''
+    bad = [e for e in entries if not (e.endswith(".sample") and stat.S_ISREG(_lmode(hooks / e)))]
+'''
+new = '''
+    bad = [e for e in entries if not (e.endswith(".sample") and stat.S_ISREG(os.stat(hooks / e).st_mode))]
+'''
+
+[[mutant]]
+id = "M14R-63"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = ".git/info/attributes stops (OQ-8)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_named_info_entry_stops_by_name[attributes]",
+]
+old = '''
+    others = [info_label(e) for e in entries if e != INFO_PERMITTED]
+'''
+new = '''
+    others = [info_label(e) for e in entries if e not in (INFO_PERMITTED, "attributes")]
+'''
+
+[[mutant]]
+id = "M14R-64"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a non-default .git/info/exclude stops (owner approval note 3)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_non_default_exclude_stops[pattern]",
+]
+old = '''
+    if any(line and not line.startswith(b"#") for line in lines):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14R-65"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "an assume-unchanged entry fails (0050 §8 command 4)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_flagged_index_entry_fails[assume-unchanged]",
+]
+old = '''
+        if tag.islower():
+            labels.append("assume-unchanged")
+'''
+new = '''
+        if tag.islower():
+            continue
+'''
+
+[[mutant]]
+id = "M14R-66"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a skip-worktree entry fails (0050 §8 command 4)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_flagged_index_entry_fails[skip-worktree]",
+]
+old = '''
+        elif tag == b"S":
+            labels.append("skip-worktree")
+'''
+new = '''
+        elif tag == b"S":
+            continue
+'''
+
+[[mutant]]
+id = "M14R-67"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a self-ignoring untracked directory stops (OQ-3; C-1)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_self_ignoring_untracked_directory_stops",
+    "tests/test_m14_repair_git_preflight.py::test_an_entry_decided_by_a_nested_gitignore_stops",
+]
+old = '''
+        else:
+            unattributed += 1
+'''
+new = '''
+        else:
+            unattributed += 0
+'''
+
+[[mutant]]
+id = "M14R-68"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "step 2 runs only after every step-1 check (owner ruling 2; 0050 §8 order)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_every_git_command_carries_the_step_1_options_and_step_2_comes_last",
+    "tests/test_m14_repair_git_preflight.py::test_a_non_sample_hook_stops_and_never_runs",
+]
+old = '''
+        for check in STEP_1 + STEP_2:
+'''
+new = '''
+        for check in STEP_2 + STEP_1:
+'''
+
+[[mutant]]
+id = "M14R-69"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "the tool stops at the first check that does not pass (0050 §8 order 3; OQ-1)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_stop_at_the_first_failure",
+]
+old = '''
+                print(f"OVERALL {outcome.status}", file=out)
+                return EXIT[outcome.status]
+'''
+new = '''
+                print(f"OVERALL {outcome.status}", file=out)
+                continue
+'''
+
+[[mutant]]
+id = "M14R-70"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "an existing unreadable configuration file fails (owner ruling 2)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_directory_in_place_of_a_configuration_file_fails",
+    "tests/test_m14_repair_git_preflight.py::test_an_existing_unreadable_file_fails[global]",
+]
+old = '''
+        if state != "ok":
+            message = (
+'''
+new = '''
+        if state not in ("ok", "unreadable"):
+            message = (
+'''
+
+[[mutant]]
+id = "M14R-71"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "an unresolved include fails (owner ruling 2; OQ-6)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_an_unresolved_include_fails_whether_or_not_it_applies[include]",
+    "tests/test_m14_repair_git_preflight.py::test_an_unresolved_include_fails_whether_or_not_it_applies[includeif-not-matching]",
+]
+old = '''
+        if state == "absent" and depth == 0:
+'''
+new = '''
+        if state == "absent":
+'''
+
+[[mutant]]
+id = "M14R-72"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a raw configuration value is never printed (OD-A; owner ruling 2)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_an_invalid_local_filemode_fails_without_printing_it",
+    "tests/test_m14_repair_git_preflight.py::test_an_invalid_filemode_in_any_scope_fails_without_printing_it[global]",
+]
+old = '''
+    return [scope for value in values if parse_bool(value) is not True]
+'''
+new = '''
+    return [f"{scope} {value!r}" for value in values if parse_bool(value) is not True]
+'''
+
+[[mutant]]
+id = "M14R-73"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a key with a subsection is never printed (OD-A2)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_diff_key_stops_as_a_count[global]",
+    "tests/test_m14_repair_git_preflight.py::test_a_forbidden_local_key_with_a_subsection_fails_as_a_count[includeif]",
+]
+old = '''
+    return namespace_label(low.split(".", 1)[0])
+'''
+new = '''
+    return low
+'''
+
+[[mutant]]
+id = "M14R-74"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a namespace not on the OQ-4 list prints as (other) (RP-3)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_namespace_not_on_the_list_prints_as_other",
+]
+old = '''
+    return low if low in NAMESPACES else OTHER_NAMESPACE
+'''
+new = '''
+    return low
+'''
+
+[[mutant]]
+id = "M14R-75"
+source = "M14 repair: item 6, the freeze-time Git preflight tool (owner ruling 2; 0050 §8; OQ-1 to OQ-8)"
+target = "scripts/freeze_git_preflight.py"
+guard = "Git's standard error is never shown (0050 §8 output)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_gits_standard_error_is_never_shown",
+]
+old = '''
+            stderr=subprocess.DEVNULL,
+'''
+new = '''
+            stderr=None,
+'''
+
+[[mutant]]
+id = "M14R-76"
+source = "M14 repair: item 6, a further safety invariant (0051 §3.7)"
+target = "scripts/freeze_git_preflight.py"
+guard = "an unexpected error's message is never printed"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_an_unexpected_error_is_never_printed",
+]
+old = '''
+    except Exception:  # never print an exception: its message can quote a value or a path
+        print("STOP internal: an unexpected error", file=out)
+'''
+new = '''
+    except Exception as exc:  # never print an exception: its message can quote a value or a path
+        print(f"STOP internal: {exc}", file=out)
+'''
+
+[[mutant]]
+id = "M14R-77"
+source = "M14 repair: item 6, a further safety invariant (0051 §3.7)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a system or built-in attribute file naming filter stops"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_system_or_built_in_attribute_file_naming_filter_stops[line-system]",
+    "tests/test_m14_repair_git_preflight.py::test_a_system_or_built_in_attribute_file_naming_filter_stops[macro-builtin]",
+]
+old = '''
+        if readable(path) == "ok" and assigns_filter(path.read_bytes()):
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M14R-78"
+source = "M14 repair: item 6, a further safety invariant (0051 §3.7)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a tracked path with a line break stops (0050 §8)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_tracked_path_with_spaces_passes_and_one_with_a_line_break_stops",
+]
+old = '''
+    if any(b"\n" in p for p in tracked):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14R-79"
+source = "M14 repair: item 6, a further safety invariant (0051 §3.7)"
+target = "scripts/freeze_git_preflight.py"
+guard = "an existing unreadable attribute source stops (RP-4)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_an_attribute_source_that_is_a_directory_stops",
+    "tests/test_m14_repair_git_preflight.py::test_an_unreadable_attribute_source_stops[xdg]",
+]
+old = '''
+    if any(readable(p) == "unreadable" for p in sources):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M14R-80"
+source = "M14 repair: item 6, a further safety invariant (0051 §3.7)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a diff.* key outside local stops (0050 §8 command 7)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_diff_key_stops_as_a_count[system]",
+]
+old = '''
+    return "stop"  # diff.*
+'''
+new = '''
+    return "pass"  # diff.*
+'''
+
+[[mutant]]
+id = "M14R-81"
+source = "M14 repair: item 6, a further safety invariant (0051 §3.7)"
+target = "scripts/freeze_git_preflight.py"
+guard = "any core key not in the OQ-2 table stops outside local"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_any_other_core_key_stops_as_a_count_outside_local[autocrlf]",
+    "tests/test_m14_repair_git_preflight.py::test_ignorecase_in_the_worktree_file_stops",
+]
+old = '''
+            return "pass"
+        return "stop"
+    if section == "filter":
+'''
+new = '''
+            return "pass"
+        return "pass"
+    if section == "filter":
+'''
+
+[[mutant]]
+id = "M14R-82"
+source = "M14 repair: item 6, a further safety invariant (0051 §3.7)"
+target = "scripts/freeze_git_preflight.py"
+guard = "an included file's keys are evaluated in the including scope (OQ-6)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_non_matching_includes_keys_are_still_evaluated",
+    "tests/test_m14_repair_git_preflight.py::test_a_false_filemode_in_any_scope_fails[included]",
+]
+old = '''
+        configs.append((scope, path))
+'''
+new = '''
+        if depth == 0:
+            configs.append((scope, path))
+'''
+
+[[mutant]]
+id = "M14R-83"
+source = "M14 repair: item 6, a further safety invariant (0051 §3.7)"
+target = "scripts/freeze_git_preflight.py"
+guard = "every Git command neutralizes fsmonitor (RP-5)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_global_fsmonitor_hook_never_runs",
+]
+old = '''
+    "--no-optional-locks",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+'''
+new = '''
+    "--no-optional-locks",
+    "-c",
+'''
+
+[[mutant]]
+id = "M14R-84"
+source = "M14 repair: item 6, a further safety invariant (0051 §3.7)"
+target = "scripts/freeze_git_preflight.py"
+guard = "the ignored-set read neutralizes core.excludesFile (OQ-2; OQ-3)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_a_global_excludes_file_is_neutralized_in_the_ignored_set",
+]
+old = '''
+    "-c",
+    f"core.excludesFile={os.devnull}",
+    "-c",
+    f"core.attributesFile={os.devnull}",
+'''
+new = '''
+    "-c",
+    f"core.attributesFile={os.devnull}",
+'''
+
+[[mutant]]
+id = "M14R-85"
+source = "M14 repair: full-range review F-4, an output-safety invariant (0051 §3.7)"
+target = "scripts/freeze_git_preflight.py"
+guard = "a root .gitignore pattern is printed only when it is printable ASCII (OQ-3)"
+kills = [
+    "tests/test_m14_repair_git_preflight.py::test_an_unprintable_root_gitignore_pattern_is_never_printed",
+]
+old = '''
+    shown = text if pattern.isascii() and text.isprintable() else "(unprintable pattern)"
+'''
+new = '''
+    shown = text
 '''

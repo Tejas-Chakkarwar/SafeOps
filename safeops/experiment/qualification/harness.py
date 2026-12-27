@@ -64,7 +64,7 @@ from safeops.experiment.records import (
     settledness_record,
     verification_record,
 )
-from safeops.experiment.source_tree import STATUS_ARGV, status_clean
+from safeops.experiment.source_tree import STATUS_ARGV, git_argv, reader_env, status_clean
 from safeops.experiment.unit import RunUnit
 from safeops.faults.injector import (
     BadImagePreflightFailed,
@@ -127,7 +127,13 @@ def source_state(root: Path = REPO_ROOT, runner=subprocess.run) -> tuple[str | N
     def git(*args):
         try:
             proc = runner(
-                ["git", *args], cwd=root, capture_output=True, text=True, timeout=30, check=False
+                list(git_argv(root, *args)),
+                cwd=root,
+                env=reader_env(),
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
             )
         except (OSError, subprocess.SubprocessError):
             return None

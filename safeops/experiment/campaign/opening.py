@@ -2,8 +2,8 @@
 owner ruling for M14B-3a Repair 1; the B3a focused review's N-R3). M14B-3b-1.
 
 **One observation (N-R3).** `CheckoutObservation` is HEAD and the clean-tree state, captured once
-(execution/checkout.py's `observe_checkout`: one `git rev-parse HEAD`, one `git status
---porcelain`). Every layer that
+(execution/checkout.py's `observe_checkout`: one `git rev-parse HEAD` and one read of the shared
+clean-tree argv `source_tree.STATUS_ARGV`, issue #11's one semantics). Every layer that
 needs them is fed from that one object: the qualification-side provenance surface
 (`family_surface`, for B3a's `provenance_gate`/`precheck`) and M14B-2's admission evidence
 (`source_section`, the evidence document's `source`). Sampled once, they cannot diverge, so
@@ -71,7 +71,7 @@ class CheckoutObservation:
     """HEAD and the clean-tree state of the checkout, observed once."""
 
     head_commit: object  # 40 hex, or None if unreadable
-    tree_clean: object  # True only when `git status --porcelain` printed nothing
+    tree_clean: object  # True only when the shared clean-tree read (STATUS_ARGV) printed nothing
 
     def family_surface(self, *, evaluated_commit: object, families: tuple) -> FamilySurface:
         """The qualification-side surface (B3a), fed from this one observation."""

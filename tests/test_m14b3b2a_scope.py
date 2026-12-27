@@ -9,7 +9,6 @@ Offline and static: AST reads of the repository's own sources only."""
 from __future__ import annotations
 
 import ast
-import subprocess
 from pathlib import Path
 
 import m14b4b_pin
@@ -24,12 +23,10 @@ from test_m14b3b1_scope import (
 )
 
 REPO = Path(__file__).resolve().parent.parent
-BASELINE = "d2cc33753776b5ca2f2500dfbc105554e80379b9"
-# M14B-4a-2 committed decision 0048 (DN-OD-2) after this baseline: the one docs change admitted,
-# by exact path (owner instruction, PERF-N1 follow-up; it does not amend Decision 0047).
-DECISION_0048 = "docs/decisions/0048-m14b4a2-do-nothing-record-and-execution.md"
-# Decision 0050 (the M14B owner-ruling compilation; it does not amend Decision 0047), by exact path.
-DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
+BASELINE = "d2cc33753776b5ca2f2500dfbc105554e80379b9"  # M14B-3b-1 closed
+# M14 repair (MF-3; decision 0051): the B3b-2a history pins are the closed interval
+# BASELINE..CLOSURE; later commits are pinned by the later closures' own intervals.
+CLOSURE = "cb5c4cffe2547f03e4d3e87e10345a04a3a9c531"  # M14B-3b-2a closed
 F = "safeops.experiment.campaign.freeze"
 REEXPORT = {"safeops.experiment.campaign.open_campaign": LEGACY_TARGET}
 
@@ -192,47 +189,26 @@ def test_nr3_only_freeze_and_opening_build_campaign_opened() -> None:
 
 
 def _git_diff_names(*paths: str) -> list[str]:
-    proc = subprocess.run(
-        ["git", "diff", "--name-only", BASELINE, "--", *paths],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if proc.returncode != 0:  # no baseline object (a shallow checkout): nothing to compare
-        pytest.skip("the B3b-1 baseline commit is not available here")
-    untracked = subprocess.run(  # M14B-4b: an added, not yet committed file is a change too
-        ["git", "ls-files", "--others", "--exclude-standard", "--", *paths],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    return sorted(
-        {line for line in proc.stdout.splitlines() + untracked.stdout.splitlines() if line}
-    )
+    return m14b4b_pin.history_names(REPO, BASELINE, CLOSURE, *paths)
 
 
 def test_b3b2a_leaves_runner_cli_replay_and_the_b1_schema_unchanged() -> None:
-    assert _git_diff_names(
-        "safeops/experiment/runner.py",
-        "safeops/experiment/replay.py",
-        "safeops/experiment/campaign/manifest.py",
-        "safeops/experiment/campaign/state.py",
-        "safeops/experiment/campaign/admission.py",
-        "safeops/experiment/campaign/schedule.py",
-        "safeops/environment",
-        "safeops/bootstrap.py",
-        "config",
-        "docs",
-        "CLAUDE.md",
-    ) == [
-        DECISION_0048,
-        m14b4b_pin.DECISION_0049,  # M14B-4b: decision 0049, by exact path
-        DECISION_0050,
-    ]
+    assert (
+        _git_diff_names(
+            "safeops/experiment/runner.py",
+            "safeops/experiment/replay.py",
+            "safeops/experiment/campaign/manifest.py",
+            "safeops/experiment/campaign/state.py",
+            "safeops/experiment/campaign/admission.py",
+            "safeops/experiment/campaign/schedule.py",
+            "safeops/environment",
+            "safeops/bootstrap.py",
+            "config",
+            "docs",
+            "CLAUDE.md",
+        )
+        == []
+    )
 
 
 # --- classification (the frozen 0033 §20.3 classifier, unchanged) ---------------------------------

@@ -4,7 +4,10 @@ B3b-2a handover's QR-N1, BIND-N1, WIRE-N1 and Repair 2 additions). M14B-3b-2b-1.
 Each flow delegates to the reviewed domain service and reports what it retained. None adds a
 rule, a state or an accounting of its own: authority is reconstructed from disk by the service
 under its own lock (N-8); a flow never takes a campaign lock itself, so no flow can nest one in
-reverse. Every result names one `Code`, keeping these apart:
+reverse. Each service the flow calls takes it (`@campaign_operation`); for `run`, that is the
+do-nothing dispatcher (`do_nothing._Dispatch.run`), which holds the one campaign lock while it runs
+the Phase-A body or the do-nothing block inside it. Every result names one `Code`, keeping these
+apart:
 - `REFUSED` (12): refused before any effect of this command (a held lock, missing or unreadable
   evidence, a live reading that couldn't be made, no authority);
 - `STOP` (13): a retained STOP (campaign, qualification, or an M11C family stop) awaits an owner
@@ -249,8 +252,9 @@ def _ledger_status(prod: Production) -> dict:
         ledger = read_worker_ledger(prod.where.campaign_dir)
     except WorkerQuarantineError as exc:
         return {
-            "state": "unreadable (WQL-N1): fail-closed; Phase-A run refuses until an"
-            " owner-approved recovery procedure exists; never edit or delete ledger files",
+            "state": "unreadable (WQL-N1): fail-closed; every campaign run (Phase A and"
+            " do-nothing) refuses: STOP for the owner's decision (OD-9); no automatic recovery;"
+            " never edit or delete ledger files",
             "problem": str(exc),
         }
     return {"state": "readable", "unresolved_observed": list(ledger.unresolved())}

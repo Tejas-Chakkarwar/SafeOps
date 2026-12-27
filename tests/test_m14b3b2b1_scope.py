@@ -5,11 +5,9 @@ B4 implementation in this half (decision 0047 A19.8, A19.9, A15.7, §18; the own
 from __future__ import annotations
 
 import ast
-import subprocess
 from pathlib import Path
 
 import m14b4b_pin
-import perfn1_pin
 import pytest
 
 from safeops.experiment.qualification import invalidation as V
@@ -17,11 +15,9 @@ from safeops.experiment.qualification.protocol import FAMILY_ORDER
 
 REPO = Path(__file__).resolve().parent.parent
 BASELINE = "cb5c4cffe2547f03e4d3e87e10345a04a3a9c531"  # M14B-3b-2a closed
-# M14B-4a-2 committed decision 0048 (DN-OD-2) after this baseline: the one docs change admitted,
-# by exact path (owner instruction, PERF-N1 follow-up; it does not amend Decision 0047).
-DECISION_0048 = "docs/decisions/0048-m14b4a2-do-nothing-record-and-execution.md"
-# Decision 0050 (the M14B owner-ruling compilation; it does not amend Decision 0047), by exact path.
-DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
+# M14 repair (MF-3; decision 0051): the B3b-2b-1 history pins are the closed interval
+# BASELINE..CLOSURE; later commits are pinned by the later closures' own intervals.
+CLOSURE = "7de063875e38c11bc491c5f8ddd3257afa4a8c0a"  # M14B-3b-2b-1 closed
 
 B3B2B1_PRODUCTION_NEW = (
     "safeops/experiment/campaign/execution/commands.py",
@@ -83,43 +79,15 @@ PROTECTED = (
 
 
 def _diff(*paths: str) -> list[str]:
-    proc = subprocess.run(
-        ["git", "diff", "--name-only", BASELINE, "--", *paths],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if proc.returncode != 0:  # no baseline object (a shallow checkout): nothing to compare
-        pytest.skip("the B3b-2a closure commit is not available here")
-    untracked = subprocess.run(  # M14B-4b: an added, not yet committed file is a change too
-        ["git", "ls-files", "--others", "--exclude-standard", "--", *paths],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    return sorted(
-        {line for line in proc.stdout.splitlines() + untracked.stdout.splitlines() if line}
-    )
+    return m14b4b_pin.history_names(REPO, BASELINE, CLOSURE, *paths)
 
 
 def test_protected_surfaces_are_unchanged_since_the_b3b2a_closure() -> None:
-    # PERF-N1 (the owner's additive instruction): phase_a.py may differ from cb5c4cf only by
-    # exactly the PERF-N1 edits (tests/perfn1_pin.py); the only other protected change is the
-    # committed decision 0048, admitted by exact path; every other protected path is unchanged.
-    # M14B-4b (the owner's issue #11 instruction): the three clean-tree readers differ only by the
-    # issue #11 edits (tests/m14b4b_pin.py), and decision 0049 is admitted by exact path.
-    skip = (perfn1_pin.PHASE_A, *m14b4b_pin.READERS)
-    assert [p for p in _diff(*PROTECTED) if p not in skip] == [
-        DECISION_0048,
-        m14b4b_pin.DECISION_0049,
-        DECISION_0050,
-    ]
-    perfn1_pin.check(REPO, BASELINE)
-    m14b4b_pin.check(REPO, BASELINE)
+    # A closed interval (MF-3): no protected path changed between the B3b-2a and B3b-2b-1
+    # closures. PERF-N1, M14B-4b, decisions 0048 to 0050 and the repair are later intervals, each
+    # pinned by its own closure (tests/perfn1_pin.py, tests/m14b4b_pin.py,
+    # tests/test_m14_repair_scope.py).
+    assert _diff(*PROTECTED) == []
 
 
 @pytest.mark.parametrize("path", B3B2B1_PRODUCTION_NEW)
@@ -142,18 +110,9 @@ def test_the_cli_change_is_classified_honestly() -> None:
     modules already do; no M11C qualification component (qualify, qualify_preflight,
     qualify_review, qualify_status, _qualification) is changed, and every new campaign function is
     a component M11C never ran."""
-    proc = subprocess.run(
-        ["git", "show", f"{BASELINE}:safeops/cli.py"],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if proc.returncode != 0:
-        pytest.skip("the B3b-2a closure commit is not available here")
-    new = (REPO / "safeops/cli.py").read_text()
-    reasons = V.classify(V.FileChange("safeops/cli.py", proc.stdout, new))
+    old = m14b4b_pin.history_text(REPO, BASELINE, "safeops/cli.py")
+    new = m14b4b_pin.history_text(REPO, CLOSURE, "safeops/cli.py")
+    reasons = V.classify(V.FileChange("safeops/cli.py", old, new))
     by_component = {r.component: r.families for r in reasons}
     assert by_component.pop("<module>") == frozenset(FAMILY_ORDER)
     for name in (

@@ -132,6 +132,8 @@ def test_the_status_argv_is_exactly_the_issue_11_semantics() -> None:
         "core.untrackedCache=false",
         "-c",
         f"core.excludesFile={os.devnull}",
+        "-c",  # the M14 repair (OD-2; decision 0051)
+        f"core.attributesFile={os.devnull}",
         "status",
         "--porcelain",
         "--untracked-files=all",
@@ -152,8 +154,8 @@ def test_each_reader_runs_exactly_the_shared_argv(tmp_path, name) -> None:
     seen = []
 
     def runner(argv, **kw):
-        seen.append(list(argv))
-        out = "f" * 40 + "\n" if argv[1:2] == ["rev-parse"] else ""
+        seen.append((list(argv), kw.get("env")))
+        out = "f" * 40 + "\n" if "rev-parse" in argv else ""
         return subprocess.CompletedProcess(argv, 0, out, "")
 
     {
@@ -163,7 +165,15 @@ def test_each_reader_runs_exactly_the_shared_argv(tmp_path, name) -> None:
         "harness": lambda: hz.source_state(tmp_path, runner=runner),
         "checkout": lambda: co.observe_checkout(tmp_path, runner=runner),
     }[name]()
-    assert [a for a in seen if a[0] == "git" and "status" in a] == [list(st.STATUS_ARGV)]
+    # The M14 repair (S5-OD1; decision 0051): both git reads are fixed to the repository and
+    # run with the location variables removed; the status read is exactly STATUS_ARGV's options.
+    git_calls = [(a, env) for a, env in seen if a[0] == "git"]
+    assert [a for a, _ in git_calls] == [
+        list(st.git_argv(tmp_path, "rev-parse", "HEAD")),
+        list(st.git_argv(tmp_path, *st.STATUS_ARGV[1:])),
+    ]
+    for _, env in git_calls:
+        assert env is not None and not set(env) & set(st.LOCATION_VARIABLES)
 
 
 def test_no_production_module_reads_git_status_except_through_the_shared_argv() -> None:

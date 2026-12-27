@@ -672,7 +672,10 @@ def campaign_open() -> None:
 @campaign_app.command("run")
 def campaign_run() -> None:
     """Run Phase-A attempts in the frozen order until a STOP, a rebuild the operator must run, the
-    worker's quarantine, termination or Phase-A completion. Resuming is running it again."""
+    worker's quarantine, termination or Phase-A completion. Once Phase A is complete, the next run
+    executes the do-nothing block (one unit per (fault, seed), in its frozen order) until a STOP, a
+    rebuild, the worker's quarantine, termination or its completion. Resuming is running it
+    again."""
     from safeops.experiment.campaign.execution import commands as C
 
     prod = _campaign_production()

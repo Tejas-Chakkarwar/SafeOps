@@ -8,7 +8,6 @@ command line and every Gate-v1 dependency are unchanged; the frozen classifier's
 from __future__ import annotations
 
 import ast
-import subprocess
 from pathlib import Path
 
 import m14b4b_pin
@@ -18,11 +17,13 @@ from safeops.experiment.qualification import invalidation as V
 from safeops.experiment.qualification.protocol import FAMILY_ORDER
 
 REPO = Path(__file__).resolve().parent.parent
-BASELINE = "03cc0f341c8322a8dc585407a5ad91643d3e300b"  # PERF-N1 closed
+BASELINE = m14b4b_pin.B4B_BASELINE  # PERF-N1 closed (03cc0f3)
+# M14 repair (MF-3; decision 0051): the B4b history pins are the closed interval
+# BASELINE..CLOSURE; decision 0050 and the repair are later intervals, pinned by
+# tests/test_m14_repair_scope.py.
+CLOSURE = m14b4b_pin.B4B_CLOSURE  # M14B-4b closed (ffe2b7f)
 FINAL_FREEZE = m14b4b_pin.FINAL_FREEZE
 DECISION_0049 = m14b4b_pin.DECISION_0049
-# Decision 0050 (the M14B owner-ruling compilation; it does not amend Decision 0047), by exact path.
-DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
 B4B_PRODUCTION_NEW = (m14b4b_pin.SHARED, FINAL_FREEZE)
 B4B_TESTS_NEW = m14b4b_pin.TESTS_NEW
 PROTECTED = (
@@ -86,22 +87,12 @@ PROTECTED = (
 )
 
 
-def _git(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args], cwd=REPO, capture_output=True, text=True, timeout=60, check=False
-    )
-
-
 def _changed(*paths: str) -> list[str]:
-    proc = _git("diff", "--name-only", BASELINE, "--", *paths)
-    if proc.returncode != 0:  # no baseline object (a shallow checkout): nothing to compare
-        pytest.skip("the PERF-N1 closure commit is not available here")
-    untracked = _git("ls-files", "--others", "--exclude-standard", "--", *paths).stdout.split()
-    return sorted(set(proc.stdout.split()) | set(untracked))
+    return m14b4b_pin.history_names(REPO, BASELINE, CLOSURE, *paths)
 
 
 def test_exactly_the_m14b4b_paths_change_since_03cc0f3() -> None:
-    assert _changed() == sorted((*m14b4b_pin.PATHS, DECISION_0050))
+    assert _changed() == sorted(m14b4b_pin.PATHS)
 
 
 def test_protected_surfaces_and_gate_v1_dependencies_are_unchanged_since_03cc0f3() -> None:
@@ -109,7 +100,7 @@ def test_protected_surfaces_and_gate_v1_dependencies_are_unchanged_since_03cc0f3
 
 
 def test_the_readers_differ_only_by_the_issue_11_edits() -> None:
-    m14b4b_pin.check(REPO, BASELINE)
+    m14b4b_pin.check(REPO, BASELINE, CLOSURE)
 
 
 def test_the_qualification_package_changes_only_in_the_harness_reader() -> None:
@@ -117,7 +108,7 @@ def test_the_qualification_package_changes_only_in_the_harness_reader() -> None:
 
 
 def test_docs_change_only_by_decision_0049() -> None:
-    assert _changed("docs") == [DECISION_0049, DECISION_0050]
+    assert _changed("docs") == [DECISION_0049]
 
 
 def test_decision_0049_quotes_the_owner_instruction_word_for_word() -> None:
@@ -179,10 +170,9 @@ def test_every_m14b4b_production_path_invalidates_c1_to_c4(path) -> None:
 
 def test_the_real_reader_changes_invalidate_c1_to_c4() -> None:
     for rel in m14b4b_pin.READERS:
-        proc = _git("show", f"{BASELINE}:{rel}")
-        if proc.returncode != 0:
-            pytest.skip("the PERF-N1 closure commit is not available here")
-        reasons = V.classify(V.FileChange(rel, proc.stdout, (REPO / rel).read_text()))
+        old = m14b4b_pin.history_text(REPO, BASELINE, rel)
+        new = m14b4b_pin.history_text(REPO, CLOSURE, rel)
+        reasons = V.classify(V.FileChange(rel, old, new))
         families = frozenset().union(*(r.families for r in reasons))
         assert families == frozenset(FAMILY_ORDER), rel
 

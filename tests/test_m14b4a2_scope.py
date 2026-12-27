@@ -8,20 +8,18 @@ unchanged)."""
 from __future__ import annotations
 
 import ast
-import subprocess
 from pathlib import Path
 
 import m14b4b_pin
-import perfn1_pin
-import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 BASELINE = "5f03a9a8ab0de637f827b401a451bb6fea4bf6f9"  # M14B-4a-1 closed
+# M14 repair (MF-3; decision 0051): the B4a-2 history pins are the closed interval
+# BASELINE..CLOSURE; later commits are pinned by the later closures' own intervals.
+CLOSURE = "c1d678cc121053d7a43fd4434644a4a92809038f"  # M14B-4a-2 closed
 COMMANDS = "safeops/experiment/campaign/execution/commands.py"
 PRODUCTION = "safeops/experiment/campaign/execution/production.py"
 DECISION = "docs/decisions/0048-m14b4a2-do-nothing-record-and-execution.md"
-# Decision 0050 (the M14B owner-ruling compilation; it does not amend Decision 0047), by exact path.
-DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
 
 PROTECTED = (
     # Gate-v1 dependencies (0047 §5) and the whole configuration
@@ -85,45 +83,24 @@ PROTECTED = (
 )
 
 
-def _git(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args], cwd=REPO, capture_output=True, text=True, timeout=60, check=False
-    )
-
-
 def _baseline(rel: str) -> str:
-    proc = _git("show", f"{BASELINE}:{rel}")
-    if proc.returncode != 0:
-        pytest.skip("the M14B-4a-1 closure commit is not available here")
-    return proc.stdout
+    return m14b4b_pin.history_text(REPO, BASELINE, rel)
+
+
+def _closure(rel: str) -> str:
+    return m14b4b_pin.history_text(REPO, CLOSURE, rel)
 
 
 def test_protected_surfaces_are_unchanged_since_the_b4a1_closure() -> None:
-    proc = _git("diff", "--name-only", BASELINE, "--", *PROTECTED)
-    if proc.returncode != 0:
-        pytest.skip("the M14B-4a-1 closure commit is not available here")
-    # PERF-N1 (the owner's additive instruction, after M14B-4a-2): phase_a.py differs from 5f03a9a
-    # only by exactly the PERF-N1 edits (tests/perfn1_pin.py); nothing else protected changed.
-    # M14B-4b (the owner's issue #11 instruction): the three clean-tree readers differ from
-    # 5f03a9a only by the issue #11 edits (tests/m14b4b_pin.py).
-    assert sorted(proc.stdout.split()) == sorted((perfn1_pin.PHASE_A, *m14b4b_pin.READERS))
-    untracked = _git("ls-files", "--others", "--exclude-standard", "--", *PROTECTED)
-    assert untracked.stdout.split() == []
-    perfn1_pin.check(REPO, BASELINE)
-    m14b4b_pin.check(REPO, BASELINE)
+    # A closed interval (MF-3): no protected path changed between the B4a-1 and B4a-2 closures.
+    # PERF-N1, M14B-4b, decision 0050 and the repair are later intervals, each pinned by its own
+    # closure (tests/perfn1_pin.py, tests/m14b4b_pin.py, tests/test_m14_repair_scope.py).
+    assert m14b4b_pin.history_names(REPO, BASELINE, CLOSURE, *PROTECTED) == []
 
 
 def test_docs_change_only_by_decision_0048() -> None:
-    proc = _git("diff", "--name-only", BASELINE, "--", "docs")
-    if proc.returncode != 0:
-        pytest.skip("the M14B-4a-1 closure commit is not available here")
-    untracked = _git("ls-files", "--others", "--exclude-standard", "--", "docs").stdout.split()
-    # M14B-4b: decision 0049 (its own implementation resolutions), by exact path.
-    assert sorted(proc.stdout.split() + untracked) == [
-        DECISION,
-        m14b4b_pin.DECISION_0049,
-        DECISION_0050,
-    ]
+    # Decisions 0049, 0050 and 0051 are later intervals, pinned by their own closures.
+    assert m14b4b_pin.history_names(REPO, BASELINE, CLOSURE, "docs") == [DECISION]
 
 
 def _top_level(text: str) -> dict[str, str]:
@@ -146,7 +123,7 @@ def _top_level(text: str) -> dict[str, str]:
 
 
 def _changed(rel: str) -> set[str]:
-    base, now = _top_level(_baseline(rel)), _top_level((REPO / rel).read_text())
+    base, now = _top_level(_baseline(rel)), _top_level(_closure(rel))
     return {k for k in base.keys() | now.keys() if base.get(k) != now.get(k)}
 
 
@@ -184,7 +161,7 @@ def test_production_changes_only_in_the_od1_reader_and_the_do_nothing_factory() 
         "parse_ctr_tasks",
         "running_chaos_mesh_version",
     }
-    base, now = _baseline(PRODUCTION), (REPO / PRODUCTION).read_text()
+    base, now = _baseline(PRODUCTION), _closure(PRODUCTION)
     lr_base, lr_now = _members(base, "LiveReaders"), _members(now, "LiveReaders")
     assert {k for k in lr_base.keys() | lr_now.keys() if lr_base.get(k) != lr_now.get(k)} == {
         "platform",
@@ -198,17 +175,18 @@ def test_production_changes_only_in_the_od1_reader_and_the_do_nothing_factory() 
 
 def test_the_cli_is_unchanged_no_subcommand_or_option_added() -> None:
     """DN-OD-3: no new subcommand; `campaign run` keeps its signature (the dispatch test pins the
-    registered commands too). The help text is carried, unchanged, to the whole-project review."""
+    registered commands too). The help text was carried to the repair pass (item 5), which pins its
+    own change in tests/test_m14_repair_scope.py; this closed interval (MF-3) pins B4a-2's."""
     rel = "safeops/cli.py"
-    assert (REPO / rel).read_text() == _baseline(rel)
+    assert _closure(rel) == _baseline(rel)
 
 
 def test_phase_a_is_byte_identical_to_the_b4a1_closure() -> None:
-    """DN-OD-3: the do-nothing work left phase_a.py unchanged. Since then only the owner's
-    additive PERF-N1 instruction changed it: byte-identical to 5f03a9a with exactly the PERF-N1
-    edits (tests/perfn1_pin.py) applied, nothing else."""
+    """DN-OD-3: the do-nothing work left phase_a.py unchanged: byte-identical between the B4a-1
+    and B4a-2 closures (MF-3). The owner's later PERF-N1 edits are pinned by tests/perfn1_pin.py
+    over their own closed interval."""
     rel = "safeops/experiment/campaign/execution/phase_a.py"
-    assert (REPO / rel).read_text() == perfn1_pin.apply(_baseline(rel))
+    assert _closure(rel) == _baseline(rel)
 
 
 def test_decision_0048_records_the_four_rulings_word_for_word() -> None:

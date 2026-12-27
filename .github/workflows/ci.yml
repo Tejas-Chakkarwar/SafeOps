@@ -21,9 +21,13 @@ jobs:
       UV_PYTHON_PREFERENCE: only-managed
     steps:
       # External actions are pinned to full commit SHAs; updating one is a deliberate change.
+      # Full history (M14 repair MF-3; decision 0051): the closed-interval scope pins and the
+      # rolling repair-scope test read fixed commits, and under GitHub Actions a missing history
+      # object fails rather than skips (OQ-17 (d)).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -47,7 +51,33 @@ jobs:
           uv run python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
 
       - name: Offline tests
+        env:
+          # OD-5: `make test` writes its own JUnit report for the next step (R10: the offline
+          # tests run only through `make test`, so the 250-unit file is never run a second time).
+          PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/safeops-junit.xml
         run: make test
+
+      # OD-5 (M14 repair; decision 0051): print the 250-unit file's per-test durations and their
+      # total from that report, and fail if it ran nothing or skipped anything.
+      - name: The 250-unit test's duration
+        env:
+          JUNIT: ${{ runner.temp }}/safeops-junit.xml
+        run: |
+          uv run python - <<'EOF'
+          import os
+          import xml.etree.ElementTree as ET
+
+          cases = [
+              c for c in ET.parse(os.environ["JUNIT"]).getroot().iter("testcase")
+              if (c.get("classname") or "").endswith("test_m14b3b2b2_250")
+          ]
+          assert cases, "tests/test_m14b3b2b2_250.py did not run"
+          for c in cases:
+              assert not [e for e in c if e.tag in ("skipped", "failure", "error")], c.get("name")
+              print(f"{float(c.get('time')):9.2f} s  {c.get('name')}")
+          print(f"tests/test_m14b3b2b2_250.py: {len(cases)} tests, "
+                f"{sum(float(c.get('time')) for c in cases):.2f} s in total")
+          EOF
 
       - name: Lint (ruff check and ruff format --check)
         run: make lint

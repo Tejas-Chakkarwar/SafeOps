@@ -6,11 +6,9 @@ frozen classifier's treatment of the changed paths (decision 0047 §5, §18, A15
 from __future__ import annotations
 
 import ast
-import subprocess
 from pathlib import Path
 
 import m14b4b_pin
-import perfn1_pin
 import pytest
 
 from safeops.experiment.qualification import invalidation as V
@@ -18,6 +16,9 @@ from safeops.experiment.qualification.protocol import FAMILY_ORDER
 
 REPO = Path(__file__).resolve().parent.parent
 BASELINE = "7de063875e38c11bc491c5f8ddd3257afa4a8c0a"  # M14B-3b-2b-1 closed
+# M14 repair (MF-3; decision 0051): the B3b-2b-2 history pins are the closed interval
+# BASELINE..CLOSURE; later commits are pinned by the later closures' own intervals.
+CLOSURE = "bf3bf45ab8b84cb47ac7d419d42af6bcf1cb220a"  # M14B-3b-2b-2 closed
 CLOSING = "safeops/experiment/campaign/execution/closing.py"
 
 # 0047 §5's Gate-v1 dependencies, replay and the replay command's module, B1 and every reviewed
@@ -89,52 +90,19 @@ B3B2B2_TESTS = (
 )
 
 
-def _git(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args], cwd=REPO, capture_output=True, text=True, timeout=60, check=False
-    )
-
-
 def _baseline(rel: str) -> str:
-    proc = _git("show", f"{BASELINE}:{rel}")
-    if proc.returncode != 0:
-        pytest.skip("the B3b-2b-1 closure commit is not available here")
-    return proc.stdout
+    return m14b4b_pin.history_text(REPO, BASELINE, rel)
 
 
-# M14B-4a-2's two owner-authorized changes inside this list (DN-OD-2: decision 0048; OD-1-M and
-# DN-OD-3: production.py's platform reader and do-nothing factory), each pinned member by member
-# against 5f03a9a in tests/test_m14b4a2_scope.py. Nothing else here may differ.
-B4A2_AUTHORIZED = (
-    "docs/decisions/0048-m14b4a2-do-nothing-record-and-execution.md",
-    "safeops/experiment/campaign/execution/production.py",
-)
-
-
-# Decision 0050 (the M14B owner-ruling compilation; it does not amend Decision 0047), by exact path.
-DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
+def _closure(rel: str) -> str:
+    return m14b4b_pin.history_text(REPO, CLOSURE, rel)
 
 
 def test_protected_surfaces_and_gate_v1_dependencies_are_unchanged_since_7de0638() -> None:
-    proc = _git("diff", "--name-only", BASELINE, "--", *PROTECTED)
-    if proc.returncode != 0:
-        pytest.skip("the B3b-2b-1 closure commit is not available here")
-    untracked = _git("ls-files", "--others", "--exclude-standard", "--", *PROTECTED)
-    # PERF-N1 (the owner's additive instruction): phase_a.py differs from 7de0638 only by exactly
-    # the PERF-N1 edits (tests/perfn1_pin.py).
-    # M14B-4b (the owner's issue #11 instruction): the three clean-tree readers differ only by the
-    # issue #11 edits (tests/m14b4b_pin.py); decision 0049 by exact path.
-    assert sorted(set(proc.stdout.split()) | set(untracked.stdout.split())) == sorted(
-        (
-            *B4A2_AUTHORIZED,
-            perfn1_pin.PHASE_A,
-            *m14b4b_pin.READERS,
-            m14b4b_pin.DECISION_0049,
-            DECISION_0050,
-        )
-    )
-    perfn1_pin.check(REPO, BASELINE)
-    m14b4b_pin.check(REPO, BASELINE)
+    # A closed interval (MF-3): no protected path changed between the B3b-2b-1 and B3b-2b-2
+    # closures. M14B-4a-2's authorized changes (decision 0048, production.py), PERF-N1, M14B-4b,
+    # decision 0050 and the repair are later intervals, each pinned by its own closure.
+    assert m14b4b_pin.history_names(REPO, BASELINE, CLOSURE, *PROTECTED) == []
 
 
 RECONCILIATION = "safeops/experiment/campaign/reconciliation.py"
@@ -168,7 +136,7 @@ def _top_level(text: str) -> dict[str, str]:
 
 
 def _changed(rel: str) -> set[str]:
-    base, now = _top_level(_baseline(rel)), _top_level((REPO / rel).read_text())
+    base, now = _top_level(_baseline(rel)), _top_level(_closure(rel))
     return {k for k in base.keys() | now.keys() if base.get(k) != now.get(k)}
 
 
@@ -178,15 +146,9 @@ def test_reconciliation_changed_only_by_the_owner_authorized_f_rc1_and_rv_f1_cod
     import. Every other top-level statement of reconciliation.py is byte-identical to 7de0638
     (itself identical to the B3b-2a closure, which the B3b-2b-1 scope test pinned)."""
     base = _baseline(RECONCILIATION)
-    earlier = _git("show", f"{B3B2A_CLOSURE}:{RECONCILIATION}")
-    if earlier.returncode != 0:
-        pytest.skip("the B3b-2a closure commit is not available here")
-    assert earlier.stdout == base
+    assert m14b4b_pin.history_text(REPO, B3B2A_CLOSURE, RECONCILIATION) == base
     assert _changed(RECONCILIATION) == {
         "reconcile_campaign",
-        # M14B-4a (QR-RV1 owner ruling): the qualification path; pinned against bf3bf45 by
-        # tests/test_m14b4a_qr_rv1.py::test_qr_rv1_changes_only_the_authorized_code
-        "reconcile_qualification",
         "_input",
         "_retained_for_retry",
         "RetainedReconciliationMismatch",
@@ -196,7 +158,7 @@ def test_reconciliation_changed_only_by_the_owner_authorized_f_rc1_and_rv_f1_cod
         "import safeops.experiment.campaign.manifest:"
         "Accounting,EventKind,ManifestError,make_event,parse_manifest,serialize_event",
     }
-    assert F_RC1_GUARD in (REPO / RECONCILIATION).read_text()
+    assert F_RC1_GUARD in _closure(RECONCILIATION)
 
 
 def test_commands_changed_only_in_reconcile_and_the_phase_a_complete_text() -> None:
@@ -205,14 +167,8 @@ def test_commands_changed_only_in_reconcile_and_the_phase_a_complete_text() -> N
     assert _changed(COMMANDS) == {
         "reconcile",
         "_EXIT_TEXT",
-        # M14B-4a-1 (QRRF1-R2 owner ruling): qualify abandons a never-admitted reservation;
-        # pinned against bf3bf45 by
-        # tests/test_m14b4a_qr_rv1.py::test_qr_rv1_changes_only_the_authorized_code
-        "qualify",
-        # M14B-4a-2 (DN-OD-3 owner ruling): run dispatches to the do-nothing block after Phase-A
-        # completion; pinned against 5f03a9a by tests/test_m14b4a2_scope.py
-        "run",
-    }
+    }  # closed interval (MF-3): later changes are pinned by tests/test_m14b4a_qr_rv1.py,
+    # tests/test_m14b4a2_scope.py and tests/test_m14_repair_scope.py
 
 
 def _function_source(text: str, name: str) -> str:
@@ -223,7 +179,7 @@ def _function_source(text: str, name: str) -> str:
 
 @pytest.mark.parametrize("name", ["replay", "_one_record_replay"])
 def test_the_replay_command_and_the_one_record_check_are_unchanged(name) -> None:
-    now = (REPO / "safeops/cli.py").read_text()
+    now = _closure("safeops/cli.py")
     assert _function_source(now, name) == _function_source(_baseline("safeops/cli.py"), name)
 
 
@@ -352,7 +308,7 @@ def test_every_new_test_path_is_classified_on_purpose(path) -> None:
 
 def test_the_cli_change_since_7de0638_is_classified_honestly() -> None:
     old = _baseline("safeops/cli.py")
-    new = (REPO / "safeops/cli.py").read_text()
+    new = _closure("safeops/cli.py")
     by_component = {
         r.component: r.families for r in V.classify(V.FileChange("safeops/cli.py", old, new))
     }
@@ -370,7 +326,7 @@ def test_the_f_rc1_change_invalidates_c1_to_c4_as_campaign_core() -> None:
     """The frozen classifier treats the reconciliation change as the shared campaign evidence
     core (every family), as it does every reconciliation.py change."""
     old = _baseline(RECONCILIATION)
-    new = (REPO / RECONCILIATION).read_text()
+    new = _closure(RECONCILIATION)
     reasons = V.classify(V.FileChange(RECONCILIATION, old, new))
     assert reasons
     assert all(r.families == frozenset(FAMILY_ORDER) for r in reasons), reasons

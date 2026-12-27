@@ -19,7 +19,7 @@ from safeops.experiment.campaign import qualification as q
 from safeops.experiment.campaign.execution import checkout as co
 from safeops.experiment.campaign.manifest import Accounting, EventKind, parse_manifest
 from safeops.experiment.campaign.state import Action
-from safeops.experiment.source_tree import STATUS_ARGV
+from safeops.experiment.source_tree import LOCATION_VARIABLES, STATUS_ARGV, git_argv
 
 CLEAN = op.CheckoutObservation(head_commit=COMMIT, tree_clean=True)
 AT = "2027-01-11T00:00:00Z"
@@ -281,13 +281,18 @@ def test_observe_checkout_samples_git_once_each(tmp_path) -> None:
 
     def runner(argv, **kw):
         calls.append((argv, kw))
-        out = COMMIT + "\n" if argv[1] == "rev-parse" else ""
+        out = COMMIT + "\n" if "rev-parse" in argv else ""
         return subprocess.CompletedProcess(argv, 0, out, "")
 
     obs = co.observe_checkout(tmp_path, runner=runner)
     assert obs == op.CheckoutObservation(COMMIT, True)
-    # issue #11 (M14B-4b): the status probe is the one shared clean-tree argv
-    assert [a for a, _ in calls] == [["git", "rev-parse", "HEAD"], list(STATUS_ARGV)]
+    # issue #11 (M14B-4b): the status probe is the one shared clean-tree argv; the M14 repair
+    # (S5-OD1; decision 0051): both probes are fixed to the repository, location variables removed
+    assert [a for a, _ in calls] == [
+        list(git_argv(tmp_path, "rev-parse", "HEAD")),
+        list(git_argv(tmp_path, *STATUS_ARGV[1:])),
+    ]
+    assert all(not set(kw["env"]) & set(LOCATION_VARIABLES) for _, kw in calls)
     assert all(kw["timeout"] == co.GIT_TIMEOUT_S and kw["check"] is False for _, kw in calls)
 
 
@@ -302,7 +307,7 @@ def test_observe_checkout_samples_git_once_each(tmp_path) -> None:
 )
 def test_observe_checkout_fails_closed(tmp_path, rev, status, expected) -> None:
     def runner(argv, **kw):
-        code, out = rev if argv[1] == "rev-parse" else status
+        code, out = rev if "rev-parse" in argv else status
         return subprocess.CompletedProcess(argv, code, out, "")
 
     assert co.observe_checkout(tmp_path, runner=runner) == expected

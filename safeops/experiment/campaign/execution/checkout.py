@@ -1,7 +1,8 @@
 """The one checkout observation (decision 0047 §9; the B3a focused review's N-R3). M14B-3b-1.
 
 `observe_checkout` samples HEAD and the clean-tree state once each (`git rev-parse HEAD`,
-`STATUS_ARGV`), with a fixed argv and a timeout, and returns opening.CheckoutObservation,
+`STATUS_ARGV`), with a fixed argv fixed to the repository (`git_argv`, `reader_env`; the M14
+repair) and a timeout, and returns opening.CheckoutObservation,
 the single object every provenance layer is then fed from (campaign opening; later the
 qualification surface and the admission evidence). It lives in the execution layer because the
 campaign core never starts a subprocess.
@@ -13,7 +14,7 @@ import subprocess
 from pathlib import Path
 
 from safeops.experiment.campaign.opening import CheckoutObservation
-from safeops.experiment.source_tree import STATUS_ARGV, status_clean
+from safeops.experiment.source_tree import STATUS_ARGV, git_argv, reader_env, status_clean
 
 GIT_TIMEOUT_S = 60
 
@@ -26,8 +27,9 @@ def observe_checkout(repo_root: Path, *, runner=subprocess.run) -> CheckoutObser
     def git(*args: str) -> str | None:
         try:
             proc = runner(
-                ["git", *args],
+                list(git_argv(repo_root, *args)),
                 cwd=str(repo_root),
+                env=reader_env(),
                 capture_output=True,
                 text=True,
                 timeout=GIT_TIMEOUT_S,

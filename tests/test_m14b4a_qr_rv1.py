@@ -781,25 +781,19 @@ def test_qr_c10_recovery_route_resume_then_overrun_stop_then_success(tmp_path, m
 # --- scope: limited to the qualification reconcile path (the ruling's last sentence) ----------
 
 B4A_BASELINE = "bf3bf45ab8b84cb47ac7d419d42af6bcf1cb220a"  # M14B-3b-2b-2 closed
+# M14 repair (MF-3, OQ-18; decision 0051): this component pin is the closed interval
+# B4A_BASELINE..B4A_CLOSURE; later commits are pinned by the later closures' own intervals.
+B4A_CLOSURE = "5f03a9a8ab0de637f827b401a451bb6fea4bf6f9"  # M14B-4a-1 closed
 REPO = Path(__file__).resolve().parent.parent
 
 
 def _changed_since_b4a_baseline(rel: str) -> set[str]:
-    import subprocess
+    import m14b4b_pin
 
     from tests.test_m14b3b2b2_scope import _top_level
 
-    proc = subprocess.run(
-        ["git", "show", f"{B4A_BASELINE}:{rel}"],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if proc.returncode != 0:
-        pytest.skip("the B3b-2b-2 closure commit is not available here")
-    base, now = _top_level(proc.stdout), _top_level((REPO / rel).read_text())
+    base = _top_level(m14b4b_pin.history_text(REPO, B4A_BASELINE, rel))
+    now = _top_level(m14b4b_pin.history_text(REPO, B4A_CLOSURE, rel))
     return {k for k in base.keys() | now.keys() if base.get(k) != now.get(k)}
 
 
@@ -817,11 +811,7 @@ def test_qr_rv1_changes_only_the_authorized_code() -> None:
     assert _changed_since_b4a_baseline("safeops/experiment/campaign/execution/commands.py") == {
         "reconcile",
         "qualify",  # QRRF1-R2 owner ruling: the never-admitted reservation is abandoned
-        # M14B-4a-2 (DN-OD-3 owner ruling): run's dispatch and its PHASE_A_COMPLETE text, pinned
-        # against 5f03a9a by tests/test_m14b4a2_scope.py
-        "run",
-        "_EXIT_TEXT",
-    }
+    }  # closed interval (MF-3): B4a-2's run and _EXIT_TEXT are pinned by test_m14b4a2_scope.py
 
 
 def test_the_phase_a_role_message_is_unchanged(world, monkeypatch) -> None:

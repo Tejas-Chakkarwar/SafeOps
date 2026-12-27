@@ -43,12 +43,19 @@ host-side node inspection through the established, identity-checked NodeInspecto
 Kubernetes permission is widened); the Kubernetes and kind versions use the run-provenance probes
 (records.py), the Kubernetes one through the RUNTIME `Kubectl`, which always passes `--context`
 from config/cluster.yaml. **A7's equivalence of the node's image identity to the lock's digest
-identity is a live-preflight proof obligation; nothing here claims it.** The Chaos Mesh version is
-observed as the owner's ruling OD-1-M selects (option (a); docs/decisions/0048 §7): host-side,
-through the identity-checked NodeInspector, from the images of the running Chaos Mesh containers on
-the kind node (`ctr` containers and tasks, fixed read-only argvs), failing closed on any ambiguity;
-never from configuration or self-attested evidence. Option (b), a retained bootstrap observation, is
-B4b's. No live observation has been made: until one confirms the listings, it can only fail closed.
+identity is a live-preflight proof obligation; nothing here claims it.** N-9 (the M14 repair;
+decision 0051): the one configured digest-pinned image (`config/cluster.yaml`'s `postgres_image`,
+from the run's bound configuration) has no tag row on the node, so its locked tagged reference is
+read from containerd's tag-removed `registry/path@<pinned digest>` row; no other reference has a
+fallback (`pick_locked_images`). That listing shape is inferred, not observed: if the live listing
+differs, admission refuses. The Chaos Mesh version is observed as the owner's ruling OD-1-M selects
+(option (a); docs/decisions/0048 §7): host-side, through the identity-checked NodeInspector, from
+the images of the running Chaos Mesh containers on the kind node (`ctr` containers and tasks, fixed
+read-only argvs), failing closed on any ambiguity; never from configuration or self-attested
+evidence. Owner ruling OD-1-B4b (decision 0050 R-30, C-5) makes option (a) the sole Chaos Mesh
+platform reading for M14; option (b) is not adopted. No live observation has been made yet: the
+first is checked by hand against the actual host `ctr` output. Failing closed covers a reading that
+is refused; it does not cover a wrong acceptance, which only that live check can rule out.
 """
 
 from __future__ import annotations
@@ -87,6 +94,7 @@ from safeops.experiment.campaign.freeze import (
     IMAGE_LOCK_PATH,
     FreezeError,
     FreezeUnavailable,
+    normalize_reference,
     parse_freeze,
     parse_image_lock,
     read_freeze,
@@ -256,13 +264,17 @@ class LiveReaders:
         from safeops.environment.node import NodeCheckError, normalize_image_ref
 
         refs = self._frozen_refs()
+        try:  # N-9: the configured digest-pinned image, from the run's bound configuration
+            pins = digest_pinned_locks(self.cfg.postgres_image)
+        except ValueError as exc:
+            raise LiveReadError(f"the configured digest-pinned image is unusable: {exc}") from None
         node = self.environment()._nodes()
         try:
             node.verify_identity()
             out = node._docker("exec", node.node, *CTR_IMAGES_ARGV)
         except NodeCheckError as exc:
             raise LiveReadError(f"node image inventory unavailable: {exc}") from None
-        return pick_locked_images(parse_ctr_images(out, normalize_image_ref), refs)
+        return pick_locked_images(parse_ctr_images(out, normalize_image_ref), refs, pins)
 
     def _platform_freeze(self) -> None:
         """No live contact for the platform section without a readable freeze (as `images`):
@@ -456,10 +468,54 @@ def running_chaos_mesh_version(containers: Mapping[str, str], tasks: Mapping[str
     return versions.pop()
 
 
-def pick_locked_images(found: Mapping[str, str], refs: tuple[str, ...]) -> dict[str, str]:
+def _untagged(key: str) -> str:
+    """`registry/path` of a normalized tagged reference (its tag removed)."""
+    head, slash, last = key.rpartition("/")
+    return f"{head}{slash}{last.partition(':')[0]}"
+
+
+def digest_ref(key: str, digest: str) -> str:
+    """The reference containerd stores for an image pulled by tag and digest: the tag removed,
+    `registry/path@digest` (N-9; decision 0051)."""
+    return f"{_untagged(key)}@{digest}"
+
+
+def digest_pinned_locks(*pinned: str) -> dict[str, str]:
+    """N-9 (decision 0051; the owner's N-9 approval): `{tagged lock key: digest}` of each configured
+    digest-pinned pod image, named explicitly by the caller (today config/cluster.yaml's
+    `postgres_image` only). A pin without a tag, without a sha256 digest, unreadable, or sharing a
+    lock key with another pin raises ValueError (the whole lock, or the admission read, fails)."""
+    out: dict[str, str] = {}
+    for ref in pinned:
+        name, at, digest = ref.partition("@") if type(ref) is str else ("", "", "")
+        if not at or _DIGEST.fullmatch(digest) is None:
+            raise ValueError("a configured image is not digest-pinned (sha256)")
+        try:
+            key = normalize_reference(name)
+        except FreezeError:
+            raise ValueError("a configured digest-pinned image is unreadable") from None
+        if ":" not in name.rpartition("/")[2] or "@" in key:
+            raise ValueError("a configured digest-pinned image carries no tag")
+        if key in out:
+            raise ValueError("two configured digest-pinned images share a lock key")
+        out[key] = digest
+    return out
+
+
+def pick_locked_images(
+    found: Mapping[str, str], refs: tuple[str, ...], pins: Mapping[str, str] | None = None
+) -> dict[str, str]:
     """The locked references the node holds; a missing one is simply absent (admission reports
-    it, never this)."""
-    return {ref: found[ref] for ref in refs if ref in found}
+    it, never this). N-9 (decision 0051): a locked reference with no tag row that is a configured
+    digest-pinned image (`pins`, from digest_pinned_locks) is read from containerd's tag-removed
+    `registry/path@<pinned digest>` row; no other reference has a fallback."""
+    out = {}
+    for ref in refs:
+        if ref in found:
+            out[ref] = found[ref]
+        elif pins is not None and ref in pins and digest_ref(ref, pins[ref]) in found:
+            out[ref] = found[digest_ref(ref, pins[ref])]
+    return out
 
 
 class CheckoutFeed:

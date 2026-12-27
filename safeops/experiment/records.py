@@ -155,10 +155,16 @@ class ProvenanceSource:
         # sends with. None (injected agents with no provider, offline writers): all null.
         self._adapter = None if adapter is None else dict(adapter)
 
-    def _cmd(self, *args: str) -> str | None:
+    def _cmd(self, *args: str, env: dict | None = None) -> str | None:
         try:
             proc = self._run(
-                list(args), capture_output=True, text=True, timeout=30, check=False, cwd=self._root
+                list(args),
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+                cwd=self._root,
+                env=env,
             )
         except (OSError, subprocess.SubprocessError):
             return None
@@ -195,10 +201,12 @@ class ProvenanceSource:
 
     def collect(self) -> dict:
         from safeops.environment.snapshot import SNAPSHOT_PROJECTION_VERSION
-        from safeops.experiment.source_tree import STATUS_ARGV, status_clean
+        from safeops.experiment.source_tree import STATUS_ARGV, git_argv, reader_env, status_clean
 
-        commit = (self._cmd("git", "rev-parse", "HEAD") or "").strip()
-        status = self._cmd(*STATUS_ARGV)
+        commit = (
+            self._cmd(*git_argv(self._root, "rev-parse", "HEAD"), env=reader_env()) or ""
+        ).strip()
+        status = self._cmd(*git_argv(self._root, *STATUS_ARGV[1:]), env=reader_env())
         kind = self._cmd("kind", "version")
         digests, running, testbed = self._images()
         return {

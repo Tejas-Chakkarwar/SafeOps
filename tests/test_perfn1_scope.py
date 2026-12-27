@@ -8,7 +8,6 @@ and compares the complete bytes; the frozen classifier's treatment of the change
 from __future__ import annotations
 
 import ast
-import subprocess
 from pathlib import Path
 
 import m14b4b_pin
@@ -19,14 +18,16 @@ from safeops.experiment.qualification import invalidation as V
 from safeops.experiment.qualification.protocol import FAMILY_ORDER
 
 REPO = Path(__file__).resolve().parent.parent
-BASELINE = "c1d678cc121053d7a43fd4434644a4a92809038f"  # M14B-4a-2 closed
+BASELINE = perfn1_pin.PERFN1_BASELINE  # M14B-4a-2 closed (c1d678c)
+# M14 repair (MF-3; decision 0051): the PERF-N1 history pins are the closed interval
+# BASELINE..CLOSURE; M14B-4b, decision 0050 and the repair are later intervals, each pinned by its
+# own closure (tests/m14b4b_pin.py, tests/test_m14_repair_scope.py).
+CLOSURE = perfn1_pin.PERFN1_CLOSURE  # PERF-N1 closed (03cc0f3)
 PERFN1_TESTS = (
     "tests/perfn1_pin.py",
     "tests/test_perfn1_phase_a_manifest.py",
     "tests/test_perfn1_scope.py",
 )
-# Decision 0050 (the M14B owner-ruling compilation; it does not amend Decision 0047), by exact path.
-DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
 CHANGED_EXISTING = (
     "scripts/mutants.toml",
     "tests/test_m14b3b2a_scope.py",
@@ -36,26 +37,16 @@ CHANGED_EXISTING = (
 )
 
 
-def _git(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args], cwd=REPO, capture_output=True, text=True, timeout=60, check=False
-    )
-
-
 def test_only_phase_a_tests_and_the_mutation_table_change_since_c1d678c() -> None:
-    proc = _git("diff", "--name-only", BASELINE)
-    if proc.returncode != 0:
-        pytest.skip("the M14B-4a-2 closure commit is not available here")
-    untracked = _git("ls-files", "--others", "--exclude-standard").stdout.split()
     # M14B-4b, after PERF-N1: exactly its paths (tests/m14b4b_pin.py), phase_a.py not among them.
     assert perfn1_pin.PHASE_A not in m14b4b_pin.PATHS
-    assert sorted(set(proc.stdout.split()) | set(untracked)) == sorted(
-        {perfn1_pin.PHASE_A, *CHANGED_EXISTING, *PERFN1_TESTS, *m14b4b_pin.PATHS, DECISION_0050}
+    assert m14b4b_pin.history_names(REPO, BASELINE, CLOSURE) == sorted(
+        {perfn1_pin.PHASE_A, *CHANGED_EXISTING, *PERFN1_TESTS}
     )
 
 
 def test_phase_a_is_the_c1d678c_text_with_exactly_the_perfn1_edits() -> None:
-    perfn1_pin.check(REPO, BASELINE)
+    perfn1_pin.check(REPO, BASELINE, CLOSURE)
 
 
 # --- structural pins (no git: they hold on a shallow checkout too) --------------------------------

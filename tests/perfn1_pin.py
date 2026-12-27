@@ -6,10 +6,9 @@ to phase_a.py still fails those tests. Test-only data; nothing in safeops/ impor
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
-import pytest
+import m14b4b_pin
 
 PHASE_A = "safeops/experiment/campaign/execution/phase_a.py"
 
@@ -76,18 +75,13 @@ def apply(text: str) -> str:
     return text
 
 
-def check(repo: Path, baseline: str) -> None:
-    """phase_a.py in `repo` is exactly `baseline`'s phase_a.py with the PERF-N1 edits applied
-    (skipped, as every scope pin is, where the baseline commit is not available: a shallow
-    checkout)."""
-    proc = subprocess.run(
-        ["git", "show", f"{baseline}:{PHASE_A}"],
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if proc.returncode != 0:
-        pytest.skip(f"the baseline commit {baseline[:7]} is not available here")
-    assert (repo / PHASE_A).read_text() == apply(proc.stdout)
+PERFN1_BASELINE = "c1d678cc121053d7a43fd4434644a4a92809038f"  # M14B-4a-2 closed
+PERFN1_CLOSURE = "03cc0f341c8322a8dc585407a5ad91643d3e300b"  # PERF-N1 closed
+
+
+def check(repo: Path, baseline: str = PERFN1_BASELINE, closure: str = PERFN1_CLOSURE) -> None:
+    """phase_a.py at the PERF-N1 closure is exactly `baseline`'s phase_a.py with the PERF-N1 edits
+    applied (M14 repair MF-3: a closed interval between two fixed commits, never the working tree;
+    a missing commit follows m14b4b_pin.history_unavailable)."""
+    before = m14b4b_pin.history_text(repo, baseline, PHASE_A)
+    assert m14b4b_pin.history_text(repo, closure, PHASE_A) == apply(before)

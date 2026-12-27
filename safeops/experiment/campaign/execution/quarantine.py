@@ -61,6 +61,16 @@ removed by any other means (an operator's `safeops quarantine-clear`, which is n
 authority) is re-verified clean before the next reservation. Nothing here is a scientific event: no
 manifest event, rebuild, necessity, count or STOP.
 
+**A ledger record is never torn (the M14 repair, WQL-N1; OD-9; decision 0051).** Each record is
+written complete to a staging file in `worker-quarantine.staging/` beside the ledger, fsynced, and
+then hard-linked to its final name, which a link never replaces; the ledger directory is fsynced
+before the staging file is unlinked. A crash at any point leaves the final name absent or complete;
+a leftover staging file is never a ledger record and is never deleted automatically. A present but
+unreadable or invalid `cleared` record is nevertheless refused, persistently: every `campaign run`
+(Phase A and do-nothing) ends WORKER_QUARANTINED and `campaign status` shows it, a STOP for the
+owner's decision (OD-9) with no automatic recovery. It is not a B1 STOP event; nothing reads past
+the record, deletes it or rewrites it.
+
 **The pre-qualification refresh (N-4(a), A8).** The credential refresh before the qualification
 is the supported full rebuild lifecycle (the established backend), followed by B3b-1's
 `rebuild.verify_bootstrap` against the freeze actually present. It runs only before the campaign
@@ -71,6 +81,7 @@ writes nothing but its own result to the caller.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import uuid
 from collections.abc import Callable
@@ -249,6 +260,11 @@ def unrecorded_quarantines(campaign_dir: Path, raw: bytes) -> tuple[QuarantineBi
 # --- the worker's own quarantine marker (Repair 2, CWN2-SC-1) -----------------------------------
 
 LEDGER_DIR = "worker-quarantine"
+STAGING_DIR = "worker-quarantine.staging"  # WQL-N1: beside the ledger, never inside it
+TORN = (
+    "a torn worker-quarantine record: STOP for the owner's decision (OD-9); no automatic"
+    " recovery; never edit or delete ledger files"
+)
 LEDGER_FORMAT = "safeops-m14-worker-quarantine"
 OBSERVED, CLEARED = "observed", "cleared"
 ATTRIBUTED_RECOVERY = "attributed_recovery"  # the campaign lifted a marker it attributed
@@ -333,12 +349,39 @@ def read_worker_ledger(campaign_dir: Path) -> WorkerLedger:
             observed.add(digest)
             continue
         try:
-            doc = strict_object(read_regular(directory / name))
+            valid = _cleared_valid(strict_object(read_regular(directory / name)), digest)
         except (OSError, DurableEvidenceError, ValueError):
-            continue  # unreadable: not cleared (conservative)
-        if _cleared_valid(doc, digest):
-            cleared.add(digest)
+            valid = False
+        if not valid:  # WQL-N1 (OD-9): never counted silently, never read past
+            raise WorkerQuarantineError(f"{name}: {TORN}")
+        cleared.add(digest)
     return WorkerLedger(frozenset(observed), frozenset(cleared))
+
+
+def _staged_link(directory: Path, name: str, data: bytes) -> None:
+    """Write `data` to `directory/name` so the final name is only ever absent or complete: a
+    complete, fsynced staging file is hard-linked to it (a link never replaces an existing name:
+    FileExistsError), the directory is fsynced, then the staging file is unlinked (WQL-N1)."""
+    staging = directory.parent / STAGING_DIR
+    durable_directory(staging, exist_ok=True)
+    tmp = staging / f"{name}.{uuid.uuid4().hex}.tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(tmp, flags, 0o644)
+    try:
+        view = memoryview(data)
+        while view:
+            view = view[os.write(fd, view) :]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    try:
+        os.link(tmp, directory / name)
+    except FileExistsError:
+        os.unlink(tmp)  # this call's own staging file; the existing record is untouched
+        raise
+    sync_directory(directory)
+    os.unlink(tmp)
+    sync_directory(staging)
 
 
 def _ledger_write(campaign_dir: Path, digest: str, kind: str, doc: dict) -> None:
@@ -346,7 +389,7 @@ def _ledger_write(campaign_dir: Path, digest: str, kind: str, doc: dict) -> None
     durable_directory(directory, exist_ok=True)
     path = directory / f"{digest}.{kind}.json"
     try:
-        write_once(path, canonical(doc))
+        _staged_link(directory, path.name, canonical(doc))
     except FileExistsError:
         if kind != CLEARED:
             return
@@ -355,7 +398,7 @@ def _ledger_write(campaign_dir: Path, digest: str, kind: str, doc: dict) -> None
         except (OSError, DurableEvidenceError, ValueError):
             valid = False
         if not valid:
-            raise WorkerQuarantineError(f"{path.name}: an invalid record is retained") from None
+            raise WorkerQuarantineError(f"{path.name}: {TORN}") from None
 
 
 def record_observed(campaign_dir: Path, digest: str, *, at: str) -> None:

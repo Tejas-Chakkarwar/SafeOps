@@ -39,7 +39,7 @@ from safeops.experiment.schema import (
     RecordValidationError,
     validate_record_json,
 )
-from safeops.experiment.source_tree import STATUS_ARGV
+from safeops.experiment.source_tree import STATUS_ARGV, git_argv
 from safeops.experiment.unit import MAX_FAULT_SEED, RunUnit
 from safeops.faults.injector import FaultInjectionError, FaultVerificationFailed
 from safeops.stubs import NotImplementedStage
@@ -800,8 +800,9 @@ def test_provenance_source_reads_git_kind_and_images(tmp_path) -> None:
 
     def fake_run(args, **kw):
         out = {
-            ("git", "rev-parse", "HEAD"): "f" * 40 + "\n",
-            STATUS_ARGV: "",  # issue #11 (M14B-4b): the one shared clean-tree argv
+            # the M14 repair (S5-OD1; decision 0051): both git reads fixed to the repository
+            git_argv(root, "rev-parse", "HEAD"): "f" * 40 + "\n",
+            git_argv(root, *STATUS_ARGV[1:]): "",  # issue #11: the one shared clean-tree argv
             ("kind", "version"): "kind v0.33.0 go1.27.0 darwin/arm64\n",
         }[tuple(args)]
         return subprocess.CompletedProcess(args, 0, out, "")

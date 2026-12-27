@@ -543,3 +543,108 @@ def test_f01_missing_bound_metadata_never_falls_back(graph, synthetic_state) -> 
         graph.readers.credentials()
     assert seen.refusals == []
     assert list(synthetic_state.iterdir()) == []
+
+
+# --- N-9 (the M14 repair; decision 0051, the owner's N-9 approval): the admission fallback --------
+# for the configured digest-pinned image only: containerd stores an image pulled by tag and digest
+# under its tag-removed `registry/path@digest` reference and its bare config id, never its tag.
+
+PIN = "docker.io/library/postgres:16-alpine"
+PIN_D = "sha256:" + "1d" * 32
+CTR_DIGEST_PULL = """REF TYPE DIGEST SIZE PLATFORMS LABELS
+docker.io/library/postgres@{d} oci-index {d} 1 MiB linux/arm64 -
+sha256:{c} oci-index {d} 1 MiB linux/arm64 -
+quay.io/prometheus/prometheus@{p} oci-index {p} 1 MiB linux/arm64 -
+""".format(d=PIN_D, c="31" * 32, p="sha256:" + "5" * 64)
+
+
+def _found(listing: str) -> dict[str, str]:
+    from safeops.environment.node import normalize_image_ref
+
+    return P.parse_ctr_images(listing, normalize_image_ref)
+
+
+def test_n9_w1_the_pinned_image_is_read_from_its_tag_removed_digest_row() -> None:
+    pins = P.digest_pinned_locks(f"postgres:16-alpine@{PIN_D}")
+    assert pins == {PIN: PIN_D}
+    assert P.digest_ref(PIN, PIN_D) == f"docker.io/library/postgres@{PIN_D}"
+    assert P.pick_locked_images(_found(CTR_DIGEST_PULL), (PIN,), pins) == {PIN: PIN_D}
+
+
+def test_n9_w2_no_other_reference_has_a_fallback() -> None:
+    """A tagged chart image whose tag row is gone stays absent even though its digest row is
+    present; without pins the pinned image is absent too."""
+    found = _found(CTR_DIGEST_PULL)
+    chart = "quay.io/prometheus/prometheus:v3.16.0"
+    pins = P.digest_pinned_locks(f"postgres:16-alpine@{PIN_D}")
+    assert P.pick_locked_images(found, (chart,), pins) == {}
+    assert P.pick_locked_images(found, (PIN,)) == {}
+    assert P.pick_locked_images(found, (PIN,), {}) == {}
+
+
+def test_n9_w3_a_present_tag_row_wins_over_the_digest_row() -> None:
+    listing = CTR_DIGEST_PULL + f"{PIN} oci-index sha256:{'7' * 64} 1 MiB linux/arm64 -\n"
+    pins = P.digest_pinned_locks(f"postgres:16-alpine@{PIN_D}")
+    assert P.pick_locked_images(_found(listing), (PIN,), pins) == {PIN: "sha256:" + "7" * 64}
+
+
+def test_n9_w4_only_the_pinned_digest_row_counts() -> None:
+    other = "sha256:" + "8" * 64
+    listing = f"REF TYPE DIGEST\ndocker.io/library/postgres@{other} oci-index {other}\n"
+    pins = P.digest_pinned_locks(f"postgres:16-alpine@{PIN_D}")
+    assert P.pick_locked_images(_found(listing), (PIN,), pins) == {}
+
+
+@pytest.mark.parametrize(
+    "pin",
+    [
+        "postgres:16-alpine",
+        f"postgres@{PIN_D}",
+        "postgres:16-alpine@sha256:" + "1d" * 31,
+        "postgres:16-alpine@sha512:" + "1d" * 64,
+        "",
+        None,
+    ],
+    ids=["no-digest", "no-tag", "short-digest", "sha512", "empty", "none"],
+)
+def test_n9_a_pin_that_is_not_tagged_and_digest_pinned_is_refused(pin) -> None:
+    with pytest.raises(ValueError):
+        P.digest_pinned_locks(pin)
+
+
+def test_n9_w5_images_passes_the_bound_configurations_pin(graph, monkeypatch) -> None:
+    calls = []
+    pin_digest = graph.readers.cfg.postgres_image.partition("@")[2]
+    listing = CTR_DIGEST_PULL.replace(PIN_D, pin_digest)
+
+    class Node:
+        node = "safeops-control-plane"
+
+        def verify_identity(self):
+            calls.append("identity")
+
+        def _docker(self, *args):
+            calls.append(args)
+            return listing
+
+    env = graph.readers.environment()
+    monkeypatch.setattr(env, "_nodes", lambda: Node())
+    monkeypatch.setattr(P.LiveReaders, "_frozen_refs", lambda self: (PIN,))
+    assert graph.readers.images() == {PIN: pin_digest}
+    assert calls == ["identity", ("exec", "safeops-control-plane", *P.CTR_IMAGES_ARGV)]
+
+
+def test_n9_an_unusable_configured_pin_is_a_live_read_error_before_any_node_contact(
+    graph, monkeypatch
+) -> None:
+    import dataclasses
+
+    calls = []
+    env = graph.readers.environment()
+    monkeypatch.setattr(env, "_nodes", lambda: calls.append("node") or None)
+    monkeypatch.setattr(P.LiveReaders, "_frozen_refs", lambda self: (PIN,))
+    bad = dataclasses.replace(graph.readers.cfg, postgres_image="postgres:16-alpine")
+    monkeypatch.setattr(P.LiveReaders, "cfg", property(lambda self: bad))
+    with pytest.raises(P.LiveReadError, match="digest-pinned"):
+        graph.readers.images()
+    assert calls == []
