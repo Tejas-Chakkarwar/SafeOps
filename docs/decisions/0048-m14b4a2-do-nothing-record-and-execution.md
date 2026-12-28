@@ -217,3 +217,139 @@ HIST-3 (the complete approved A8 bootstrap down/up is the first live operation),
 admission, WQL-N1, A7/A7-N1, PERF-N1 (original ruling and the additive owner instruction), CR-N1, CF-DOC1, issue #11 (B4b),
 the freeze, image-lock and capacity tooling (B4b), Revision 6. A new do-nothing writer is a shared surface (0047 §5): every
 C1–C4 family must be requalified before the next qualification attempt.
+
+## Amendment, 2026-12-28: owner ruling PLATFIX-1 (the Chaos Mesh version reader and the chart's DNS server)
+
+**Status:** Recorded (2026-12-28) in the one follow-up commit after the LOCKFIX-1 commit
+`2e82e2e414179ab3faf24a05859f0117ac347c0d`, before the image lock. **It does not amend Decision 0047.** The text above this
+amendment is unchanged; where §7 states the Chaos Mesh rule, this amendment supersedes it. No Gate-v1 dependency,
+configuration file, design text or `CLAUDE.md` changes: Gate v1 stays byte-identical to
+`90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`, and every file outside the five paths of P.5 stays byte-identical to `2e82e2e`.
+
+### P.1 The ruling, word for word
+
+Source: `~/SafeOps-backups/m14-platfix-prompt/M14-PLATFIX-PROMPT.md`, SHA-256
+`d92484b822501fb89f488ebc75620166dc1a3d481f45bc0d2773971a8ca61d90` (10549 bytes), §1. It is quoted from its recorded
+file, `~/SafeOps-backups/m14-platfix/s00/owner-ruling-platfix-1.md` (2533 bytes, SHA-256
+`9a81aa5349920659d8890ba440b86b476df6b3fcdbb47dc18fe9cafb960d04ad`), section "Ruling text (shown to the owner exactly as
+below)". The owner approved it without change on 2026-12-28 ("approve", recorded in the same file).
+
+> Owner ruling PLATFIX-1 (2026-12-28). This does not amend Decision 0047.
+>
+> 1. Live step 2 found that the pinned Chaos Mesh chart runs a third image under `ghcr.io/chaos-mesh/`, the DNS server `ghcr.io/chaos-mesh/chaos-coredns` (v0.2.8), whose tag is not the Chaos Mesh release version. Decision 0048 §7's rule "exactly one version across them" therefore refuses the real cluster. The rule is amended: the Chaos Mesh version is read only from the two required components, `ghcr.io/chaos-mesh/chaos-mesh` and `ghcr.io/chaos-mesh/chaos-daemon`. Both must be running, each with a tag and no digest, each tag a version `X.Y.Z` after removing one leading `v`, and the two versions must be equal. Any other running image under `ghcr.io/chaos-mesh/` must be `ghcr.io/chaos-mesh/chaos-coredns`, carrying a tag and no digest; it is not version-bearing and does not enter the version. Any other repository under that prefix, a digest reference, or anything else ambiguous fails closed as before. Every running image, `chaos-coredns` included, stays pinned by digest through the image lock and the admission image check.
+> 2. I authorize one follow-up commit after `2e82e2e414179ab3faf24a05859f0117ac347c0d`, before the image lock, that may change only: `safeops/experiment/campaign/execution/production.py` (the reader and its docstring); the tests that cover this reader, and tests that must change because of it; `scripts/mutants.toml` where mutant line numbers or kill tests must follow the change, plus new mutants for the new rule; `tests/test_m14_repair_scope.py`, re-baselined so that the only commit allowed after this one is the image-lock template commit and every commit after the image-lock commit still fails; and one amendment appended to decision 0048 that records this ruling word for word. No Gate-v1 dependency, configuration file, design text or CLAUDE.md changes. The commit is reviewed independently before it is pushed, and needs green exact-SHA CI. After it, live step 2 is repeated from the start.
+
+### P.2 The live evidence
+
+Live step 2 (the first OD-1 platform reading, by hand; evidence `~/SafeOps-backups/m14-live/s02/`, whose `99-sha256.txt`
+verifies 39/39) read the kind node's `ctr --namespace k8s.io containers list` and `tasks list`. Exactly three running
+containers had an image under `ghcr.io/chaos-mesh/`:
+
+- `ghcr.io/chaos-mesh/chaos-daemon:v2.8.8` (container `11456adad938…`, RUNNING);
+- `ghcr.io/chaos-mesh/chaos-coredns:v0.2.8` (container `423ed5abc873…`, RUNNING);
+- `ghcr.io/chaos-mesh/chaos-mesh:v2.8.8` (container `ce24f287b973…`, RUNNING).
+
+`chaos-coredns` is the pinned chart's DNS server (its objects are in `config/bootstrap_scope.yaml`,
+`chaos-mesh-chaos-dns-server-*`). By §7's rule the reader at `2e82e2e` collected the versions {2.8.8, 0.2.8} and raised
+"the running Chaos Mesh images disagree on their version", so the production platform reader would refuse at the first
+production reading and no freeze could be built with the right value. Step 2 stopped there; nothing was read or written
+for the Chaos Mesh value. The design (Revision 6 §10.8: the running Chaos Mesh images, failing closed on any ambiguity)
+needs no change.
+
+### P.3 What changed
+
+`safeops/experiment/campaign/execution/production.py`: one new constant, `CHAOS_MESH_UNVERSIONED =
+("ghcr.io/chaos-mesh/chaos-coredns",)`, and `running_chaos_mesh_version` with its docstring. Every running
+`ghcr.io/chaos-mesh/` image must still carry a tag and no digest (an empty tag now counts as no tag). A
+`chaos-coredns` image that passes that check is skipped: it never enters the version or the set of components. Any
+other repository under the prefix that is neither `chaos-coredns` nor one of the two required components fails closed
+("a running Chaos Mesh image is not a known component"). The two components must both be running, each tag must be a
+version `X.Y.Z` after removing one leading `v`, and their versions must be equal. Every earlier fail-closed case is
+kept: an unreadable, unbounded or malformed listing, a running task with no listed container, a duplicate container or
+task, a missing component, an untagged or digest reference, an unparsable version, and two versions. Before PLATFIX-1,
+an additional `ghcr.io/chaos-mesh/` image of the same version (for example a dashboard) was accepted; it now fails
+closed. The NodeInspector observation, the two fixed `ctr` argvs, the parsers and the admission comparison are
+unchanged. The reader still sees references as `normalize_image_ref` gives them, so an untagged reference reaches it
+as `:latest` (the form containerd stores). The image lock and the admission image check are unchanged and still pin
+every running image, `chaos-coredns` included, by digest.
+
+### P.4 Tests and mutants
+
+`tests/test_m14b4a2_od1.py` gains: the live step-2 shape (the three rows above with their real container ids and pids,
+plus a pause container) giving `2.8.8`; the components' version whatever the DNS server's tag; the version without the
+DNS server, and with a stopped digest-named one; refusals for differing component versions beside the DNS server, the
+DNS server by digest or by tag and digest, an unknown repository under the prefix (at another version and at the
+components' version), a nested repository, a missing manager or daemon beside the DNS server, the DNS server alone and
+a stopped daemon beside it, each with its reason; the DNS server untagged, with an empty tag, by digest or with a slash
+in its tag, called directly; and the constants. One existing test changed because the old rule's expectation had to
+follow the ruling: `test_an_extra_chaos_mesh_image_of_the_same_version_is_accepted` is now
+`test_an_unknown_chaos_mesh_image_of_the_same_version_is_refused`. No other existing test changed.
+
+`scripts/mutants.toml`: the mutants of this reader (`M14B4A2-41` to `-46`) are unchanged; their `old` text still occurs
+exactly once and their kill nodes are unchanged. Seven mutants are added, `M14PFX-1` to `-7`: dropping the components'
+equality check, accepting an unknown repository, accepting a digest-named `chaos-coredns`, reading the version from
+`chaos-coredns`, refusing `chaos-coredns`, widening the unversioned set, and accepting an empty tag.
+
+### P.5 The re-baseline of the rolling test, and the files
+
+`tests/test_m14_repair_scope.py`, in LOCKFIX-1's form:
+- `BASE` moves to `2e82e2e414179ab3faf24a05859f0117ac347c0d`. The first commit after it, and while it is uncommitted
+  the working-tree change against it, must change exactly this follow-up's paths, each status M:
+  `docs/decisions/0048-m14b4a2-do-nothing-record-and-execution.md`,
+  `safeops/experiment/campaign/execution/production.py`, `scripts/mutants.toml`, `tests/test_m14_repair_scope.py` and
+  `tests/test_m14b4a2_od1.py`. After it, the only commit allowed is the image-lock template commit (exactly
+  `A config/campaign-images.json`, valid under the lock grammar), and every commit after the image-lock commit fails,
+  whatever it contains (OQ-17 (e), unchanged).
+- The commits already made stay accounted for: the closed chain `4d5a778..c2dcfae` (`2850aec`, `72f2605`, `c2dcfae`)
+  under CI-FIX-1's rule, unchanged; and the LOCKFIX-1 commit `2e82e2e`, pinned to its parent `c2dcfae` and exactly
+  LOCKFIX-1's five paths, with no merge, under LOCKFIX-1's rule. The closed pins of the repair commit and of Decision
+  0050's commit, the component and class-member pins and the Gate-v1 blob pin are unchanged; the no-merge check now
+  runs from `3a890ec` to `2e82e2e`.
+- A new pin: against `2e82e2e`, `production.py` changes only in `running_chaos_mesh_version` and
+  `CHAOS_MESH_UNVERSIONED`.
+
+Exactly these five paths change. The frozen classifier treats the `production.py` change as a shared surface; every
+C1–C4 family is requalified at step 8 (`safeops campaign qualify`) in any case.
+
+### P.6 The sequence
+
+The PLATFIX-1 commit comes after the LOCKFIX-1 commit and before the image-lock commit, which is still the last commit
+the rolling test allows. `CLAUDE.md`'s "Next, in order" list does not show it; on that point it is superseded by this
+amendment, and `CLAUDE.md` is not changed (ruling item 2). After this commit, live step 2 is repeated from the start.
+
+### P.7 Conditions
+
+Per the ruling, the commit is reviewed independently before it is pushed, and needs green exact-SHA CI.
+
+### P.8 Clarification PLATFIX-1-C1, word for word
+
+Source: `~/SafeOps-backups/m14-platfix-fixes-prompt/M14-PLATFIX-FIXES-PROMPT.md`, SHA-256
+`dce3946b5d7879bbfd8daab79a02069e191d8e13bdb0dd5c2699e4a0fd8fef76` (8031 bytes), §1. It is quoted from its recorded
+file, `~/SafeOps-backups/m14-platfix-fixes/s00/owner-clarification-platfix-1-c1.md` (1075 bytes, SHA-256
+`28cf9eb71d9c2e9ad1091ed69ba87b6fd23e4973b902b38cbb8a1cb767929d5e`), section "Clarification text (shown to the owner
+exactly as below)". The owner approved it without change on 2026-12-28 ("approve", recorded in the same file).
+
+> Clarification PLATFIX-1-C1 (2026-12-28), to owner ruling PLATFIX-1. This does not amend Decision 0047. In ruling PLATFIX-1 item 1, "`ghcr.io/chaos-mesh/chaos-coredns`, carrying a tag and no digest" means an explicit version tag: after removing one leading `v`, the tag must be a version `X.Y.Z`. A reference that the production parser completes to `:latest`, or any other non-version tag, fails closed. The tag still does not enter the Chaos Mesh version. The candidate's paths and everything else in ruling PLATFIX-1 are unchanged.
+
+Why: P.3's reader accepted any non-empty tag on `chaos-coredns`, and `normalize_image_ref` completes an untagged
+reference to `:latest`, so an untagged `chaos-coredns` reaching the reader through the production parsers passed as
+"carrying a tag". The live node's `chaos-coredns` is tagged `v0.2.8`.
+
+What changed, within the five paths of P.5: in `running_chaos_mesh_version` a `chaos-coredns` reference is accepted
+only if its tag, after removing one leading `v`, matches the reader's `X.Y.Z` pattern; otherwise it fails closed ("the
+running Chaos Mesh DNS server's tag is not a version"). It still never enters the version. The docstring says so.
+`normalize_image_ref` and the parsers are unchanged. Where P.3 says an untagged reference reaches the reader as
+`:latest`, that reference now fails closed for `chaos-coredns`, as it already did for the two components.
+`tests/test_m14b4a2_od1.py` gains tests through the production path (`ctr containers list` and `tasks list` text
+through `parse_ctr_containers`, with `normalize_image_ref`, and `parse_ctr_tasks` into the reader, and through
+`LiveReaders.platform`): an untagged `chaos-coredns`, completed to `:latest`, refuses; `chaos-coredns` with `latest` or
+another non-version tag refuses; `chaos-coredns:v0.2.8` (the real shape) gives `2.8.8`; an untagged `chaos-mesh` or
+`chaos-daemon` refuses; and an empty tag on any of the three, which the parser keeps as written, refuses as "carries no
+version tag" (P.3). The existing direct-call tests are kept. One existing test followed the clarification:
+`test_the_version_is_the_components_whatever_the_dns_servers_tag` no longer uses the DNS tag `latest` (now refused) and
+uses `0.2.8` in its place. `scripts/mutants.toml` gains `M14PFX-8`, which drops the new check and is killed by a
+production-path test. One existing entry's kill node followed the change: with the new check an empty `chaos-coredns`
+tag also fails the version test, so `M14PFX-7` (dropping the empty-tag check) is no longer caught by the direct-call
+empty-tag test, which asserts only a refusal; its kill node is now the production-path empty-tag test for
+`chaos-coredns`, which asserts the reason. No other entry changed. `tests/test_m14_repair_scope.py` does not change: the
+change stays inside `running_chaos_mesh_version`, which its pin already allows.

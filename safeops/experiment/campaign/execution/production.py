@@ -110,6 +110,9 @@ CTR_TASKS_ARGV = ("ctr", "--namespace", "k8s.io", "tasks", "list")  # OD-1-M (a)
 CHAOS_MESH_PREFIX = "ghcr.io/chaos-mesh/"  # the Chaos Mesh images' repository namespace
 # The two components that must be running: the daemon and the controller manager.
 CHAOS_MESH_REQUIRED = ("ghcr.io/chaos-mesh/chaos-daemon", "ghcr.io/chaos-mesh/chaos-mesh")
+# The one other repository allowed under the prefix (owner ruling PLATFIX-1; 0048's PLATFIX-1
+# amendment): the pinned chart's DNS server, whose tag is not the Chaos Mesh release version.
+CHAOS_MESH_UNVERSIONED = ("ghcr.io/chaos-mesh/chaos-coredns",)
 MAX_CTR_BYTES = 1 << 20
 MAX_CTR_LINES = 4096
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -436,11 +439,17 @@ def parse_ctr_tasks(out: str) -> dict[str, str]:
 
 
 def running_chaos_mesh_version(containers: Mapping[str, str], tasks: Mapping[str, str]) -> str:
-    """The one Chaos Mesh version of the running Chaos Mesh containers (OD-1-M (a)). The controller
-    manager and the daemon must both be running; every running `ghcr.io/chaos-mesh/` image must
-    carry a tag and no digest; its version is the tag without one leading `v`, `X.Y.Z`; exactly one
-    version across them. Anything else, a running task without a listed container included,
-    fails closed."""
+    """The one Chaos Mesh version of the running Chaos Mesh containers (OD-1-M (a), as owner ruling
+    PLATFIX-1 amends it; docs/decisions/0048 §7 and its PLATFIX-1 amendment). Every running
+    `ghcr.io/chaos-mesh/` image must carry a tag and no digest. The version is read only from the
+    two required components, the controller manager and the daemon, which must both be running:
+    each tag is a version `X.Y.Z` after removing one leading `v`, and the two must be equal. The
+    only other repository allowed under the prefix is the chart's DNS server, `chaos-coredns`,
+    whose tag must be an explicit version, `X.Y.Z` after removing one leading `v` (clarification
+    PLATFIX-1-C1): an untagged reference, which the production parser completes to `:latest`, or
+    any other non-version tag fails closed. It is not version-bearing and never enters the version.
+    Anything else, another repository under the prefix or a running task without a listed
+    container included, fails closed."""
     images = []
     for container, status in tasks.items():
         if status != "RUNNING":
@@ -454,8 +463,16 @@ def running_chaos_mesh_version(containers: Mapping[str, str], tasks: Mapping[str
         if "@" in ref:
             raise LiveReadError("a running Chaos Mesh image is named by digest, not a version tag")
         repository, sep, tag = ref.rpartition(":")
-        if not sep or "/" in tag or not repository.startswith(CHAOS_MESH_PREFIX):
+        if not sep or not tag or "/" in tag or not repository.startswith(CHAOS_MESH_PREFIX):
             raise LiveReadError("a running Chaos Mesh image carries no version tag")
+        if repository in CHAOS_MESH_UNVERSIONED and (
+            _CHAOS_VERSION.fullmatch(tag[1:] if tag.startswith("v") else tag) is None
+        ):
+            raise LiveReadError("the running Chaos Mesh DNS server's tag is not a version")
+        if repository in CHAOS_MESH_UNVERSIONED:
+            continue  # tagged, no digest; not version-bearing (PLATFIX-1)
+        if repository not in CHAOS_MESH_REQUIRED:
+            raise LiveReadError("a running Chaos Mesh image is not a known component")
         version = tag[1:] if tag.startswith("v") else tag
         if _CHAOS_VERSION.fullmatch(version) is None:
             raise LiveReadError("a running Chaos Mesh image's tag is not a version")

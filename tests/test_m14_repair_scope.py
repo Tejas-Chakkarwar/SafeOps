@@ -3,13 +3,16 @@ OQ-17 and OQ-20 above all; it does not amend Decision 0047):
 
 - the repair inventory, exactly the owner-approved paths, held as data, with the frozen classifier's
   expectation for each (0047 §18-16);
-- the rolling protected-surface test over the first-parent chain c2dcfae..HEAD plus the working
-  tree (re-baselined by owner ruling LOCKFIX-1, decision 0051's LOCKFIX-1 amendment): one
-  LOCKFIX-1 commit with exactly the LOCKFIX-1 paths, then at most the image-lock commit
+- the rolling protected-surface test over the first-parent chain 2e82e2e..HEAD plus the working
+  tree (re-baselined by owner ruling PLATFIX-1, decision 0048's PLATFIX-1 amendment): one
+  PLATFIX-1 commit with exactly the PLATFIX-1 paths, then at most the image-lock commit
   (OQ-17 (a), (b)), and nothing after the image-lock commit, whatever it contains (OQ-17 (e));
 - the closed chain 4d5a778..c2dcfae (CI-FIX-1's rolling rule, now closed: the CI-fix commit, the
   Revision-6 commit and the CLAUDE.md commit, each pinned to its parent and its exact paths;
   LOCKFIX-1);
+- the closed LOCKFIX-1 commit c2dcfae..2e82e2e (LOCKFIX-1's rolling rule, now closed: exactly the
+  LOCKFIX-1 paths, pinned to its parent; PLATFIX-1);
+- PLATFIX-1's production change: the Chaos Mesh version reader and its one new constant only;
 - the closed pin of the repair commit (9cc37b4..4d5a778: exactly the 33 repair paths; CI-FIX-1);
 - the closed pin of Decision 0050's own commit (ffe2b7f..9cc37b4; MF-3);
 - Gate v1 pinned by blob identity to 90c6e9d (0047 §1, §18), with the import closure re-derived;
@@ -41,7 +44,9 @@ REPAIR_COMMIT = "4d5a7781929dbe83e2ee31d27ea1e453c590e1d0"  # the one repair com
 CI_FIX_COMMIT = "2850aec0a20dc0602fc385703379635257afdee4"  # CI-FIX-1's one commit
 REVISION_6_COMMIT = "72f260550cf72d07cdbaa0e72fac7db5cd6bd97c"  # Revision 6 [allow-design-change]
 CLAUDE_MD_COMMIT = "c2dcfaeb96210331da561e0f22ea537e13882210"  # CLAUDE.md before the live steps
-BASE = CLAUDE_MD_COMMIT  # owner ruling LOCKFIX-1: the rolling test's baseline (CI-FIX-1's: 4d5a778)
+LOCKFIX_COMMIT = "2e82e2e414179ab3faf24a05859f0117ac347c0d"  # LOCKFIX-1's one commit
+# Owner ruling PLATFIX-1: the rolling test's baseline (LOCKFIX-1's: c2dcfae; CI-FIX-1's: 4d5a778).
+BASE = LOCKFIX_COMMIT
 FFE2B7F = m14b4b_pin.B4B_CLOSURE  # M14B-4b closed
 DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
 DECISION_0051 = "docs/decisions/0051-m14-prefreeze-repair.md"
@@ -104,6 +109,19 @@ LOCKFIX_PATHS: tuple[tuple[str, str], ...] = (
     ("M", "tests/test_m14b2_freeze.py"),
     ("M", "tests/test_m14b3b1_integration.py"),
     ("M", "tests/test_m14b3b1_rebuild.py"),
+)
+
+# --- the PLATFIX-1 follow-up (owner ruling PLATFIX-1; decision 0048's PLATFIX-1 amendment) -------
+# The one commit after the LOCKFIX-1 commit, before the image lock: the Chaos Mesh version reader
+# must not count the chart's DNS server (live step 2); exactly these paths.
+DECISION_0048 = "docs/decisions/0048-m14b4a2-do-nothing-record-and-execution.md"
+PRODUCTION = "safeops/experiment/campaign/execution/production.py"
+PLATFIX_PATHS: tuple[tuple[str, str], ...] = (
+    ("M", DECISION_0048),
+    ("M", PRODUCTION),
+    ("M", "scripts/mutants.toml"),
+    ("M", "tests/test_m14_repair_scope.py"),
+    ("M", "tests/test_m14b4a2_od1.py"),
 )
 
 # The frozen classifier's expectation for every approved path (0047 §18-16). cli.py is
@@ -169,6 +187,7 @@ LOCK = "config/campaign-images.json"
 REVISION_5_1_DESIGN_BLOB = "63dfe5ea93e943aa87e13f5444c5f9c637f3e812"  # final_freeze's constant
 TEMPLATES = ("revision-6", "claude-md", "image-lock")  # OQ-17 (a): exactly this order, one each
 LOCKFIX_START = 2  # LOCKFIX-1: after the LOCKFIX-1 commit, only TEMPLATES[2:] (the image lock)
+PLATFIX_START = LOCKFIX_START  # PLATFIX-1: after the PLATFIX-1 commit, likewise only the image lock
 
 
 @dataclass(frozen=True)
@@ -206,10 +225,12 @@ def rolling_problems(
     `first` is the first commit's exact (status, path) set; the later commits must then be
     TEMPLATES from index `start` on, in order, and nothing may follow the image-lock commit.
     CI-FIX-1's rule (after 4d5a778: the CI-fix commit, then TEMPLATES from 0) still holds on the
-    closed chain 4d5a778..c2dcfae; LOCKFIX-1's rule (after BASE: the LOCKFIX-1 commit, then
-    TEMPLATES from LOCKFIX_START) holds on BASE..HEAD. `commits` are the baseline's first-parent
-    descendants, oldest first; `pending` is the working-tree change against HEAD (against the
-    baseline while there is no commit), None when there is none."""
+    closed chain 4d5a778..c2dcfae; LOCKFIX-1's rule (after c2dcfae: the LOCKFIX-1 commit, then
+    TEMPLATES from LOCKFIX_START) holds on the closed c2dcfae..2e82e2e; PLATFIX-1's rule (after
+    BASE: the PLATFIX-1 commit, then TEMPLATES from PLATFIX_START) holds on BASE..HEAD; the
+    self-tests of LOCKFIX-1's rule below exercise that same start. `commits` are the baseline's
+    first-parent descendants, oldest first; `pending` is the working-tree change against HEAD
+    (against the baseline while there is no commit), None when there is none."""
     expected = tuple(sorted(first, key=lambda sp: sp[1]))
     if not commits:
         if pending is None or pending.paths != expected:
@@ -308,10 +329,37 @@ def collect(repo: Path, base: str) -> tuple[list[Change], Change | None, list[st
     return commits, pending, merges
 
 
-def test_the_history_after_c2dcfae_is_lockfix_1_then_at_most_the_image_lock_commit() -> None:
+def test_the_history_after_2e82e2e_is_platfix_1_then_at_most_the_image_lock_commit() -> None:
     commits, pending, merges = collect(REPO, BASE)
     assert merges == []
-    assert rolling_problems(LOCKFIX_PATHS, commits, pending, LOCKFIX_START) == []
+    assert rolling_problems(PLATFIX_PATHS, commits, pending, PLATFIX_START) == []
+
+
+def test_the_platfix_paths_are_the_owner_rulings() -> None:
+    """PLATFIX-1 allows exactly these five paths: the reader, the reader's tests, the mutants, this
+    test and decision 0048's amendment."""
+    assert [p for _, p in PLATFIX_PATHS] == sorted(
+        (
+            "docs/decisions/0048-m14b4a2-do-nothing-record-and-execution.md",
+            "safeops/experiment/campaign/execution/production.py",
+            "scripts/mutants.toml",
+            "tests/test_m14_repair_scope.py",
+            "tests/test_m14b4a2_od1.py",
+        )
+    )
+    assert {s for s, _ in PLATFIX_PATHS} == {"M"}
+    assert TEMPLATES[PLATFIX_START:] == ("image-lock",)
+
+
+def test_platfix_1_changes_production_only_in_the_chaos_mesh_reader() -> None:
+    """PLATFIX-1 changes production.py only in `running_chaos_mesh_version` and its one new
+    constant, `CHAOS_MESH_UNVERSIONED`: the working tree against BASE (before the PLATFIX-1 commit,
+    the candidate; after it, the commit, which no later allowed commit may change)."""
+    m14b4b_pin.require_commit(REPO, BASE)
+    base = _top_level(m14b4b_pin.history_text(REPO, BASE, PRODUCTION))
+    now = _top_level((REPO / PRODUCTION).read_text())
+    changed = {k for k in base.keys() | now.keys() if base.get(k) != now.get(k)}
+    assert changed == {"CHAOS_MESH_UNVERSIONED", "running_chaos_mesh_version"}
 
 
 def test_the_lockfix_paths_are_the_owner_rulings() -> None:
@@ -388,12 +436,31 @@ def test_each_closed_chain_commit_changed_exactly_its_paths(parent, commit, expe
 
 
 def test_the_closed_chain_is_the_ci_fix_then_revision_6_and_claude_md_under_ci_fix_1() -> None:
-    m14b4b_pin.require_commit(REPO, BASE)
-    assert first_parent_chain(REPO, REPAIR_COMMIT, BASE) == [c for _, c, _ in CLOSED_CHAIN]
-    assert _git("rev-list", "--min-parents=2", f"{REPAIR_COMMIT}..{BASE}").split() == []
+    m14b4b_pin.require_commit(REPO, CLAUDE_MD_COMMIT)
+    assert first_parent_chain(REPO, REPAIR_COMMIT, CLAUDE_MD_COMMIT) == [
+        c for _, c, _ in CLOSED_CHAIN
+    ]
+    assert _git("rev-list", "--min-parents=2", f"{REPAIR_COMMIT}..{CLAUDE_MD_COMMIT}").split() == []
     changes = [commit_change(REPO, c) for _, c, _ in CLOSED_CHAIN]
     assert [template_of(c) for c in changes[1:]] == ["revision-6", "claude-md"]
     assert rolling_problems(CI_FIX_PATHS, changes, None) == []
+
+
+# --- the closed LOCKFIX-1 commit c2dcfae..2e82e2e (owner ruling PLATFIX-1) ------------------------
+
+
+def test_the_lockfix_1_commit_changed_exactly_its_paths() -> None:
+    assert closed_commit_problems(REPO, CLAUDE_MD_COMMIT, LOCKFIX_COMMIT, LOCKFIX_PATHS) == []
+
+
+def test_the_closed_lockfix_1_chain_is_the_lockfix_1_commit_under_lockfix_1() -> None:
+    m14b4b_pin.require_commit(REPO, BASE)
+    assert first_parent_chain(REPO, CLAUDE_MD_COMMIT, BASE) == [LOCKFIX_COMMIT]
+    assert _git("rev-list", "--min-parents=2", f"{CLAUDE_MD_COMMIT}..{BASE}").split() == []
+    assert (
+        rolling_problems(LOCKFIX_PATHS, [commit_change(REPO, LOCKFIX_COMMIT)], None, LOCKFIX_START)
+        == []
+    )
 
 
 # --- self-tests of the pure rolling function (killed mutants M14R-7 to M14R-11) -------------------

@@ -27184,3 +27184,143 @@ old = '''
 new = '''
     shown = text
 '''
+
+# --- owner ruling PLATFIX-1: the Chaos Mesh version reader (0048's PLATFIX-1 amendment) ----------
+
+[[mutant]]
+id = "M14PFX-1"
+source = "PLATFIX-1 Chaos Mesh version reader (0048 PLATFIX-1 amendment)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "the manager's and the daemon's versions must be equal, beside the DNS server too"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_platfix_1_refuses_every_other_shape[components disagree beside the dns server]",
+]
+old = '''
+    if len(versions) != 1:
+'''
+new = '''
+    if not versions:
+'''
+
+[[mutant]]
+id = "M14PFX-2"
+source = "PLATFIX-1 Chaos Mesh version reader (0048 PLATFIX-1 amendment)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "any other repository under ghcr.io/chaos-mesh/ fails closed"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_platfix_1_refuses_every_other_shape[an unknown repository at the components version]",
+    "tests/test_m14b4a2_od1.py::test_an_unknown_chaos_mesh_image_of_the_same_version_is_refused",
+]
+old = '''
+        if repository not in CHAOS_MESH_REQUIRED:
+            raise LiveReadError("a running Chaos Mesh image is not a known component")
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14PFX-3"
+source = "PLATFIX-1 Chaos Mesh version reader (0048 PLATFIX-1 amendment)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "chaos-coredns named by digest fails closed"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_platfix_1_refuses_every_other_shape[the dns server by digest]",
+    "tests/test_m14b4a2_od1.py::test_the_dns_server_must_carry_a_tag_and_no_digest[digest]",
+]
+old = '''
+        if "@" in ref:
+            raise LiveReadError("a running Chaos Mesh image is named by digest, not a version tag")
+        repository, sep, tag = ref.rpartition(":")
+'''
+new = '''
+        if "@" in ref and not ref.startswith(CHAOS_MESH_UNVERSIONED):
+            raise LiveReadError("a running Chaos Mesh image is named by digest, not a version tag")
+        if ref.startswith(CHAOS_MESH_UNVERSIONED):
+            continue
+        repository, sep, tag = ref.rpartition(":")
+'''
+
+[[mutant]]
+id = "M14PFX-4"
+source = "PLATFIX-1 Chaos Mesh version reader (0048 PLATFIX-1 amendment)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "the version is never read from chaos-coredns"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_the_live_step_2_shape_gives_the_components_version",
+    "tests/test_m14b4a2_od1.py::test_the_version_is_the_components_whatever_the_dns_servers_tag",
+]
+old = '''
+        if repository in CHAOS_MESH_UNVERSIONED:
+            continue  # tagged, no digest; not version-bearing (PLATFIX-1)
+'''
+new = '''
+        if repository in CHAOS_MESH_UNVERSIONED:
+            versions.add(tag[1:] if tag.startswith("v") else tag)
+            continue  # tagged, no digest; not version-bearing (PLATFIX-1)
+'''
+
+[[mutant]]
+id = "M14PFX-5"
+source = "PLATFIX-1 Chaos Mesh version reader (0048 PLATFIX-1 amendment)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "the chart's DNS server is allowed and not version-bearing (the live step-2 shape)"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_the_live_step_2_shape_gives_the_components_version",
+]
+old = '''
+        if repository in CHAOS_MESH_UNVERSIONED:
+            continue  # tagged, no digest; not version-bearing (PLATFIX-1)
+'''
+new = '''
+        if False:
+            continue  # tagged, no digest; not version-bearing (PLATFIX-1)
+'''
+
+[[mutant]]
+id = "M14PFX-6"
+source = "PLATFIX-1 Chaos Mesh version reader (0048 PLATFIX-1 amendment)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "chaos-coredns is the only unversioned repository"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_platfix_1_refuses_every_other_shape[an unknown repository under the prefix]",
+    "tests/test_m14b4a2_od1.py::test_the_dns_server_is_the_only_unversioned_repository",
+]
+old = '''
+CHAOS_MESH_UNVERSIONED = ("ghcr.io/chaos-mesh/chaos-coredns",)
+'''
+new = '''
+CHAOS_MESH_UNVERSIONED = ("ghcr.io/chaos-mesh/chaos-coredns", "ghcr.io/chaos-mesh/other")
+'''
+
+[[mutant]]
+id = "M14PFX-7"
+source = "PLATFIX-1 Chaos Mesh version reader (0048 PLATFIX-1 amendment)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "chaos-coredns must carry a non-empty tag"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_an_empty_tag_through_the_parsers_carries_no_version_tag[chaos-coredns]",
+]
+old = '''
+        if not sep or not tag or "/" in tag or not repository.startswith(CHAOS_MESH_PREFIX):
+'''
+new = '''
+        if not sep or "/" in tag or not repository.startswith(CHAOS_MESH_PREFIX):
+'''
+
+[[mutant]]
+id = "M14PFX-8"
+source = "PLATFIX-1 Chaos Mesh version reader (0048 PLATFIX-1 amendment, clarification PLATFIX-1-C1)"
+target = "safeops/experiment/campaign/execution/production.py"
+guard = "chaos-coredns must carry an explicit version tag; a parser-completed :latest fails closed"
+kills = [
+    "tests/test_m14b4a2_od1.py::test_an_untagged_dns_server_through_the_parsers_is_refused",
+    "tests/test_m14b4a2_od1.py::test_a_dns_server_with_a_non_version_tag_through_the_parsers_is_refused[latest]",
+]
+old = '''
+        if repository in CHAOS_MESH_UNVERSIONED and (
+            _CHAOS_VERSION.fullmatch(tag[1:] if tag.startswith("v") else tag) is None
+        ):
+            raise LiveReadError("the running Chaos Mesh DNS server's tag is not a version")
+'''
+new = '''
+'''
