@@ -8,6 +8,8 @@ import hashlib
 import inspect
 import json
 import os
+import stat
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -17,6 +19,7 @@ from safeops.experiment.campaign import freeze as fz
 from safeops.experiment.campaign.manifest import parse_manifest
 from safeops.experiment.campaign.schedule import Role, schedule_sha256
 from safeops.experiment.campaign.state import load
+from safeops.experiment.source_tree import git_argv, reader_env
 
 PHASE_A = "ee54c947881bf4c67e647bfb76035f2792d0134a01736e34ba88734a4eda73dc"
 DO_NOTHING = "e924f9b88f3c6d834759c94c7fcc6f5a07e28adab50fed476dce193b24a02581"
@@ -479,10 +482,222 @@ def test_opening_never_writes_the_freeze(tmp_path) -> None:
     assert (w.campaign / "freeze.json").read_bytes() == w.freeze_raw
 
 
+# Owner ruling LOCKFIX-1 (decision 0051's LOCKFIX-1 amendment): the real lock's acceptable states.
+# Git runs fixed to the repository (source_tree.git_argv) with no system, global or XDG
+# configuration, no user-level excludes or attributes file (the default XDG git/ignore and
+# git/attributes, as source_tree.STATUS_ARGV neutralizes them), and without the inherited location
+# and configuration variables. The helper, its self-tests and the rolling test's neutral
+# disposable repository (tests/test_m14_repair_scope.py) all use NEUTRAL_GIT_OPTIONS and
+# neutral_git_env (LOCKFIX-1).
+_GIT_CONFIG_VARIABLES = (
+    "GIT_CONFIG",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_SYSTEM",
+)
+NEUTRAL_GIT_OPTIONS = (
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    f"core.excludesFile={os.devnull}",
+    "-c",
+    f"core.attributesFile={os.devnull}",
+)
+
+
+def neutral_git_env() -> dict[str, str]:
+    """This process's environment without the location and configuration variables, with no
+    system or global Git configuration and no system attributes."""
+    env = {k: v for k, v in reader_env().items() if k not in _GIT_CONFIG_VARIABLES}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_ATTR_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    return env
+
+
+def _neutral_git(repo: Path, *args: str) -> bytes | None:
+    argv = git_argv(repo, *NEUTRAL_GIT_OPTIONS, *args)
+    proc = subprocess.run(argv, capture_output=True, env=neutral_git_env(), timeout=60, check=False)
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def real_lock_problems(repo: Path) -> list[str]:
+    """Every reason the repository's own config/campaign-images.json is not acceptable: none when
+    it is absent from HEAD, the index and the working tree together (both Git reads succeed and
+    find no entry), or when it is a regular file tracked at HEAD, identical to HEAD's blob in the
+    index and byte for byte in the working tree, and accepted by the production lock parser. A
+    Git failure is a problem, never a pass. Read-only: it never creates, modifies or deletes the
+    lock."""
+    path = repo / fz.IMAGE_LOCK_PATH
+    if not os.path.lexists(path):
+        head = _neutral_git(repo, "ls-tree", "-z", "HEAD", "--", fz.IMAGE_LOCK_PATH)
+        index = _neutral_git(repo, "ls-files", "-z", "--stage", "--", fz.IMAGE_LOCK_PATH)
+        if head is None or index is None:
+            return ["Git could not read the lock at HEAD and in the index"]
+        problems = []
+        if head:
+            problems.append("the lock is tracked at HEAD but absent from the working tree")
+        if index:
+            problems.append("the lock is in the index but absent from the working tree")
+        return problems
+    if not stat.S_ISREG(os.lstat(path).st_mode):
+        return ["the lock is not a regular file"]
+    raw = path.read_bytes()
+    problems = []
+    try:
+        fz.parse_image_lock(raw)
+    except fz.FreezeError:
+        problems.append("the lock is not accepted by the production lock parser")
+    head = _neutral_git(repo, "ls-tree", "-z", "HEAD", "--", fz.IMAGE_LOCK_PATH)
+    index = _neutral_git(repo, "ls-files", "-z", "--stage", "--", fz.IMAGE_LOCK_PATH)
+    if not head or head.count(b"\0") != 1:
+        return [*problems, "the lock is not tracked at HEAD"]
+    mode, kind, blob = head.split(b"\t", 1)[0].decode().split(" ")
+    if (mode, kind) != ("100644", "blob"):
+        problems.append("the lock is not a regular blob at HEAD")
+    if index != f"{mode} {blob} 0\t{fz.IMAGE_LOCK_PATH}\0".encode():
+        problems.append("the lock in the index differs from HEAD")
+    if _neutral_git(repo, "cat-file", "blob", blob) != raw:
+        problems.append("the lock in the working tree differs from HEAD")
+    return problems
+
+
 def test_no_authoritative_freeze_is_in_the_repository() -> None:
     repo = Path(__file__).resolve().parent.parent
     assert not (repo / "data/campaign/m14/freeze.json").exists()
-    assert not (repo / fz.IMAGE_LOCK_PATH).exists()  # the lock is written at the freeze, later
+    # the lock is absent, or the image-lock commit's lock, unchanged and valid (LOCKFIX-1)
+    assert real_lock_problems(repo) == []
+
+
+# Self-tests of real_lock_problems (LOCKFIX-1, the review's NB-2), each in a throwaway repository
+# under tmp_path, through the helper's own neutralized Git.
+_OTHER_LOCK = lock_bytes(dict(list(IMAGES.items())[:2]))  # valid, and different from lock_bytes()
+
+
+def _lock_git(repo: Path, *args: str) -> bytes:
+    out = _neutral_git(repo, *args)
+    assert out is not None, args
+    return out
+
+
+def _lock_commit(repo: Path) -> None:
+    _lock_git(repo, "add", "-A")
+    _lock_git(repo, "-c", "user.name=t", "-c", "user.email=t@localhost", "-c",
+              "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "m")  # fmt: skip
+
+
+def _lock_absent(repo: Path, lock: Path) -> None:
+    pass
+
+
+def _lock_committed(repo: Path, lock: Path) -> None:
+    lock.write_bytes(lock_bytes())
+    _lock_commit(repo)
+
+
+def _lock_invalid(repo: Path, lock: Path) -> None:
+    lock.write_bytes(b"{}\n")
+    _lock_commit(repo)
+
+
+def _lock_untracked(repo: Path, lock: Path) -> None:
+    lock.write_bytes(lock_bytes())
+
+
+def _lock_worktree_modified(repo: Path, lock: Path) -> None:
+    _lock_committed(repo, lock)
+    lock.write_bytes(_OTHER_LOCK)
+
+
+def _lock_index_modified(repo: Path, lock: Path) -> None:
+    _lock_committed(repo, lock)
+    lock.write_bytes(_OTHER_LOCK)
+    _lock_git(repo, "add", "--", fz.IMAGE_LOCK_PATH)
+    lock.write_bytes(lock_bytes())  # the working tree equals HEAD again; only the index differs
+
+
+def _lock_executable(repo: Path, lock: Path) -> None:
+    lock.write_bytes(lock_bytes())  # valid, and unchanged in the index and the working tree
+    lock.chmod(0o755)
+    _lock_git(repo, "add", "--", fz.IMAGE_LOCK_PATH)
+    _lock_git(repo, "update-index", "--chmod=+x", "--", fz.IMAGE_LOCK_PATH)  # whatever filemode
+    _lock_commit(repo)
+    assert _lock_git(repo, "ls-tree", "HEAD", "--", fz.IMAGE_LOCK_PATH).startswith(b"100755 ")
+
+
+def _lock_symlinked(repo: Path, lock: Path) -> None:
+    _lock_committed(repo, lock)
+    target = repo.parent / "elsewhere.json"
+    target.write_bytes(lock_bytes())
+    lock.unlink()
+    lock.symlink_to(target)
+
+
+def _lock_deleted_from_worktree(repo: Path, lock: Path) -> None:
+    _lock_committed(repo, lock)
+    lock.unlink()
+
+
+def _lock_deletion_staged(repo: Path, lock: Path) -> None:
+    _lock_committed(repo, lock)
+    _lock_git(repo, "rm", "-q", "--", fz.IMAGE_LOCK_PATH)
+
+
+def _lock_index_only(repo: Path, lock: Path) -> None:
+    lock.write_bytes(lock_bytes())
+    _lock_git(repo, "add", "--", fz.IMAGE_LOCK_PATH)
+    lock.unlink()
+
+
+_AT_HEAD_ONLY = "the lock is tracked at HEAD but absent from the working tree"
+_IN_INDEX_ONLY = "the lock is in the index but absent from the working tree"
+
+
+@pytest.mark.parametrize(
+    ("make", "expected"),
+    [
+        (_lock_absent, []),
+        (_lock_committed, []),
+        (_lock_invalid, ["the lock is not accepted by the production lock parser"]),
+        (_lock_untracked, ["the lock is not tracked at HEAD"]),
+        (_lock_worktree_modified, ["the lock in the working tree differs from HEAD"]),
+        (_lock_index_modified, ["the lock in the index differs from HEAD"]),
+        (_lock_executable, ["the lock is not a regular blob at HEAD"]),
+        (_lock_symlinked, ["the lock is not a regular file"]),
+        (_lock_deleted_from_worktree, [_AT_HEAD_ONLY, _IN_INDEX_ONLY]),
+        (_lock_deletion_staged, [_AT_HEAD_ONLY]),
+        (_lock_index_only, [_IN_INDEX_ONLY]),
+    ],
+    ids=lambda v: v.__name__.removeprefix("_lock_") if callable(v) else None,
+)
+def test_real_lock_problems_in_a_throwaway_repository(tmp_path, make, expected) -> None:
+    repo = tmp_path / "r"
+    (repo / "config").mkdir(parents=True)
+    (repo / "README").write_bytes(b"base\n")
+    _lock_git(repo, "init", "-q", "-b", "main")
+    _lock_commit(repo)
+    lock = repo / fz.IMAGE_LOCK_PATH
+    make(repo, lock)
+
+    def state():
+        link = os.readlink(lock) if lock.is_symlink() else None
+        raw = lock.read_bytes() if os.path.lexists(lock) and link is None else None
+        return link, raw, _lock_git(repo, "ls-files", "-z", "--stage")
+
+    before = state()
+    assert real_lock_problems(repo) == expected
+    assert state() == before  # read-only: the lock and the index are left as they were
+
+
+@pytest.mark.parametrize(("present", "expected"), [
+    (False, ["Git could not read the lock at HEAD and in the index"]),
+    (True, ["the lock is not tracked at HEAD"]),
+])  # fmt: skip
+def test_real_lock_problems_when_git_fails(tmp_path, present, expected) -> None:
+    root = tmp_path / "not-a-repository"
+    (root / "config").mkdir(parents=True)
+    if present:
+        (root / fz.IMAGE_LOCK_PATH).write_bytes(lock_bytes())
+    assert _neutral_git(root, "ls-tree", "-z", "HEAD") is None  # Git itself fails here
+    assert real_lock_problems(root) == expected
 
 
 @pytest.mark.parametrize(

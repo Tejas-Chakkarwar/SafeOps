@@ -3,11 +3,13 @@ OQ-17 and OQ-20 above all; it does not amend Decision 0047):
 
 - the repair inventory, exactly the owner-approved paths, held as data, with the frozen classifier's
   expectation for each (0047 §18-16);
-- the rolling protected-surface test over the first-parent chain 4d5a778..HEAD plus the working
-  tree (re-baselined by owner ruling CI-FIX-1, decision 0051's CI-FIX-1 amendment): one CI-fix
-  commit with exactly the CI-fix paths, then at most the three later commits in the order
-  Revision 6, CLAUDE.md, image lock (OQ-17 (a), (b)), and nothing after the image-lock commit,
-  whatever it contains (OQ-17 (e));
+- the rolling protected-surface test over the first-parent chain c2dcfae..HEAD plus the working
+  tree (re-baselined by owner ruling LOCKFIX-1, decision 0051's LOCKFIX-1 amendment): one
+  LOCKFIX-1 commit with exactly the LOCKFIX-1 paths, then at most the image-lock commit
+  (OQ-17 (a), (b)), and nothing after the image-lock commit, whatever it contains (OQ-17 (e));
+- the closed chain 4d5a778..c2dcfae (CI-FIX-1's rolling rule, now closed: the CI-fix commit, the
+  Revision-6 commit and the CLAUDE.md commit, each pinned to its parent and its exact paths;
+  LOCKFIX-1);
 - the closed pin of the repair commit (9cc37b4..4d5a778: exactly the 33 repair paths; CI-FIX-1);
 - the closed pin of Decision 0050's own commit (ffe2b7f..9cc37b4; MF-3);
 - Gate v1 pinned by blob identity to 90c6e9d (0047 §1, §18), with the import closure re-derived;
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -27,6 +30,7 @@ from pathlib import Path
 
 import m14b4b_pin
 import pytest
+from test_m14b2_freeze import NEUTRAL_GIT_OPTIONS, neutral_git_env
 
 from safeops.experiment.qualification import invalidation as V
 from safeops.experiment.qualification.protocol import FAMILY_ORDER
@@ -34,7 +38,10 @@ from safeops.experiment.qualification.protocol import FAMILY_ORDER
 REPO = Path(__file__).resolve().parent.parent
 REPAIR_BASE = "9cc37b4ce5f42e80f8398419409762db16625bba"  # Decision 0050: the repair's parent
 REPAIR_COMMIT = "4d5a7781929dbe83e2ee31d27ea1e453c590e1d0"  # the one repair commit (decision 0051)
-BASE = REPAIR_COMMIT  # owner ruling CI-FIX-1: the rolling test's baseline
+CI_FIX_COMMIT = "2850aec0a20dc0602fc385703379635257afdee4"  # CI-FIX-1's one commit
+REVISION_6_COMMIT = "72f260550cf72d07cdbaa0e72fac7db5cd6bd97c"  # Revision 6 [allow-design-change]
+CLAUDE_MD_COMMIT = "c2dcfaeb96210331da561e0f22ea537e13882210"  # CLAUDE.md before the live steps
+BASE = CLAUDE_MD_COMMIT  # owner ruling LOCKFIX-1: the rolling test's baseline (CI-FIX-1's: 4d5a778)
 FFE2B7F = m14b4b_pin.B4B_CLOSURE  # M14B-4b closed
 DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
 DECISION_0051 = "docs/decisions/0051-m14-prefreeze-repair.md"
@@ -86,6 +93,17 @@ CI_FIX_PATHS: tuple[tuple[str, str], ...] = (
     ("M", DECISION_0051),
     ("M", "tests/test_m14_repair_git_preflight.py"),
     ("M", "tests/test_m14_repair_scope.py"),
+)
+
+# --- the LOCKFIX-1 follow-up (owner ruling LOCKFIX-1; decision 0051's LOCKFIX-1 amendment) -------
+# The one test-only commit after the CLAUDE.md commit, so that the image-lock commit passes
+# `make test` (runbook refresh B-1); exactly these paths.
+LOCKFIX_PATHS: tuple[tuple[str, str], ...] = (
+    ("M", DECISION_0051),
+    ("M", "tests/test_m14_repair_scope.py"),
+    ("M", "tests/test_m14b2_freeze.py"),
+    ("M", "tests/test_m14b3b1_integration.py"),
+    ("M", "tests/test_m14b3b1_rebuild.py"),
 )
 
 # The frozen classifier's expectation for every approved path (0047 §18-16). cli.py is
@@ -150,6 +168,7 @@ DESIGN = "docs/safeops-design.md"
 LOCK = "config/campaign-images.json"
 REVISION_5_1_DESIGN_BLOB = "63dfe5ea93e943aa87e13f5444c5f9c637f3e812"  # final_freeze's constant
 TEMPLATES = ("revision-6", "claude-md", "image-lock")  # OQ-17 (a): exactly this order, one each
+LOCKFIX_START = 2  # LOCKFIX-1: after the LOCKFIX-1 commit, only TEMPLATES[2:] (the image lock)
 
 
 @dataclass(frozen=True)
@@ -178,28 +197,36 @@ def template_of(change: Change) -> str | None:
 
 
 def rolling_problems(
-    first: tuple[tuple[str, str], ...], commits: list[Change], pending: Change | None
+    first: tuple[tuple[str, str], ...],
+    commits: list[Change],
+    pending: Change | None,
+    start: int = 0,
 ) -> list[str]:
-    """Every violation of the allowlist, as a pure function of the history after BASE. `first` is
-    the first commit's exact (status, path) set (since CI-FIX-1, the CI-fix commit's). `commits`
-    are BASE's first-parent descendants, oldest first; `pending` is the working-tree change against
-    HEAD (against BASE while there is no commit), None when there is none."""
+    """Every violation of the allowlist, as a pure function of the history after a baseline.
+    `first` is the first commit's exact (status, path) set; the later commits must then be
+    TEMPLATES from index `start` on, in order, and nothing may follow the image-lock commit.
+    CI-FIX-1's rule (after 4d5a778: the CI-fix commit, then TEMPLATES from 0) still holds on the
+    closed chain 4d5a778..c2dcfae; LOCKFIX-1's rule (after BASE: the LOCKFIX-1 commit, then
+    TEMPLATES from LOCKFIX_START) holds on BASE..HEAD. `commits` are the baseline's first-parent
+    descendants, oldest first; `pending` is the working-tree change against HEAD (against the
+    baseline while there is no commit), None when there is none."""
     expected = tuple(sorted(first, key=lambda sp: sp[1]))
     if not commits:
         if pending is None or pending.paths != expected:
-            return ["the uncommitted candidate is not exactly the CI-fix paths"]
+            return ["the uncommitted candidate is not exactly the first commit's paths"]
         return []
     problems = []
     if commits[0].paths != expected:
-        problems.append(f"commit 1 after {BASE[:7]} does not change exactly the CI-fix paths")
+        problems.append("commit 1 after the baseline does not change exactly the first paths")
     later = commits[1:]
-    for i, change in enumerate(later):
+    for i, change in enumerate(later, start):
+        n = i - start + 2
         if i >= len(TEMPLATES):
-            problems.append(f"commit {i + 2} after {BASE[:7]} follows the image-lock commit")
+            problems.append(f"commit {n} after the baseline follows the image-lock commit")
         elif template_of(change) != TEMPLATES[i]:
-            problems.append(f"commit {i + 2} after {BASE[:7]} is not the {TEMPLATES[i]} commit")
+            problems.append(f"commit {n} after the baseline is not the {TEMPLATES[i]} commit")
     if pending is not None:
-        i = len(later)
+        i = start + len(later)
         if i >= len(TEMPLATES):
             problems.append("a working-tree change follows the image-lock commit")
         elif template_of(pending) != TEMPLATES[i]:
@@ -230,30 +257,36 @@ def _lock_valid(raw: bytes) -> bool:
     return True
 
 
+def commit_change(repo: Path, c: str) -> Change:
+    """The committed change `c` (against its first parent), as the rolling rule reads it."""
+    paths = _name_status(
+        _git("diff-tree", "--no-commit-id", "-r", "--no-renames", "--name-status", c, repo=repo)
+    )
+    names = {p for _, p in paths}
+    return Change(
+        paths=paths,
+        message=_git("log", "-1", "--format=%B", c, repo=repo),
+        design_blob=_git("rev-parse", f"{c}:{DESIGN}", repo=repo).strip()
+        if DESIGN in names
+        else None,
+        lock_valid=_lock_valid(_git("show", f"{c}:{LOCK}", repo=repo).encode())
+        if (("A", LOCK) in paths)
+        else None,
+    )
+
+
+def first_parent_chain(repo: Path, base: str, head: str) -> list[str]:
+    """The commits of base..head on the first-parent chain, oldest first."""
+    return _git("rev-list", "--reverse", "--first-parent", f"{base}..{head}", repo=repo).split()
+
+
 def collect(repo: Path, base: str) -> tuple[list[Change], Change | None, list[str]]:
     """The commits after `base` (first parent, oldest first), the pending working-tree change, and
     the merge commits (which are refused outright)."""
     m14b4b_pin.require_commit(repo, base)
     _git("merge-base", "--is-ancestor", base, "HEAD", repo=repo)
     merges = _git("rev-list", "--min-parents=2", f"{base}..HEAD", repo=repo).split()
-    commits = []
-    for c in _git("rev-list", "--reverse", "--first-parent", f"{base}..HEAD", repo=repo).split():
-        paths = _name_status(
-            _git("diff-tree", "--no-commit-id", "-r", "--no-renames", "--name-status", c, repo=repo)
-        )
-        names = {p for _, p in paths}
-        commits.append(
-            Change(
-                paths=paths,
-                message=_git("log", "-1", "--format=%B", c, repo=repo),
-                design_blob=_git("rev-parse", f"{c}:{DESIGN}", repo=repo).strip()
-                if DESIGN in names
-                else None,
-                lock_valid=_lock_valid(_git("show", f"{c}:{LOCK}", repo=repo).encode())
-                if (("A", LOCK) in paths)
-                else None,
-            )
-        )
+    commits = [commit_change(repo, c) for c in first_parent_chain(repo, base, "HEAD")]
     against = "HEAD" if commits else base
     rows = _name_status(_git("diff", "--name-status", "--no-renames", against, repo=repo))
     untracked = _git("ls-files", "--others", "--exclude-standard", "-z", repo=repo)
@@ -275,10 +308,26 @@ def collect(repo: Path, base: str) -> tuple[list[Change], Change | None, list[st
     return commits, pending, merges
 
 
-def test_the_history_after_4d5a778_is_the_ci_fix_then_the_allowlisted_commits() -> None:
+def test_the_history_after_c2dcfae_is_lockfix_1_then_at_most_the_image_lock_commit() -> None:
     commits, pending, merges = collect(REPO, BASE)
     assert merges == []
-    assert rolling_problems(CI_FIX_PATHS, commits, pending) == []
+    assert rolling_problems(LOCKFIX_PATHS, commits, pending, LOCKFIX_START) == []
+
+
+def test_the_lockfix_paths_are_the_owner_rulings() -> None:
+    """LOCKFIX-1 allows exactly these five paths: the three tests' lock assertions, this test and
+    decision 0051's amendment."""
+    assert [p for _, p in LOCKFIX_PATHS] == sorted(
+        (
+            "docs/decisions/0051-m14-prefreeze-repair.md",
+            "tests/test_m14_repair_scope.py",
+            "tests/test_m14b2_freeze.py",
+            "tests/test_m14b3b1_integration.py",
+            "tests/test_m14b3b1_rebuild.py",
+        )
+    )
+    assert {s for s, _ in LOCKFIX_PATHS} == {"M"}
+    assert TEMPLATES[LOCKFIX_START:] == ("image-lock",)
 
 
 def test_the_ci_fix_paths_are_the_owner_rulings() -> None:
@@ -322,6 +371,29 @@ def closed_commit_problems(
 def test_the_repair_commit_changed_exactly_the_33_repair_paths() -> None:
     assert len(REPAIR_PATHS) == 33
     assert closed_commit_problems(REPO, REPAIR_BASE, REPAIR_COMMIT, REPAIR_PATHS) == []
+
+
+# --- the closed chain 4d5a778..c2dcfae (owner ruling LOCKFIX-1) ----------------------------------
+
+CLOSED_CHAIN = (  # (parent, commit, exact paths): CI-FIX-1's rolling rule, now closed
+    (REPAIR_COMMIT, CI_FIX_COMMIT, CI_FIX_PATHS),
+    (CI_FIX_COMMIT, REVISION_6_COMMIT, (("M", DESIGN),)),
+    (REVISION_6_COMMIT, CLAUDE_MD_COMMIT, (("M", "CLAUDE.md"),)),
+)
+
+
+@pytest.mark.parametrize(("parent", "commit", "expected"), CLOSED_CHAIN)
+def test_each_closed_chain_commit_changed_exactly_its_paths(parent, commit, expected) -> None:
+    assert closed_commit_problems(REPO, parent, commit, expected) == []
+
+
+def test_the_closed_chain_is_the_ci_fix_then_revision_6_and_claude_md_under_ci_fix_1() -> None:
+    m14b4b_pin.require_commit(REPO, BASE)
+    assert first_parent_chain(REPO, REPAIR_COMMIT, BASE) == [c for _, c, _ in CLOSED_CHAIN]
+    assert _git("rev-list", "--min-parents=2", f"{REPAIR_COMMIT}..{BASE}").split() == []
+    changes = [commit_change(REPO, c) for _, c, _ in CLOSED_CHAIN]
+    assert [template_of(c) for c in changes[1:]] == ["revision-6", "claude-md"]
+    assert rolling_problems(CI_FIX_PATHS, changes, None) == []
 
 
 # --- self-tests of the pure rolling function (killed mutants M14R-7 to M14R-11) -------------------
@@ -468,8 +540,7 @@ def _commit(repo: Path, message: str, *args: str) -> None:
          "commit", "-q", "--allow-empty", "-m", message, repo=repo)  # fmt: skip
 
 
-@pytest.fixture
-def disposable(tmp_path) -> tuple[Path, str]:
+def _disposable_repo(tmp_path: Path) -> tuple[Path, str]:
     repo = tmp_path / "r"
     repo.mkdir()
     _git("init", "-q", "-b", "main", repo=repo)
@@ -480,6 +551,35 @@ def disposable(tmp_path) -> tuple[Path, str]:
     _git("add", "-A", repo=repo)
     _commit(repo, "base")
     return repo, _git("rev-parse", "HEAD", repo=repo).strip()
+
+
+@pytest.fixture
+def disposable(tmp_path) -> tuple[Path, str]:
+    return _disposable_repo(tmp_path)
+
+
+@pytest.fixture
+def neutral_disposable(tmp_path, monkeypatch) -> tuple[Path, str]:
+    """`disposable` with the lock helper's neutral Git (tests/test_m14b2_freeze.py) while the test
+    runs: every `_git` command (the fixture's, `_commit`'s and `collect`'s) and every
+    `m14b4b_pin.require_commit` `cat-file -e` (through `collect`) take its options, and every Git
+    process its environment: no system, global or XDG Git configuration, no user-level excludes or
+    attributes file, and without the inherited location and configuration variables (LOCKFIX-1;
+    issue #12's pattern is not repeated). Outside the test both are as before."""
+    env = neutral_git_env()
+    for name in set(os.environ) - set(env):
+        monkeypatch.delenv(name)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    plain = _git
+    monkeypatch.setitem(
+        globals(), "_git", lambda *args, repo=REPO: plain(*NEUTRAL_GIT_OPTIONS, *args, repo=repo)
+    )
+    pin_git = m14b4b_pin._git
+    monkeypatch.setattr(
+        m14b4b_pin, "_git", lambda repo, *args: pin_git(repo, *NEUTRAL_GIT_OPTIONS, *args)
+    )
+    return _disposable_repo(tmp_path)
 
 
 def test_the_plumbing_reads_the_allowed_sequence_and_refuses_what_follows(disposable) -> None:
@@ -514,8 +614,102 @@ def test_the_plumbing_reads_the_allowed_sequence_and_refuses_what_follows(dispos
     _commit(repo, "an empty commit after the lock")
     commits, pending, _ = collect(repo, base)
     assert rolling_problems(REPAIR, commits, pending) == [
-        f"commit 5 after {BASE[:7]} follows the image-lock commit"
+        "commit 5 after the baseline follows the image-lock commit"
     ]
+
+
+# --- LOCKFIX-1's rule: the LOCKFIX-1 commit, then at most the image-lock commit -----------------
+
+LOCKFIXC = Change(REPAIR, message="test: LOCKFIX-1\n")
+
+
+def _lockfix(commits, pending=None) -> list[str]:
+    return rolling_problems(REPAIR, commits, pending, LOCKFIX_START)
+
+
+@pytest.mark.parametrize("commits", [[LOCKFIXC], [LOCKFIXC, LOCKC]])
+def test_lockfix_1_allows_its_commit_then_the_image_lock_commit(commits) -> None:
+    assert _lockfix(commits) == []
+
+
+@pytest.mark.parametrize(
+    ("commits", "pending"),
+    [([], Change(REPAIR)), ([LOCKFIXC], Change((("A", LOCK),), lock_valid=True))],
+)
+def test_lockfix_1_allows_one_pending_change_matching_the_next_step(commits, pending) -> None:
+    assert _lockfix(commits, pending) == []
+
+
+LOCKFIX_FORBIDDEN = {
+    "no-commit-and-nothing-pending": ([], None),
+    "lockfix-extra-path": ([Change(REPAIR + (("M", "c.py"),))], None),
+    "lockfix-missing-path": ([Change(REPAIR[:1])], None),
+    "lockfix-wrong-status": ([Change((("M", "a.py"), ("M", "b.py")))], None),
+    "lockfix-with-the-lock": ([Change(REPAIR + (("A", LOCK),), lock_valid=True)], None),
+    "lock-before-lockfix": ([LOCKC], None),
+    "revision-6-between": ([LOCKFIXC, REV6, LOCKC], None),
+    "claude-md-between": ([LOCKFIXC, CLAUDE, LOCKC], None),
+    "a-decision-between": ([LOCKFIXC, PA, LOCKC], None),
+    "a-test-fix-between": ([LOCKFIXC, Change((("M", "tests/test_x.py"),)), LOCKC], None),
+    "empty-commit-between": ([LOCKFIXC, Change(()), LOCKC], None),
+    "lockfix-twice": ([LOCKFIXC, LOCKFIXC], None),
+    "lock-modified": ([LOCKFIXC, Change((("M", LOCK),), lock_valid=True)], None),
+    "lock-invalid": ([LOCKFIXC, Change((("A", LOCK),), lock_valid=False)], None),
+    "lock-with-extra-path": (
+        [LOCKFIXC, Change((("A", LOCK), ("M", "README.md")), lock_valid=True)],
+        None,
+    ),
+    "pending-revision-6": ([LOCKFIXC], Change((("M", DESIGN),), None, "1" * 40)),
+    "pending-claude-md": ([LOCKFIXC], Change((("M", "CLAUDE.md"),))),
+    "pending-invalid-lock": ([LOCKFIXC], Change((("A", LOCK),), lock_valid=False)),
+    "pending-lock-with-extra-path": (
+        [LOCKFIXC],
+        Change((("A", LOCK), ("M", "x.py")), lock_valid=True),
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(LOCKFIX_FORBIDDEN))
+def test_lockfix_1_refuses_every_other_history(name) -> None:
+    assert _lockfix(*LOCKFIX_FORBIDDEN[name]), name
+
+
+@pytest.mark.parametrize("name", sorted(AFTER_LOCK))
+def test_lockfix_1_refuses_any_commit_after_the_image_lock_commit(name) -> None:
+    done = [LOCKFIXC, LOCKC]
+    assert _lockfix([*done, AFTER_LOCK[name]]), name
+    pending = Change(AFTER_LOCK[name].paths, None, "1" * 40, True)
+    if pending.paths:
+        assert _lockfix(done, pending), name
+
+
+def test_the_plumbing_reads_lockfix_1_then_the_lock_and_refuses_what_follows(
+    neutral_disposable,
+) -> None:
+    repo, base = neutral_disposable
+    (repo / "a.py").write_text("changed\n")
+    (repo / "b.py").write_text("new\n")
+    commits, pending, _ = collect(repo, base)
+    assert not commits and _lockfix(commits, pending) == []  # the pending LOCKFIX-1 candidate
+    _git("add", "-A", repo=repo)
+    _commit(repo, "test: LOCKFIX-1")
+    (repo / LOCK).write_bytes(_lock_bytes())
+    commits, pending, _ = collect(repo, base)
+    assert pending.lock_valid is True and _lockfix(commits, pending) == []
+    _git("add", "-A", repo=repo)
+    _commit(repo, "config: the campaign image lock")
+    commits, pending, merges = collect(repo, base)
+    assert len(commits) == 2 and pending is None and merges == []
+    assert _lockfix(commits, pending) == []
+    _commit(repo, "an empty commit after the lock")
+    commits, _, _ = collect(repo, base)
+    assert _lockfix(commits, None) == ["commit 3 after the baseline follows the image-lock commit"]
+    _git("reset", "-q", "--hard", "HEAD~2", repo=repo)
+    (repo / "CLAUDE.md").write_text("between\n")
+    _git("add", "-A", repo=repo)
+    _commit(repo, "docs: a commit between LOCKFIX-1 and the lock")
+    commits, _, _ = collect(repo, base)
+    assert _lockfix(commits, None) == ["commit 2 after the baseline is not the image-lock commit"]
 
 
 def test_the_plumbing_reports_a_merge_commit(disposable) -> None:

@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 from m14b2_fakes import D1, IMAGES, credentials, lock_bytes
 from m14b3b1_fakes import Crash, CWorld, FakeBackend, clock_from, crash_at, ids, lock_file
+from test_m14b2_freeze import real_lock_problems
 
 from safeops.experiment.campaign import rebuild as rb
 from safeops.experiment.campaign.execution import rebuild as xr
@@ -683,7 +684,8 @@ def test_ordinary_quarantine_needs_no_campaign_lock(tmp_path, monkeypatch) -> No
     from safeops.cluster import load_cluster_config
     from safeops.environment import manager
 
-    assert not (REPO / "config/campaign-images.json").exists()
+    # absent, or the image-lock commit's lock, unchanged and valid (LOCKFIX-1)
+    assert real_lock_problems(REPO) == []
     monkeypatch.setattr(
         manager, "_run", lambda args, **kw: subprocess.CompletedProcess(args, 0, None, "")
     )

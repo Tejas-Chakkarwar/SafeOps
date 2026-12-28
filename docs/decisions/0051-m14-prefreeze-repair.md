@@ -488,3 +488,122 @@ printed`, so `M14R-85` is in §4's table. The paragraph is left as it was; this 
 
 Per the ruling, the repair pass counts as closed only when exact-SHA CI on this follow-up commit passes, with the history
 pins run unskipped and the 250-unit duration printed.
+
+## Amendment, 2026-12-28: owner ruling LOCKFIX-1 (the image-lock commit and the suite's lock assertions)
+
+**Status:** Recorded (2026-12-28) in the one test-only follow-up commit after the CLAUDE.md commit
+`c2dcfaeb96210331da561e0f22ea537e13882210`, before HIST-3. **It does not amend Decision 0047.** The text above this
+amendment, the CI-FIX-1 amendment included, is unchanged. No production file, configuration file, Gate-v1 dependency,
+`CLAUDE.md` or design text changes: Gate v1 stays byte-identical to `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`, and
+every file outside the five paths of B.4 stays byte-identical to `c2dcfae`.
+
+### B.1 The ruling, word for word
+
+Source: `~/SafeOps-backups/m14-lockfix-prompt/M14-LOCKFIX-PROMPT.md`, SHA-256
+`386119d64cdf6ff17d81b5f908be218cb6fdff9748d3a7bf1a2f2add76cbc7d4` (10043 bytes), §1. It is quoted from its recorded
+file, `~/SafeOps-backups/m14-lockfix/s00/owner-ruling-lockfix-1.md` (2416 bytes, SHA-256
+`ff5d280dfd829f67c499026ac990c0fafcdc05a5f5229b59ff676c7006f021b7`), section "Ruling text shown (verbatim)". The owner
+approved it without change on 2026-12-28 ("I approve owner ruling LOCKFIX-1 exactly as written.", recorded in the same
+file).
+
+> Owner ruling LOCKFIX-1 (2026-12-28). This does not amend Decision 0047.
+>
+> 1. B-1 (runbook refresh, 40-findings.md). I authorize one test-only follow-up commit after c2dcfaeb96210331da561e0f22ea537e13882210, before HIST-3, so that the image-lock commit can pass make test and exact-SHA CI. It may change only: (a) the three assertions that the real config/campaign-images.json is absent (tests/test_m14b2_freeze.py, tests/test_m14b3b1_rebuild.py, tests/test_m14b3b1_integration.py), so that they accept the lock when it is absent, or present, tracked in Git, unchanged from HEAD and valid under the production lock parser, and never let a test create, modify or delete it; (b) tests/test_m14_repair_scope.py, re-baselined to this commit, so that the only commit allowed after it is the image-lock template commit, and every commit after the image-lock commit still fails; (c) one amendment appended to decision 0051 that records this ruling word for word. No production file, configuration file, Gate-v1 dependency, CLAUDE.md or design text changes. The full suite must also pass in a clone with a synthetic valid lock committed. The commit is reviewed independently before it is pushed, and needs green exact-SHA CI.
+> 2. OD-2 (stale operation lock). A leftover .campaign-operation.lock or .qualification-operation.lock is a mutex, not evidence. After a crash, I may remove it by hand only after confirming that no SafeOps or campaign process is running, and I record that removal word for word (time, path, process check) in the evidence folder of the session that resumes. Nothing else under data/campaign/ or data/qualification/ is ever edited, moved or deleted by hand.
+> 3. N-8 (archives). After the freeze, after the qualification and after replay, I keep a verified gzip archive of data/campaign/m14/ and data/qualification/m14/ with its size and SHA-256, locally and in an off-laptop copy, as in M11C and M11D.
+
+Items 2 and 3 are operating rulings for the live steps; they change no file.
+
+### B.2 The cause (B-1)
+
+The runbook refresh at `c2dcfae` (`~/SafeOps-backups/m14-runbook-refresh/40-findings.md`, finding B-1) found three
+offline tests that assert the real repository has no `config/campaign-images.json`:
+`tests/test_m14b2_freeze.py::test_no_authoritative_freeze_is_in_the_repository`,
+`tests/test_m14b3b1_rebuild.py::test_ordinary_quarantine_needs_no_campaign_lock` and the last assertion of
+`tests/test_m14b3b1_integration.py::test_the_whole_b3b1_authority_flow`. The image-lock commit (step 4 of the remaining
+sequence; OQ-17 (b): exactly `A config/campaign-images.json`) would make all three fail in a fresh clone and in exact-SHA
+CI, and the rolling test allowed no commit to fix them, before the lock commit or after it (OQ-17 (e)). The pre-freeze
+assumption of those three assertions was stale. The freeze tool, admission and the campaign code are unaffected.
+
+### B.3 The assertions (ruling item 1 (a))
+
+One shared test helper, `real_lock_problems(repo)` in `tests/test_m14b2_freeze.py`, returns every reason the
+repository's own lock is unacceptable. It returns none when the lock is absent from `HEAD`, the index and the working
+tree together, or when it is a regular file that is tracked at `HEAD` as a `100644` blob, whose index entry is that blob
+at stage 0, whose working-tree bytes equal that blob byte for byte, and which
+`safeops.experiment.campaign.freeze.parse_image_lock` accepts. When the working-tree path does not exist, it reads
+`HEAD` (`ls-tree`) and the index (`ls-files --stage`) through the same Git read, and returns none only if both reads
+succeed and find no entry: a lock tracked at `HEAD` but missing from the working tree, the same deletion staged, and a
+lock present only in the index each yield a problem, and a Git failure is a problem, never a pass. A symlink, an
+untracked lock, a staged or unstaged modification, or a lock the parser rejects each yields a problem. The helper only
+reads: no test creates, modifies or deletes the real lock. Its Git reads go through
+`safeops.experiment.source_tree.git_argv` (the repository fixed by `--git-dir` and `--work-tree`, `--no-optional-locks`)
+with `-c core.fsmonitor=false -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null` (the platform null
+device, as in `source_tree.STATUS_ARGV`), and an environment that is `source_tree.reader_env()` (the seven location
+variables removed) without `GIT_CONFIG`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS` and `GIT_CONFIG_SYSTEM`, plus
+`GIT_CONFIG_NOSYSTEM=1`, `GIT_ATTR_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL=/dev/null`, so no system, global or XDG
+configuration and no user-level excludes or attributes file (the default XDG `git/ignore` and `git/attributes`) is read
+(issue #12's pattern is not repeated). The lock bytes are compared with `git cat-file blob`, which applies no filter.
+Self-tests beside it, each in a throwaway Git repository under `tmp_path` with every Git command (`init`, `add`, `rm`,
+`update-index`, `commit` and the reads) through the same Git invocation, cover the absent lock, a committed unchanged
+valid lock, an invalid, untracked, working-tree-modified, index-modified or symlinked lock, a valid lock committed with
+mode `100755`, a lock deleted from the working tree, its deletion staged, a lock present only in the index, and a Git
+failure, each with its intended reason.
+
+Each of the three assertions now asserts `real_lock_problems(<repository root>) == []`. Every other assertion in the
+three tests is unchanged, `data/campaign/m14/freeze.json` absent included. The integration test's flow forbids any
+subprocess (`no_processes`); after its last flow assertion it lifts only that guard, restoring exactly the
+`subprocess.run` and `subprocess.Popen` it patched (its own `MonkeyPatch`), for the helper's read-only Git read. The
+flow itself still runs with no subprocess, and the conftest provider and cluster guards and the environment stay as they
+were.
+
+### B.4 The re-baseline of the rolling test (ruling item 1 (b))
+
+`tests/test_m14_repair_scope.py`, in CI-FIX-1's form:
+- `BASE` moves to `c2dcfaeb96210331da561e0f22ea537e13882210`. The first commit after it, and while it is uncommitted
+  the working-tree change against it, must change exactly this follow-up's paths, each status M:
+  `docs/decisions/0051-m14-prefreeze-repair.md`, `tests/test_m14_repair_scope.py`, `tests/test_m14b2_freeze.py`,
+  `tests/test_m14b3b1_integration.py` and `tests/test_m14b3b1_rebuild.py`. After it, the only commit allowed is the
+  image-lock template commit (exactly `A config/campaign-images.json`, valid under the lock grammar), and every commit
+  after the image-lock commit fails, whatever it contains (OQ-17 (e), unchanged).
+- The pure rolling function takes the template index it starts from: CI-FIX-1's rule is the CI-fix commit, then the
+  templates from Revision 6; LOCKFIX-1's rule is the LOCKFIX-1 commit, then the templates from the image lock. The
+  template definitions and their order (OQ-17 (a), (b)) are unchanged.
+- The commits already made stay accounted for. A closed chain fixes `4d5a778..c2dcfae` to exactly `2850aec` (CI-FIX-1:
+  exactly its three paths), `72f2605` (exactly `M docs/safeops-design.md`, the Revision-6 template, marker included) and
+  `c2dcfae` (exactly `M CLAUDE.md`), each with its predecessor as its only parent and with no merge, and checks it under
+  CI-FIX-1's rule. The closed pins of the repair commit (`9cc37b4..4d5a778`) and of Decision 0050's commit
+  (`ffe2b7f..9cc37b4`), the component and class-member pins, and the Gate-v1 blob pin are unchanged; the no-merge check
+  now runs from `3a890ec` to `c2dcfae`.
+- Self-tests of LOCKFIX-1's rule cover the allowed sequences, every commit between the LOCKFIX-1 commit and the lock
+  (Revision-6, CLAUDE.md, decision, test-fix and empty commits), a second path in the LOCKFIX-1 commit, an invalid,
+  modified or widened lock, and every commit after the lock; a disposable-repository test reads the same through the
+  real Git plumbing with the lock helper's neutral Git: every Git command it runs (the fixture's, the test's,
+  `collect`'s and `m14b4b_pin.require_commit`'s `cat-file -e`) takes the helper's options and its environment, so no
+  system, global or XDG Git configuration, no user-level excludes or attributes file, and no inherited location or
+  configuration variable is read. The pins stay unskipped in CI
+  (`fetch-depth: 0`; `m14b4b_pin.require_commit`).
+- `scripts/mutants.toml` is unchanged. The `old` text of every mutant of the scope test (`M14R-7` to `M14R-12`) still
+  occurs exactly once, and each kill node still exists and still runs CI-FIX-1's rule, which the closed chain still
+  applies.
+
+The CI-FIX-1 amendment's A.4 (the rolling test's `BASE` at `4d5a778`, the first commit after it the CI-fix commit) is
+superseded by this re-baseline; its account of the templates, of every commit after the image-lock commit and of the
+closed repair pin still holds.
+
+### B.5 The files changed
+
+Exactly the five paths of B.4. The commit is test-only: the frozen classifier classifies each changed path as code
+M11C never exercised, invalidating no C1–C4 family.
+
+### B.6 The CLAUDE.md sequence
+
+`CLAUDE.md`'s "Next, in order" list does not show this commit: it puts the image-lock commit directly after the
+CLAUDE.md commit and calls it the last commit the rolling test allows. On that point it is superseded by this
+amendment: the LOCKFIX-1 commit comes after the CLAUDE.md commit and before HIST-3, and the image-lock commit is still
+the last commit the rolling test allows. `CLAUDE.md` is not changed (ruling item 1).
+
+### B.7 Conditions
+
+Per the ruling, the full suite must also pass in a clone with a synthetic valid lock committed; the commit is reviewed
+independently before it is pushed, and needs green exact-SHA CI.

@@ -19,6 +19,7 @@ from m14b1_fakes import COMMIT, INSTANCE
 from m14b2_fakes import IMAGES, NOW, AnchoredLog, credentials
 from m14b3a_fakes import QWorld
 from m14b3b1_fakes import C6, EXPIRED, Crash, FakeBackend, clock_from, crash_at, ids
+from test_m14b2_freeze import real_lock_problems
 
 from safeops.experiment.campaign import admission as ad
 from safeops.experiment.campaign import opening as op
@@ -110,12 +111,17 @@ class _World:
 
 
 @pytest.fixture
-def no_processes(monkeypatch):
+def no_processes():
+    """Refuses `subprocess.run` and `subprocess.Popen`; yields the lift, which restores exactly
+    those two (its own MonkeyPatch: conftest's guards and the environment are left as they are)."""
+
     def refuse(*a, **k):
         raise AssertionError("no subprocess may start in the offline B3b-1 flow")
 
-    monkeypatch.setattr(subprocess, "run", refuse)
-    monkeypatch.setattr(subprocess, "Popen", refuse)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(subprocess, "run", refuse)
+        mp.setattr(subprocess, "Popen", refuse)
+        yield mp.undo
 
 
 def test_the_whole_b3b1_authority_flow(tmp_path, no_processes) -> None:
@@ -209,5 +215,9 @@ def test_the_whole_b3b1_authority_flow(tmp_path, no_processes) -> None:
     assert kinds.count(EventKind.CAMPAIGN_OPENED.value) == 1
     assert EventKind.CAMPAIGN_CLOSED.value not in kinds
 
-    # ordinary, non-campaign bootstrap is untouched by any of this
-    assert not (REPO / "config/campaign-images.json").exists()
+    # ordinary, non-campaign bootstrap is untouched by any of this: the real lock is absent, or
+    # the image-lock commit's lock, unchanged and valid (LOCKFIX-1). The flow is over, so its
+    # no-subprocess guard (only that guard) is lifted for that read-only Git read of the real
+    # repository.
+    no_processes()
+    assert real_lock_problems(REPO) == []
