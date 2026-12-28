@@ -2,7 +2,7 @@
 
 AI incident-response system for Kubernetes with a risk-aware safety gate in front of every cluster mutation. SJSU MS CS project (CS297 Fall 2026 → CS298 Spring 2027).
 
-**The specification is `docs/safeops-design.md`, Revision 5.1. Read it before writing code.** It is authoritative. If this file and the design document disagree, the design document wins.
+**The specification is `docs/safeops-design.md`, Revision 6 (`72f2605`). Read it before writing code.** It is authoritative, except that where it summarizes a decision, the decision is authoritative (design Status line). If this file and the design document disagree, the design document wins.
 
 ---
 
@@ -11,21 +11,48 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > **Milestone 14 — Freeze, then Phase A campaign + do-nothing runs.**
 > Done when: "All hashes recorded; pilot runs flagged and excluded; discard rate reported" (design §14, verbatim).
 >
-> **M14 status: M14A complete (methodology frozen); M14B next, not started; no live M14 work.** Milestone 13 is complete and owner-closed (see Completed below): M13 owner closure `3fbd102` (exact-SHA CI 48190901423 green); final M13 replay implementation `0a9158c` (exact-SHA CI 48185380745 green).
-> - M14A-0, the read-only audit, is complete (2026-12-08, on `c4c01ae`; no repository change).
-> - The owner supplied decisions D1–D12 on 2026-12-08.
-> - **Decision 0047 (`docs/decisions/0047-m14a-final-campaign-freeze.md`) is accepted by the owner and committed at `11a97ff8b8cede6cfaf7970bec30e67a928f6b25` (parent `c4c01ae`; exact-SHA CI 48229120499 green).** It contains the M14 methodology freeze and is authoritative for it. M14A is complete; M14B is next.
-> - Not started or not run: M14B; Revision 6; C1–C4 requalification; the pre-M14 qualification; any M14 measurement unit; any do-nothing unit.
+> **M14 status: M14A complete; M14B implemented, reviewed and repaired; Revision 6 committed (`72f2605`, exact-SHA CI 52258725257 green); no live M14 work.** As of this CLAUDE.md commit nothing live has run in M14: no bootstrap, platform reading, image lock, freeze, capacity proof, C1–C4 requalification, qualification, Phase-A unit or do-nothing unit. Milestone 13 is complete and owner-closed (see Completed below): M13 owner closure `3fbd102` (exact-SHA CI 48190901423 green); final M13 replay implementation `0a9158c` (exact-SHA CI 48185380745 green).
+> - **M14A.** M14A-0, the read-only audit, is complete (2026-12-08, on `c4c01ae`; no repository change). The owner supplied decisions D1–D12 on 2026-12-08. **Decision 0047 (`docs/decisions/0047-m14a-final-campaign-freeze.md`) is accepted by the owner and committed at `11a97ff8b8cede6cfaf7970bec30e67a928f6b25` (parent `c4c01ae`; exact-SHA CI 48229120499 green).** It contains the M14 methodology freeze and is authoritative for it; `37ae9b6` recorded it here (CI 48233054501).
+> - **0047's owner amendments** (docs-only commits, each with exact-SHA CI green): A1–A14, the M14B-0 decisions (`4ef62ff`, CI 48241565821; A1 splits M14B into four pieces, A2 confirms Q-A); A15 (`40e03eb`, CI 48253118794); A16 (`6299996`, CI 48395011581); A17 (`3a890ec`, CI 48403146514); A18 (`744ab72`, CI 48496833848); A19 (`ca513ab`, CI 48720298256). Later owner rulings are compiled in decision 0050 §2 (R-01 to R-31); none amends 0047.
+> - **M14B implementation passes**, each independently reviewed, with repairs where a review required them, then committed (exact-SHA CI green on each):
+>   - M14B-1 evidence core `42a4256` (CI 48459338186);
+>   - M14B-2 freeze and admission control plane `f2d9d19` (CI 48655290595);
+>   - M14B-3a qualification evidence path `05bd06e` (CI 51101958611);
+>   - M14B-3b-1 rebuild authority and campaign opening `d2cc337` (CI 51262533893);
+>   - M14B-3b-2a Phase-A orchestration, lock and quarantine recovery `cb5c4cf` (CI 51336514013);
+>   - M14B-3b-2b-1 campaign CLI, production wiring and offline test guard `7de0638` (CI 51584072141);
+>   - M14B-3b-2b-2 campaign close, population and replay boundary `bf3bf45` (CI 51736371635);
+>   - M14B-4a-1 qualification reconcile and reserved-attempt recovery `5f03a9a` (CI 51782626421);
+>   - M14B-4a-2 do-nothing execution, OD-1 observation and strict record validation `c1d678c` (CI 51889297962), with decision 0048;
+>   - PERF-N1, redundant Phase-A manifest parsing `03cc0f3` (CI 51914566652);
+>   - M14B-4b clean-tree reading (issue #11), freeze, image-lock and capacity tooling `ffe2b7f` (CI 51933196853), with decision 0049.
+> - **Pre-freeze reviews and decision 0050.** The first pre-freeze review (whole-project) found 0 blocking, 13 owner decisions and 6 must-fix items; the second (system review) 0 blocking, 3 owner decisions and 3 must-fix items. Decision 0050 (`9cc37b4`, CI 52005367223) records the M14B ruling register, the owner's answers to both reviews, the corrections register for 0048 and 0049 (C-1 to C-7, including C-3's normative pre-campaign order), the ablation and harm-oracle pre-registrations (§6, §7), the freeze-time Git check (§8) and the remaining sequence (§10).
+> - **The pre-freeze repair pass and decision 0051.** One repair commit, `4d5a778` (33 paths; decision 0051). Its fresh full-range independent M14B review ACCEPTED it (0 blocking, 0 owner decisions) and discharged 0047 A1's full-range review; review fixes F-1, F-3 and F-4, a focused check (PASS) and wording fixes FC-1 and FC-2 followed before the commit. F-2 is deferred as issue #12 (open). Exact-SHA CI 52123046117 on `4d5a778` failed one Git-version-dependent preflight test; under owner ruling CI-FIX-1 the test-only follow-up `2850aec` (0051's amendment; the rolling test re-baselined) passed exact-SHA CI 52138421199, which closed the repair pass (0051 A.6). The owner closed issue #11 on 2026-12-27.
+> - **Revision 6** of `docs/safeops-design.md`, `72f2605` (`[allow-design-change]`, owner-approved text; exact-SHA CI 52258725257 green), completes 0047 §15.2's steps 4–7. It changes no methodology; where it summarizes a decision, the decision is authoritative.
 >
-> M14 freeze, as decision 0047 records it (a pointer, not a copy):
-> - **Gate v1** is frozen at `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`. If M14B would modify any Gate-v1 dependency, it stops for owner review first. That includes do-nothing support.
+> **Next, in order.** The normative order is decision 0050 §5 C-3 (0047 §19 governs; design §10.8 summarizes it). This list is a pointer, not a copy; each live step needs the owner's go-ahead.
+> 1. This CLAUDE.md commit: the second of the three commits `tests/test_m14_repair_scope.py` allows after `2850aec` (0051 A.4).
+> 2. **HIST-3: `make cluster-down`, then `make cluster-up`.** The complete approved A8 bootstrap down/up is the first live operation, before anything live uses the potentially exposed cluster credentials (0050 R-13, R-25). It is not 0047 A8's pre-qualification refresh (step 8).
+> 3. The first OD-1 platform reading, by hand from `ctr` and the version outputs, supplying the reader-form versions for the freeze (0050 OD-13).
+> 4. `final_freeze image-lock` from that bootstrap's observation, then the image-lock commit (`config/campaign-images.json` only). It is the last commit the rolling test allows: every later commit fails until a separately reviewed, owner-approved M14 closure change after the campaign closes (0051 §3.1, OQ-17).
+> 5. The freeze-time Git preflight, immediately followed by `final_freeze freeze` (and `check`); the owner approves the exact `freeze.json` before `campaign qualify` anchors it.
+> 6. The invalidation classifier on the actual final surface (`safeops qualify-status`, read-only).
+> 7. The retained provider-capacity proof (`final_freeze capacity-proof`; at least $60.00, A18.1). It may be recorded before or after the freeze, but must exist before `campaign qualify`.
+> 8. The Git preflight again, with nothing between it and `safeops campaign qualify`, which performs the pre-qualification refresh (0047 A8; the 7-day credential window runs from it), every required C1–C4 requalification and the one pre-M14 qualification.
+> 9. `safeops campaign open` (the pinned exact clean checkout); `safeops campaign run` for Phase A, and again for the do-nothing block once Phase A is complete (DN-OD-3); `safeops campaign close`; `safeops campaign population --out <file>`; then `safeops replay` over that population (0045; M15's gates, 0047 §21).
+>
+> Live obligations still open (none performed): A7/A7-N1, the node runtime image identity equals the lock's digest identity, proved by the live preflight; the OD-1 parser hand-checked against real `ctr` output at the first production reading (0049 §7); N-9's accepted residual risk, an inferred listing shape for the digest-pinned image (0051 §2).
+>
+> M14 freeze, as decision 0047 records it, with the later operational details of decisions 0050 and 0051 (a pointer, not a copy):
+> - **Gate v1** is frozen at `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`. Any change to a Gate-v1 dependency stops for owner review first, do-nothing support included. M14B changed none; a test pins the 17 import-closure modules and six configuration files to their `90c6e9d` blob ids (0051 §3.1).
 > - **Matrix.** `k = 5`. Single-model primary campaign, `claude-sonnet-5-5`; no extra models; cross-model work deferred. The M11 seeds of 0033 §18 are the final seeds. **250 primary Phase-A units** (10 × 5 × 5), and **50 do-nothing units** (one per `(fault_id, fault_seed)`) in a separate block after Phase A.
-> - **Campaign path.** The dedicated `safeops campaign` path is the only one that writes `is_pilot_run = false`. Ordinary `safeops run` never does.
-> - **Qualification.** Its identity is structurally separate: its own role and storage, and population refusal that doesn't depend on path. `trial_index` stays `0..k-1`, never `900+`. Q-A or Q-B is chosen in M14B, with owner confirmation.
-> - **Re-attempts.** The first completed record is canonical. Agent outcomes are never re-attempted. A re-attempt follows only a legitimate discard and uses the same unit (no seed substitution), with at most 3 attempts per unit. Stops: 25 discarded attempts, 3 of one cause, a second rebuild, a budget or provenance mismatch.
-> - **Budgets.** $50.00 for Phase A; $1.00 for the qualification; a $0.25 per-attempt reservation; fail-closed reconciliation; a dedicated provider key; a provider-side capacity check before the qualification.
-> - **Freeze and order.** `freeze.json` plus the version-controlled 0022 §3 image lock. Credentials (0009, 7-day expiry) are refreshed before the qualification and checked at every admission. Topology is loaded once per multi-unit process (0025). One unit at a time, in a frozen schedule from `safeops-m14-primary-order-v1`.
-> - **Sequence.** 0047 → M14B → independent review → a Revision-6 `[allow-design-change]` commit → exact-SHA CI → freeze, lock and credential checks → classifier → C1–C4 requalification → one pre-M14 qualification → the first Phase-A unit.
+> - **Campaign path.** The dedicated `safeops campaign` command family (0047 §8, A19.9) is the only one that writes `is_pilot_run = false`. Ordinary `safeops run` never does. No subcommand takes a provenance flag, freeze hash, unit selection or override; authority comes from retained state.
+> - **Qualification.** Q-A (0047 A2): it writes the real final record with `is_pilot_run = false`, and its identity stays structurally separate: its own manifest and storage under `data/qualification/m14/<freeze_sha256>/`, its own role, and population refusal that doesn't depend on path. `trial_index` stays `0..k-1`, never `900+`. At most 3 started attempts and $1.00; every failed started attempt stops for owner review; the campaign opens only after a retained success under the same freeze, with every started attempt RECONCILED (A19.1, A19.2; 0050 R-02).
+> - **Re-attempts.** The first completed record is canonical. Agent outcomes are never re-attempted. A re-attempt follows only a legitimate discard and uses the same unit (no seed substitution), with at most 3 attempts per unit. Stops: 25 discarded attempts, 3 of one cause, a second rebuild, a budget or provenance mismatch. Owner review of a STOP (resume, terminate, unit disposition) is A15–A17.
+> - **Budgets.** $50.00 for Phase A; $1.00 for the qualification; a $0.25 per-attempt reservation; fail-closed reconciliation; one dedicated provider identity (A9, A19.7); a one-time retained provider-capacity proof of at least $60.00, checked at every admission with no live capacity lookup (A18.1).
+> - **Freeze and order.** `freeze.json`, generated outside Git, whose SHA-256 anchors both manifests (A18.2), plus the version-controlled 0022 §3 image lock `config/campaign-images.json` (readings R-A and R-B, 0051 §2). Credentials (0009, 7-day expiry) are refreshed by `safeops campaign qualify` before C1–C4 requalification and the qualification, need at least 24 hours left at the first Phase-A admission, and are checked at every admission (A8). Topology is loaded once per multi-unit process (0025). One unit at a time, in a frozen schedule from `safeops-m14-primary-order-v1`.
+> - **Clean tree.** Provenance, freeze and admission share one isolated Git clean-tree read (0049 §2 as 0050 C-1 and C-2 correct it; 0051 §3.2). The freeze-time Git preflight runs immediately before `final_freeze freeze` and again immediately before `safeops campaign qualify`; a failure at either point stops for owner review (0050 §8).
+> - **Sequence.** 0047 §19, in the normative order of 0050 §5 C-3: the "Next, in order" list above.
 >
 > BEFORE ANY M14 MEASUREMENT UNIT: one separate successful qualification runs on the exact frozen M14 surface, whose Gate-v1 code must be unchanged from `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`.
 >
@@ -62,7 +89,7 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >
 > The M11D smoke (gate version 0) is not evidence of Gate-v1 behaviour.
 >
-> **Before any push:** run `make test` in a fresh clone or checkout with no `.safeops/`, plus the normal lint and policy checks.
+> **Before any push:** run `make test` in an isolated fresh clone with no `.safeops/`, never in the real checkout (decision 0050 R-10, the clone-only rule), plus the normal lint and policy checks.
 >
 > Milestone 11 contract (decision 0033 is authoritative; this is a pointer, not a copy):
 > - **Catalog** (target 10; a later explicit decision may reduce it to 9):
@@ -106,19 +133,19 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >   - the evidence-predicate semantic-validity and reachability audit (0032 §D.6), beside 0031's two-part constancy rule. Feature removal needs this milestone's catalog for the structural review;
 >   - the 0025 D§7.3 per-requirement satisfiability report.
 > - **M14:**
->   - the final Decision-0028 campaign freeze: post-fault primary comparator and steady-state sensitivity comparator, a `delta` floor of 0.01 AND one-sided Fisher exact at 0.05, the last measured recovery window, missing evidence reported as UNAVAILABLE;
->   - a standard-library-only exact Fisher implementation unless explicitly superseded;
->   - the cost-cadence and normalization protocol;
->   - risk-score and replay-decision variability reporting;
->   - the Revision-6 design reconciliation before the campaign;
+>   - the final Decision-0028 campaign freeze: post-fault primary comparator and steady-state sensitivity comparator, a `delta` floor of 0.01 AND one-sided Fisher exact at 0.05, the last measured recovery window, missing evidence reported as UNAVAILABLE (**frozen** in decision 0047 §14, `11a97ff`);
+>   - a standard-library-only exact Fisher implementation unless explicitly superseded (**discharged**: required by 0047 §14, implemented in M14B-1 `42a4256`);
+>   - the cost-cadence and normalization protocol (**frozen** in 0047 §13: 0032 §F Option B, with the cold-cache-equivalent figure, which fails closed under A5);
+>   - risk-score and replay-decision variability reporting (frozen as a reporting carry-forward in 0047 §14; reported in M15);
+>   - the Revision-6 design reconciliation before the campaign (**discharged** by Revision 6, `72f2605`);
 >   - whether M11 qualification seeds become final campaign units (undecided in 0033 §18; decision 0047 §4 freezes them as the final seeds). The first real V4 record is now an M11D gate, not an M14 item (0033 amendment §A1).
 > - **M14** (decision 0045 §6):
->   - campaign records are written with `is_pilot_run = false`, through an explicit campaign path or configuration M14 provides; today the writer defaults to `true` and no path writes `false`;
->   - the checkout that produces campaign records stays pinned to the exact qualified campaign SHA for the whole campaign: never advanced, switched or amended mid-campaign;
->   - M14 produces the replay population file from its campaign manifest: exactly the final campaign population, with each record's byte SHA-256. No pilot, qualification, smoke or do-nothing record is in it;
->   - the replay population contains at most one canonical record per experimental unit `(fault_id, fault_seed, trial_index)`. A duplicate experimental unit is invalid: a hard replay-population error;
->   - discarded, aborted or otherwise non-population attempt evidence stays retained and accounted for through the M14 campaign manifest;
->   - any retry or replacement question is answered by M14's separately frozen campaign methodology. Decision 0045 does not authorize, prohibit or define retry or replacement behavior.
+>   - campaign records are written with `is_pilot_run = false`, through an explicit campaign path or configuration M14 provides; today the writer defaults to `true` and no path writes `false` (**discharged** by M14B: the final record path that writes `false`, `safeops/experiment/campaign/execution/wiring.py`, M14B-3a `05bd06e`, reached only through `safeops campaign`, M14B-3b-2b-1 `7de0638`; 0047 §8, A2, A19.9. The ordinary writer still defaults to `true`);
+>   - the checkout that produces campaign records stays pinned to the exact qualified campaign SHA for the whole campaign: never advanced, switched or amended mid-campaign (implemented as the exact-SHA and clean-tree admission check, 0047 §9, M14B-2 `f2d9d19`; holds during the live campaign);
+>   - M14 produces the replay population file from its campaign manifest: exactly the final campaign population, with each record's byte SHA-256. No pilot, qualification, smoke or do-nothing record is in it (implemented as `safeops campaign population`, M14B-3b-2b-2 `bf3bf45`, over the M14B-1 population library `42a4256`; not yet run);
+>   - the replay population contains at most one canonical record per experimental unit `(fault_id, fault_seed, trial_index)`. A duplicate experimental unit is invalid: a hard replay-population error (implemented in the M14B-1 population library, `42a4256`; 0047 §7.2);
+>   - discarded, aborted or otherwise non-population attempt evidence stays retained and accounted for through the M14 campaign manifest (implemented in the M14B-1 append-only manifest, `42a4256`; 0047 §7.1);
+>   - any retry or replacement question is answered by M14's separately frozen campaign methodology. Decision 0045 does not authorize, prohibit or define retry or replacement behavior (**discharged**: decision 0047 §6, with A15–A17).
 > - **M15** (decision 0045 §7) refuses a replay artifact as final campaign evidence unless:
 >   - its population is the frozen final M14 campaign population;
 >   - its integrity phase passed;
@@ -130,9 +157,9 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >   M15 still reports discards and harness reliability from the campaign manifest.
 >
 >   No M15 analysis may consume replay results from the real M14 campaign until the complete real Phase-A population has passed the same bit-for-bit replay-integrity check M13 establishes on its pre-campaign acceptance corpus.
-> - **Revision 6** folds in Milestone 13's replay decisions (decision 0045 §8). Decision 0032 §I's "calibration decisions" are interpreted by 0045 as the threshold-grid representation and tie semantics; that interpretation is 0045's, and Revision 6 must record or confirm it.
-> - **Revision 6** also records Gate v1's design deviation (0043 §4): design §11.5's `failure_correlated_with_current_revision` rollback support is structurally unobservable, and Gate v1 removed it rather than introducing a timing proxy.
-> - **Revision 6** reconciles the M11 catalog changes (0033 §3):
+> - **Revision 6** folds in Milestone 13's replay decisions (decision 0045 §8). Decision 0032 §I's "calibration decisions" are interpreted by 0045 as the threshold-grid representation and tie semantics; that interpretation is 0045's, and Revision 6 must record or confirm it. (**Discharged** by Revision 6, `72f2605`: design §10.4 records it.)
+> - **Revision 6** also records Gate v1's design deviation (0043 §4): design §11.5's `failure_correlated_with_current_revision` rollback support is structurally unobservable, and Gate v1 removed it rather than introducing a timing proxy. (**Discharged** by Revision 6, `72f2605`.)
+> - **Revision 6** reconciles the M11 catalog changes (0033 §3) (**discharged** by Revision 6, `72f2605`: design §9.6's accepted catalog):
 >   - the replacements and renames;
 >   - the bad-image diagnostic wording, if it changes from `ImagePullBackOff`;
 >   - the network-latency self-healing correction ("Partially" → not self-healing during the measured run);
@@ -364,6 +391,22 @@ safeops run --fault <id> --seed <n> --trial <i>
 safeops replay --population <file> --runs <dir> --out <file>  # offline gate replay over cohort G (decision 0045)
 safeops analyze      # metrics, funnel, curves
 safeops snapshot     # capture/inspect a canonical snapshot
+# M14 (decision 0047 A19.8-A19.9; order: decision 0050 §5 C-3). Except the read-only status and check,
+# each runs only at its place in the frozen sequence, with the owner's go-ahead, never by hand outside it.
+safeops campaign status    # read-only: qualification, campaign, rebuild authority, quarantine recovery, worker-quarantine ledger
+safeops campaign qualify   # pre-qualification refresh, C1-C4 requalification, then the pre-M14 qualification (A8, A19.1)
+safeops campaign open      # open the campaign: reconciled qualification success under the freeze, pinned clean checkout
+safeops campaign run       # Phase A in the frozen order until a STOP or completion; after Phase A, the do-nothing block (DN-OD-3)
+safeops campaign rebuild   # one campaign rebuild, only as A19.6 permits; no reason, STOP or force input
+safeops campaign review --manifest <campaign|qualification> --stop <seq> --disposition <resume|terminate> --note <text> [--unit-disposition <leave_missing|reattempt_same_unit>]  # the owner's review of one STOP (A15-A17)
+safeops campaign reconcile --manifest <campaign|qualification> --attempt <id> --source-category <c> --reference <r> (--amount-usd <x> | --unresolved)  # one provider-side reconciliation (A19.4)
+safeops campaign close     # close through B1's fold (A15.7); a repeat reports the retained close
+safeops campaign population --out <file>  # write the closed campaign's 0045 §6 replay population, write-once
+python -m safeops.experiment.campaign.execution.final_freeze image-lock  # config/campaign-images.json from the bootstrap observation (0022 §3; 0051 §2)
+python -m safeops.experiment.campaign.execution.final_freeze capacity-proof --provider-identity <name> --capacity-usd <amount>  # the retained >= $60.00 proof (A18.1)
+python -m safeops.experiment.campaign.execution.final_freeze freeze --provider-identity <name> --kubernetes-version <v> --kind-version <v> --chaos-mesh-version <v>  # write-once freeze.json from a clean HEAD
+python -m safeops.experiment.campaign.execution.final_freeze check  # read-only offline check of the present freeze artifacts
+python3 -I scripts/freeze_git_preflight.py --repo <repository root>  # read-only freeze-time Git preflight (0050 §8): before final_freeze freeze and before campaign qualify
 ```
 
 ---
@@ -378,6 +421,7 @@ safeops snapshot     # capture/inspect a canonical snapshot
 | `faults/`, `invariants/` | YAML declarations, not code. |
 | `docs/decisions/` | One file per decision. Every threshold, timeout, weight, and bound gets a reason. |
 | `data/runs/` | Run records. Gitignored, backed up. **Immutable once finalized** — see below. |
+| `data/campaign/`, `data/qualification/` | M14 campaign and qualification evidence (freeze, manifests, records, capacity proof) and M11C/M11D qualification evidence. Gitignored, backed up. Append-only or write-once; never edit, move or delete by hand (decision 0047 §7, A18, A19). |
 | `reference/` | Third-party repos, gitignored, read-only. Appendix A of the design doc says what each is for. Read them freely; borrowed ideas get a note in `docs/decisions/`, adapted code keeps its license header. Never commit, never run their installers, never let their structure dictate ours. |
 
 **Run records are immutable.** Never edit an existing record in place, and never let a cleanup or schema refactor rewrite old JSON. A finalized record is an observation. If analysis later finds a problem with one, exclude or annotate it through derived metadata, leaving the original untouched.
@@ -405,7 +449,7 @@ For the current milestone:
 
 **Ask about things that could change reported results.** Architecture, experimental semantics, safety boundaries, schemas, thresholds, and anything touching the measurement path: ask, and record the resolution in `docs/decisions/`. For ordinary implementation choices that affect none of those, pick the simplest consistent option and continue. Do not ask me whether a helper should be `_load_yaml` or `_read_yaml`. Do ask me whether a ConfigMap value outside `safe_range` should be blocked or executed and classified as harm.
 
-**Do not revise the design document.** It is frozen until after the Fall pilot. When implementation contradicts it, write what you found in `docs/decisions/` and fix the code. Corrections fold into one revision after the pilot.
+**Do not revise the design document.** Revision 6 (`72f2605`) is the post-pilot reconciliation, and the design is part of the frozen campaign surface: before the freeze a change needs its own owner-approved `[allow-design-change]` commit (0047 §15.2), and after it any change is a campaign-surface change under 0047 §9's change control. When implementation contradicts it, write what you found in `docs/decisions/` and stop for owner review.
 
 **Do not add a dependency** unless the standard library or an existing dependency cannot reasonably solve the problem. Any new runtime dependency needs a short entry in `docs/decisions/` saying why. The Kubernetes ecosystem has a library for everything; a twenty-line function is usually the better answer.
 
