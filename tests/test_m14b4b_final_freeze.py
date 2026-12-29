@@ -42,6 +42,9 @@ D_PG = "sha256:" + "a1" * 32
 D_TB = "sha256:" + "b2" * 32
 D_CM = "sha256:" + "c3" * 32
 D_DM = "sha256:" + "d4" * 32
+# IMAGEFIX-1 (decision 0051): a built image's manifest digest, the index's one manifest, which the
+# node's tag row carries and the lock records; its pods report the index digest (D_TB).
+M_TB = "sha256:" + "7b" * 32
 RUNNING = {
     "postgres:16-alpine": [f"docker.io/library/postgres@{D_PG}"],
     "docker.io/library/safeops-testbed:abc123": [f"docker.io/library/safeops-testbed@{D_TB}"],
@@ -51,10 +54,12 @@ RUNNING = {
     ],
     "ghcr.io/chaos-mesh/chaos-daemon:v2.8.8": [f"ghcr.io/chaos-mesh/chaos-daemon@{D_DM}"],
 }
-BUILT = {"testbed": {"ref": "safeops-testbed:abc123", "index_digest": D_TB}}
+BUILT = {
+    "testbed": {"ref": "safeops-testbed:abc123", "index_digest": D_TB, "manifest_digest": M_TB}
+}
 LOCK = {
     "docker.io/library/postgres:16-alpine": D_PG,
-    "docker.io/library/safeops-testbed:abc123": D_TB,
+    "docker.io/library/safeops-testbed:abc123": M_TB,
     "ghcr.io/chaos-mesh/chaos-mesh:v2.8.8": D_CM,
     "ghcr.io/chaos-mesh/chaos-daemon:v2.8.8": D_DM,
 }
@@ -347,12 +352,64 @@ def _bad(**change) -> bytes:
             "built at another digest",
         ),
         (_bad(built={"testbed": {"index_digest": D_TB}}), "built without a ref"),
+        (
+            _bad(**{"docker.io/library/safeops-testbed:abc123": [f"safeops-testbed@{M_TB}"]}),
+            "built running at its manifest digest, not its index digest",
+        ),
     ],
 )
 def test_an_ambiguous_or_contradictory_observation_is_refused(root, raw, why) -> None:
     (root / ".safeops" / "images.json").write_bytes(raw)
     assert run(root, "image-lock") == ff.INTEGRITY, why
     assert not (root / fz.IMAGE_LOCK_PATH).exists(), why
+
+
+# --- IMAGEFIX-1 (decision 0051): each built image is locked at its manifest digest ---------------
+
+_NO_MANIFEST = object()
+MANIFEST_REFUSED = {
+    "missing": _NO_MANIFEST,
+    "null": None,
+    "not-a-string": 7,
+    "empty": "",
+    "equal-to-the-index-digest": D_TB,
+    "uppercase": "sha256:" + "7B" * 32,
+    "short": "sha256:" + "7b" * 31 + "7",
+    "long": "sha256:" + "7b" * 33,
+    "no-algorithm": "7b" * 32,
+    "another-algorithm": "sha512:" + "7b" * 64,
+    "with-a-repository": f"docker.io/library/safeops-testbed@{M_TB}",
+    "trailing-newline": M_TB + "\n",
+}
+
+
+def _built_manifest(value) -> dict:
+    entry = {"ref": "safeops-testbed:abc123", "index_digest": D_TB}
+    if value is not _NO_MANIFEST:
+        entry["manifest_digest"] = value
+    return {"testbed": entry}
+
+
+@pytest.mark.parametrize("name", sorted(MANIFEST_REFUSED))
+def test_a_built_image_without_a_manifest_digest_of_its_own_refuses_the_whole_lock(
+    root, name
+) -> None:
+    raw = observation(built=_built_manifest(MANIFEST_REFUSED[name]))
+    with pytest.raises(ff.Integrity, match="has no manifest digest of its own"):
+        ff.lock_from_observation(raw, ff.configured_pins(REPO))
+    (root / ".safeops" / "images.json").write_bytes(raw)
+    assert run(root, "image-lock") == ff.INTEGRITY, name
+    assert not (root / fz.IMAGE_LOCK_PATH).exists(), name
+
+
+def test_a_built_image_is_checked_by_its_index_digest_and_locked_at_its_manifest_digest() -> None:
+    lock = fz.parse_image_lock(ff.lock_from_observation(observation(), ff.configured_pins(REPO)))
+    assert lock["docker.io/library/safeops-testbed:abc123"] == M_TB != D_TB
+    assert D_TB not in lock.values()
+    # the pods' index digest is still what R-A checks: a running image at another digest refuses
+    other = _bad(**{"docker.io/library/safeops-testbed:abc123": [f"safeops-testbed@{D_PG}"]})
+    with pytest.raises(ff.Integrity, match="not running at its built digest"):
+        ff.lock_from_observation(other, ff.configured_pins(REPO))
 
 
 def test_the_lock_normalizes_references_as_the_node_inspection_does() -> None:
@@ -840,13 +897,20 @@ M11D_RUNNING = {  # the recorded M11D observation's shape, with synthetic digest
     "ghcr.io/chaos-mesh/chaos-mesh:v2.8.8": [f"ghcr.io/chaos-mesh/chaos-mesh@{D_CM}"],
     BARE: [f"docker.io/library/postgres@{PIN_DIGEST}"],
 }
+M_LG = "sha256:" + "8c" * 32  # loadgen's manifest digest (IMAGEFIX-1)
+CFG_LG = "sha256:" + "9d" * 32  # the built images' local config ids (bare rows on the node)
+CFG_TB = "sha256:" + "0e" * 32
 M11D_BUILT = {
-    "loadgen": {"ref": "safeops-loadgen:f293f5994357", "index_digest": D_LG},
-    "testbed": {"ref": "safeops-testbed:abc123", "index_digest": D_TB},
+    "loadgen": {
+        "ref": "safeops-loadgen:f293f5994357",
+        "index_digest": D_LG,
+        "manifest_digest": M_LG,
+    },
+    "testbed": {"ref": "safeops-testbed:abc123", "index_digest": D_TB, "manifest_digest": M_TB},
 }
 M11D_LOCK = {
-    "docker.io/library/safeops-loadgen:f293f5994357": D_LG,
-    "docker.io/library/safeops-testbed:abc123": D_TB,
+    "docker.io/library/safeops-loadgen:f293f5994357": M_LG,
+    "docker.io/library/safeops-testbed:abc123": M_TB,
     "ghcr.io/chaos-mesh/chaos-coredns:v0.2.8": D_PG,
     "ghcr.io/chaos-mesh/chaos-daemon:v2.8.8": D_DM,
     "ghcr.io/chaos-mesh/chaos-mesh:v2.8.8": D_CM,
@@ -1032,20 +1096,25 @@ def test_two_pins_sharing_a_lock_key_are_refused() -> None:
 # output forms (S4-N1) and containerd's digest-pull listing ---------------------------------------
 
 _INDEX = "application/vnd.oci.image.index.v1+json"
+_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 
 
-def ctr_row(ref: str, digest: str) -> str:
+def ctr_row(ref: str, digest: str, kind: str = _INDEX) -> str:
     """One `ctr images list` row: REF TYPE DIGEST SIZE PLATFORMS LABELS."""
-    return f"{ref} {_INDEX} {digest} 1 MiB linux/arm64 -\n"
+    return f"{ref} {kind} {digest} 1 MiB linux/arm64 -\n"
 
 
+# A kind-loaded archive, as live step 2 listed it (IMAGEFIX-1): kind's import row carries the
+# index digest the pods report; the tag row and the bare config-id row carry the index's manifest.
 CTR_DIGEST_PULL = "REF TYPE DIGEST SIZE PLATFORMS LABELS\n" + "".join(
-    ctr_row(ref, digest)
-    for ref, digest in (
+    ctr_row(*row)
+    for row in (
         (f"{IMPORT}@{D_LG}", D_LG),
-        ("docker.io/library/safeops-loadgen:f293f5994357", D_LG),
+        ("docker.io/library/safeops-loadgen:f293f5994357", M_LG, _MANIFEST),
+        (CFG_LG, M_LG, _MANIFEST),
         (f"{IMPORT}@{D_TB}", D_TB),
-        ("docker.io/library/safeops-testbed:abc123", D_TB),
+        ("docker.io/library/safeops-testbed:abc123", M_TB, _MANIFEST),
+        (CFG_TB, M_TB, _MANIFEST),
         ("ghcr.io/chaos-mesh/chaos-coredns:v0.2.8", D_PG),
         (f"ghcr.io/chaos-mesh/chaos-coredns@{D_PG}", D_PG),
         ("ghcr.io/chaos-mesh/chaos-daemon:v2.8.8", D_DM),
@@ -1203,3 +1272,85 @@ def test_n9_a_pinned_digest_row_reporting_another_digest_is_a_mismatch(root, mon
     assert {(f.check, f.reason, f.item) for f in decision.failures} == {
         (ad.Check.IMAGES, ad.Reason.IMAGE_DIGEST_MISMATCH, PIN_KEY)
     }
+
+
+# --- IMAGEFIX-1: the live step-3 shape (decision 0051) --------------------------------------------
+# Live step 2's node listing, row for row in its shape (types, sizes, platforms, labels; kind's own
+# import rows without a registry), with synthetic digests, and the observation bootstrap wrote
+# beside it: seven running images. The old lock (index digests) matched 5 of 7 of them.
+
+D_PR = "sha256:" + "f7" * 32  # prometheus, an OCI index pulled by tag
+D_KN = "sha256:" + "a8" * 32  # kind's own images
+D_KP = "sha256:" + "b9" * 32
+D_PA = "sha256:" + "ca" * 32
+D_NODE = "sha256:" + "db" * 32  # one of the node image's own import rows
+LIVE_IMPORT = "docker.io/library/import-2026-12-28"
+LG = "docker.io/library/safeops-loadgen:f293f5994357"
+TB = "docker.io/library/safeops-testbed:abc123"
+LIVE_RUNNING = {
+    LG: [f"{LIVE_IMPORT}@{D_LG}"],
+    TB: [f"{LIVE_IMPORT}@{D_TB}"],
+    "ghcr.io/chaos-mesh/chaos-coredns:v0.2.8": [f"ghcr.io/chaos-mesh/chaos-coredns@{D_PG}"],
+    "ghcr.io/chaos-mesh/chaos-daemon:v2.8.8": [f"ghcr.io/chaos-mesh/chaos-daemon@{D_DM}"],
+    "ghcr.io/chaos-mesh/chaos-mesh:v2.8.8": [f"ghcr.io/chaos-mesh/chaos-mesh@{D_CM}"],
+    "quay.io/prometheus/prometheus:v3.16.0": [f"quay.io/prometheus/prometheus@{D_PR}"],
+    BARE: [f"docker.io/library/postgres@{PIN_DIGEST}"],
+}
+_LIST = "application/vnd.docker.distribution.manifest.list.v2+json"
+_V2 = "application/vnd.docker.distribution.manifest.v2+json"
+_MANAGED = "io.cri-containerd.image=managed"
+_PINNED = _MANAGED + ",io.cri-containerd.pinned=pinned"
+_MULTI = "linux/amd64,linux/arm64"
+_ARM = "linux/arm64"
+_KINDNET = "docker.io/kindest/kindnetd:v20260820-69b56db7"
+
+
+def _live_row(ref: str, kind: str, digest: str, size: str, platforms: str, labels: str) -> str:
+    return f"{ref} {kind} {digest} {size} {platforms} {labels}\n"
+
+
+CTR_LIVE_STEP_2 = "REF TYPE DIGEST SIZE PLATFORMS LABELS\n" + "".join(
+    _live_row(*row)
+    for row in (
+        (_KINDNET, _INDEX, D_KN, "34.0 MiB", _MULTI, _MANAGED),
+        (
+            f"docker.io/library/postgres@{PIN_DIGEST}",
+            _INDEX,
+            PIN_DIGEST,
+            "108.8 MiB",
+            _MULTI,
+            _MANAGED,
+        ),
+        (LG, _MANIFEST, M_LG, "41.7 MiB", _ARM, _MANAGED),
+        (TB, _MANIFEST, M_TB, "46.5 MiB", _ARM, _MANAGED),
+        ("ghcr.io/chaos-mesh/chaos-coredns:v0.2.8", _LIST, D_PG, "12.4 MiB", _MULTI, _MANAGED),
+        (f"ghcr.io/chaos-mesh/chaos-coredns@{D_PG}", _LIST, D_PG, "12.4 MiB", _MULTI, _MANAGED),
+        ("ghcr.io/chaos-mesh/chaos-daemon:v2.8.8", _LIST, D_DM, "179.0 MiB", _MULTI, _MANAGED),
+        (f"ghcr.io/chaos-mesh/chaos-daemon@{D_DM}", _LIST, D_DM, "179.0 MiB", _MULTI, _MANAGED),
+        ("ghcr.io/chaos-mesh/chaos-mesh:v2.8.8", _LIST, D_CM, "24.8 MiB", _MULTI, _MANAGED),
+        (f"ghcr.io/chaos-mesh/chaos-mesh@{D_CM}", _LIST, D_CM, "24.8 MiB", _MULTI, _MANAGED),
+        (f"import-2026-08-26@{D_NODE}", _INDEX, D_NODE, "56.4 MiB", "linux/arm64", _PINNED),
+        (f"import-2026-12-28@{D_TB}", _INDEX, D_TB, "46.5 MiB", "linux/arm64", _MANAGED),
+        (f"import-2026-12-28@{D_LG}", _INDEX, D_LG, "41.7 MiB", "linux/arm64", _MANAGED),
+        ("quay.io/prometheus/prometheus:v3.16.0", _INDEX, D_PR, "101.8 MiB", _MULTI, _MANAGED),
+        (f"quay.io/prometheus/prometheus@{D_PR}", _INDEX, D_PR, "101.8 MiB", _MULTI, _MANAGED),
+        ("registry.k8s.io/kube-proxy:v1.37.0", _V2, D_KP, "80.6 MiB", "linux/arm64", _MANAGED),
+        ("registry.k8s.io/pause:3.10", _LIST, D_PA, "261.7 KiB", _MULTI, _PINNED),
+        (CFG_LG, _MANIFEST, M_LG, "41.7 MiB", "linux/arm64", _MANAGED),
+        (BARE, _INDEX, PIN_DIGEST, "108.8 MiB", _MULTI, _MANAGED),
+        (CFG_TB, _MANIFEST, M_TB, "46.5 MiB", "linux/arm64", _MANAGED),
+    )
+)
+
+
+def test_the_live_step_3_shape_finds_all_seven_locked_images_at_their_lock_digests() -> None:
+    raw = observation(LIVE_RUNNING, M11D_BUILT)
+    lock = fz.parse_image_lock(ff.lock_from_observation(raw, {PIN_KEY: PIN_DIGEST}))
+    assert len(lock) == 7
+    picked = _node_images(CTR_LIVE_STEP_2, lock)
+    assert picked == lock  # 7 of 7: what admission, the rebuild check and quarantine compare
+    assert (picked[LG], picked[TB]) == (M_LG, M_TB)
+    # the index digests the pods report (the old lock value) are not what the tag rows carry
+    index_lock = {**lock, LG: D_LG, TB: D_TB}
+    found = _node_images(CTR_LIVE_STEP_2, index_lock)
+    assert {k for k in lock if found[k] != index_lock[k]} == {LG, TB}  # the old 5 of 7

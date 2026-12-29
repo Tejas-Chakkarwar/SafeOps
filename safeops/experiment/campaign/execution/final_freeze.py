@@ -287,7 +287,13 @@ def _image_ids(what: str, ref: str, ids: object) -> list[tuple[str, str]]:
 def lock_from_observation(raw: bytes, pins: dict[str, str]) -> bytes:
     """The canonical image-lock bytes for the bootstrap observation `raw` (`.safeops/images.json`)
     and the configured digest-pinned images `pins` (production.digest_pinned_locks). Fails closed
-    on anything missing, ambiguous or contradictory."""
+    on anything missing, ambiguous or contradictory.
+
+    A built image is checked by the index digest bootstrap computed for it, which is what its pods
+    report (R-A), and locked at its `manifest_digest`: the index's one manifest, which the node's
+    tag row carries and which admission, the rebuild check and the quarantine check read (owner
+    ruling IMAGEFIX-1, decision 0051). A built entry whose `manifest_digest` is missing, not of the
+    form `sha256:<64 lowercase hex>`, or equal to its `index_digest` refuses the whole lock."""
     what = f"{OBSERVATION_DIR}/{OBSERVATION_NAME}"
     if type(pins) is not dict or not pins:
         raise Integrity(f"{CLUSTER_CONFIG}: no configured digest-pinned image")
@@ -297,6 +303,7 @@ def lock_from_observation(raw: bytes, pins: dict[str, str]) -> bytes:
     if type(doc.get("built")) is not dict or not doc["built"]:
         raise Integrity(f"{what}: no built images recorded")
     built: dict[str, object] = {}
+    manifest_digests: dict[str, str] = {}
     for name, info in doc["built"].items():
         if type(info) is not dict or type(info.get("ref")) is not str:
             raise Integrity(f"{what}: built image {name!r} is unreadable")
@@ -304,6 +311,14 @@ def lock_from_observation(raw: bytes, pins: dict[str, str]) -> bytes:
             built[normalize_reference(info["ref"])] = info.get("index_digest")
         except FreezeError:
             raise Integrity(f"{what}: built image {name!r} is unreadable") from None
+        manifest_digest = info.get("manifest_digest")
+        if (
+            type(manifest_digest) is not str
+            or not _BARE_IMAGE_ID.fullmatch(manifest_digest)  # exactly sha256:<64 lowercase hex>
+            or manifest_digest == info.get("index_digest")
+        ):
+            raise Integrity(f"{what}: built image {name!r} has no manifest digest of its own")
+        manifest_digests[normalize_reference(info["ref"])] = manifest_digest
     lock: dict[str, str] = {}
     for ref, ids in doc["running"].items():
         if type(ref) is str and _BARE_IMAGE_ID.fullmatch(ref):
@@ -353,6 +368,7 @@ def lock_from_observation(raw: bytes, pins: dict[str, str]) -> bytes:
     for key, index_digest in built.items():
         if lock.get(key) != index_digest:
             raise Integrity(f"{what}: built image {key!r} is not running at its index digest")
+        lock[key] = manifest_digests[key]
     out = canonical_bytes({"images": lock, "schema_version": IMAGE_LOCK_SCHEMA_VERSION})
     if parse_image_lock(out) != lock:  # pragma: no cover - the canonical form always round-trips
         raise Integrity("the image lock does not round-trip")

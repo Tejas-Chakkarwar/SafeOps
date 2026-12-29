@@ -27324,3 +27324,83 @@ old = '''
 '''
 new = '''
 '''
+
+# --- owner ruling IMAGEFIX-1 (amendment A1): the image lock records each built image's manifest
+# digest (decision 0051's IMAGEFIX-1 amendment) --------------------------------------------------
+
+[[mutant]]
+id = "M14IFX-1"
+source = "IMAGEFIX-1 image lock at the manifest digest (0051 IMAGEFIX-1 amendment)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "each built image is locked at its manifest digest, not the index digest its pods report"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_a_built_image_is_checked_by_its_index_digest_and_locked_at_its_manifest_digest",
+    "tests/test_m14b4b_final_freeze.py::test_the_live_step_3_shape_finds_all_seven_locked_images_at_their_lock_digests",
+]
+old = '''
+        lock[key] = manifest_digests[key]
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14IFX-2"
+source = "IMAGEFIX-1 image lock at the manifest digest (0051 IMAGEFIX-1 amendment)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "a manifest digest equal to the index digest refuses the whole lock"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_a_built_image_without_a_manifest_digest_of_its_own_refuses_the_whole_lock[equal-to-the-index-digest]",
+]
+old = '''
+            or manifest_digest == info.get("index_digest")
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14IFX-3"
+source = "IMAGEFIX-1 image lock at the manifest digest (0051 IMAGEFIX-1 amendment)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "a malformed manifest digest refuses the whole lock"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_a_built_image_without_a_manifest_digest_of_its_own_refuses_the_whole_lock[uppercase]",
+    "tests/test_m14b4b_final_freeze.py::test_a_built_image_without_a_manifest_digest_of_its_own_refuses_the_whole_lock[no-algorithm]",
+]
+old = '''
+            or not _BARE_IMAGE_ID.fullmatch(manifest_digest)  # exactly sha256:<64 lowercase hex>
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M14IFX-4"
+source = "IMAGEFIX-1 image lock at the manifest digest (0051 IMAGEFIX-1 amendment)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "a missing or non-string manifest digest refuses the whole lock as an integrity failure"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_a_built_image_without_a_manifest_digest_of_its_own_refuses_the_whole_lock[missing]",
+    "tests/test_m14b4b_final_freeze.py::test_a_built_image_without_a_manifest_digest_of_its_own_refuses_the_whole_lock[not-a-string]",
+]
+old = '''
+            type(manifest_digest) is not str
+            or not _BARE_IMAGE_ID.fullmatch(manifest_digest)  # exactly sha256:<64 lowercase hex>
+'''
+new = '''
+            not _BARE_IMAGE_ID.fullmatch(manifest_digest)  # exactly sha256:<64 lowercase hex>
+'''
+
+[[mutant]]
+id = "M14IFX-5"
+source = "IMAGEFIX-1 image lock at the manifest digest (0051 IMAGEFIX-1 amendment)"
+target = "safeops/experiment/campaign/execution/final_freeze.py"
+guard = "the manifest digest is the whole value, nothing before or after it"
+kills = [
+    "tests/test_m14b4b_final_freeze.py::test_a_built_image_without_a_manifest_digest_of_its_own_refuses_the_whole_lock[long]",
+    "tests/test_m14b4b_final_freeze.py::test_a_built_image_without_a_manifest_digest_of_its_own_refuses_the_whole_lock[trailing-newline]",
+]
+old = '''
+            or not _BARE_IMAGE_ID.fullmatch(manifest_digest)  # exactly sha256:<64 lowercase hex>
+'''
+new = '''
+            or not _BARE_IMAGE_ID.match(manifest_digest)  # exactly sha256:<64 lowercase hex>
+'''

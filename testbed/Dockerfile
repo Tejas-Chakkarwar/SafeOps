@@ -7,6 +7,7 @@
 # cannot alter the system-under-test image.
 
 FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS base
+ARG SOURCE_DATE_EPOCH
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app

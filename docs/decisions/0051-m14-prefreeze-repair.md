@@ -607,3 +607,156 @@ the last commit the rolling test allows. `CLAUDE.md` is not changed (ruling item
 
 Per the ruling, the full suite must also pass in a clone with a synthetic valid lock committed; the commit is reviewed
 independently before it is pushed, and needs green exact-SHA CI.
+
+## Amendment, 2026-12-29: owner ruling IMAGEFIX-1 with amendment A1 (reproducible built images; the image lock at the manifest digest)
+
+**Status:** Recorded (2026-12-29) in the one follow-up commit after the PLATFIX-1 commit
+`c913ebd4d8c1576c8df6eafdd5476b260913d159`, before the image lock. **Neither the ruling nor amendment A1 amends Decision
+0047.** The text above this amendment is unchanged. No Gate-v1 code, no configuration file other than
+`config/desired_state.yaml`, no design text and no `CLAUDE.md` changes: the 17 Gate-v1 code files and the five other
+Gate-v1 configuration files stay byte-identical to `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`. The one configuration
+change is `config/desired_state.yaml`, limited to its four testbed `image:` lines under amendment A1, as the owner review
+that 0047 provides for a Gate-v1 dependency change (0047 §5 and the M14B scope list's "STOP FOR OWNER REVIEW BEFORE THAT
+CHANGE").
+
+### C.1 The ruling, word for word
+
+Source: `~/SafeOps-backups/m14-imagefix-prompt/M14-IMAGEFIX-PROMPT.md` (12448 bytes, SHA-256
+`c808b396d7f6b4a99d30f9308694fc529ddcfd168a36d67f79796cea2c58941e`), §1. It is quoted from its recorded file,
+`~/SafeOps-backups/m14-imagefix/s00/owner-ruling-imagefix-1.md` (3113 bytes, SHA-256
+`5cab1cabda9265bdb4443bf7f608d6a622d122ca7bd240ac1dfd42d9821a25da`), section "Ruling text shown (verbatim, prompt lines
+29-34)". The owner approved it without change on 2026-12-28 UTC (2026-12-29 IST): "I approve IMAGEFIX-1", recorded in
+the same file.
+
+> Owner ruling IMAGEFIX-1 (2026-12-29). This does not amend Decision 0047.
+>
+> 1. Reproducible built images. Live step 3 and the rebuild check found that the two SafeOps-built images are not reproducible without the BuildKit cache: `useradd` stores the build day in `/etc/shadow`, and `pip install` stores the install time in each `.pyc` header, because `testbed/Dockerfile` does not pass `SOURCE_DATE_EPOCH` to its RUN steps. `testbed/Dockerfile` is amended so that every RUN step sees the build's `SOURCE_DATE_EPOCH` (for example by declaring `ARG SOURCE_DATE_EPOCH` in the base stage), and so that no file content depends on the build's clock time, with no change to the services' code, dependencies, base image or runtime behaviour. Two `--no-cache` builds at different times must give byte-identical archives for both images.
+> 2. Lock digest. Decision 0051 §2's R-A is amended for the lock's value only: every R-A acceptance check stays; each built entry must also carry a `manifest_digest` of the form `sha256:<64 lowercase hex>`, different from its `index_digest`, or the whole lock refuses; the lock records each built image at that `manifest_digest`, which is what the node's tag row carries. Chart images, R-B and N-9 are unchanged; no admission, rebuild, quarantine, freeze or bootstrap code changes; run records keep the index digest as provenance; 0049 §4's "by the digest the pods report" no longer applies to the two built images.
+> 3. I authorize one follow-up commit after `c913ebd4d8c1576c8df6eafdd5476b260913d159`, before the image lock, that may change only: `testbed/Dockerfile`; `safeops/experiment/campaign/execution/final_freeze.py` (`lock_from_observation` and its docstring); the tests that cover the lock writer, corrected to the live listing shape, and tests that must change because of these two changes; `scripts/mutants.toml` (moved lines and new mutants); `tests/test_m14_repair_scope.py`, re-baselined so that the only commit allowed after this one is the image-lock template commit and every commit after the image-lock commit still fails; and one amendment appended to decision 0051 that records this ruling word for word. No Gate-v1 dependency, configuration file, design text or CLAUDE.md changes. The commit is reviewed independently before it is pushed, and needs green exact-SHA CI.
+> 4. Because the built images change, live steps 1 (HIST-3), 2 and 3 are repeated after this commit, before the freeze. Step 3's hand-check must show all seven keys equal, with the built images at their tag-row manifest digests, or it stops.
+
+### C.2 Amendment A1, word for word
+
+Source: `~/SafeOps-backups/m14-imagefix-2-prompt/M14-IMAGEFIX-2-PROMPT.md` (14006 bytes, SHA-256
+`d62a74c8fde609e95b8aa316253b120eacc34f16174d37f19003d2b3411c2ba2`), §1. It is quoted from its recorded file,
+`~/SafeOps-backups/m14-imagefix-2/s00/owner-amendment-a1.md` (2139 bytes, SHA-256
+`acc39b1bec02feb6e83f3b7069006a8afd95fef9d6798f45d19b9521a9668306`), section "Amendment text shown (verbatim, from the prompt's
+§1)". The owner approved it without change on 2026-12-28 UTC (2026-12-29 IST): "I approve A1", recorded in the same
+file.
+
+> Amendment A1 to owner ruling IMAGEFIX-1 (2026-12-29). This does not amend Decision 0047. The first IMAGEFIX-1 session found that `testbed/Dockerfile` is an input to the built images' content tags (decision 0007), so the Dockerfile change in item 1 changes the testbed image tag, and `config/desired_state.yaml`, which records that tag on four `image:` lines and is one of Gate v1's pinned configuration dependencies, must be regenerated. Item 3 is amended to also allow: `config/desired_state.yaml`, regenerated only by `make desired-state`, with exactly the four testbed `image:` lines changing to the new tag and no other byte changing; and, in `tests/test_m14_repair_scope.py`, the Gate-v1 configuration pin for `config/desired_state.yaml` updated to its new blob, with every other Gate-v1 pin unchanged. This changes a Gate-v1 configuration dependency. Decision 0047 provides for exactly this: a change to a Gate-v1 dependency stops for owner review before it is made (0047 §5 and the M14B scope list's "STOP FOR OWNER REVIEW BEFORE THAT CHANGE"). This amendment is that owner review, given under 0047's own provision, so it does not amend 0047. 0047's binding pre-M14 boundary is kept: Gate-v1 code stays byte-identical to `90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa`. The image tag enters no Gate-v1 feature, requirement or conflict rule, which the candidate must prove. Run records' `desired_state_hash` changes accordingly; all campaign records are written after this change. No other configuration file, no Gate-v1 code, no design text and no CLAUDE.md changes.
+
+The first IMAGEFIX-1 session stopped before any edit for exactly this reason
+(`~/SafeOps-backups/m14-imagefix/s01/02-blocker.md`; its manifest `99-sha256.txt`, 27 entries, SHA-256
+`8095765162035bf713f135161af36990ef1fea76e1a10c03c668be8703bf908f`).
+
+### C.3 The evidence
+
+- `~/SafeOps-backups/m14-imagefix-investigation/` (manifest 49/49; `40-findings.md`): `final_freeze image-lock` locked
+  the two SafeOps-built images at their OCI index digest (`index_digest`, the digest their pods report through kind's
+  `import-YYYY-MM-DD` row), while the node's tag rows, which the admission image reading, `verify_bootstrap` and the
+  quarantine check read, carry the index's single manifest digest (`manifest_digest`).
+- `~/SafeOps-backups/m14-live/s03/` (manifest 14/14; `10-hand-check.md`): live step 3's offline hand-check matched 5 of
+  the lock's 7 keys; both built images mismatched.
+- `~/SafeOps-backups/m14-image-rebuild-check/` (manifest 10/10; `40-results.md`): a cached rebuild reproduced the
+  recorded digests, a `--no-cache` rebuild changed all three digests of both images. Only the RUN layers differed:
+  `useradd` wrote the build day into `/etc/shadow`, and `pip install` wrote the install time into every compiled `.pyc`
+  header, because `testbed/Dockerfile` declared no `ARG SOURCE_DATE_EPOCH`, so the RUN steps never saw the build's
+  `--build-arg SOURCE_DATE_EPOCH=0`.
+- `~/SafeOps-backups/m14-imagefix/` (manifest 27/27): the ruling's approval record and the first session's blocker.
+- This candidate's proof: `~/SafeOps-backups/m14-imagefix-2/`.
+
+### C.4 The Dockerfile (ruling item 1)
+
+One line is added to the base stage, directly after its `FROM`:
+
+```
+ARG SOURCE_DATE_EPOCH
+```
+
+It declares the build argument that bootstrap already passes (`--build-arg SOURCE_DATE_EPOCH=0`, decision 0007), so
+every RUN step of the base stage, and of the testbed and loadgen stages built `FROM base`, which inherit it, runs with
+`SOURCE_DATE_EPOCH=0` in its environment (BuildKit records it in each RUN step's history as `RUN |1
+SOURCE_DATE_EPOCH=0`). Two effects follow, and nothing else changes:
+- `useradd` (shadow-utils) takes the date of the last password change from `SOURCE_DATE_EPOCH`; at 0 it leaves the field
+  empty (password ageing disabled) instead of writing the build day. The `app` entry of `/etc/shadow` is
+  `app:!::0:99999:7:::` in every build. The account stays locked (`!`) with the `nologin` shell; the container runs as
+  UID 10001 directly and never authenticates, so nothing reads the field.
+- `py_compile`, which `pip install` uses for the `.pyc` files it compiles, writes checked-hash `.pyc` files when
+  `SOURCE_DATE_EPOCH` is set (PEP 552): the header holds the source's hash instead of the install time. Python still
+  validates each `.pyc` against its source at import; the code compiled, the packages installed (`--require-hashes`)
+  and the service code are unchanged.
+
+No other step needed a change: the base image is pinned by digest, the COPY layers and the image configuration were
+already deterministic (`rewrite-timestamp=true`, epoch-0 creation time). The content tags (decision 0007; the
+Dockerfile is an input of both) become `safeops-testbed:53f1d04908d3` and `safeops-loadgen:a848f01d0eef`.
+
+### C.5 The lock writer (ruling item 2)
+
+`final_freeze.lock_from_observation` (and its docstring) only. Every R-A acceptance check stays: a built image's running
+image ids must name its own repository or kind's import repository, and their digest must be the `index_digest`
+bootstrap computed for it. In addition each built entry must carry a `manifest_digest` that is a string of exactly the
+form `sha256:<64 lowercase hex>` and differs from its `index_digest`; otherwise the whole lock refuses (an integrity
+failure, "has no manifest digest of its own"). The lock records each built image at that `manifest_digest`. Chart
+images, R-B and N-9 are unchanged, and no admission, rebuild, quarantine, freeze or bootstrap code changes. The module
+docstring is unchanged: its account of the running check ("every built image must be running at its built index
+digest") still holds.
+
+### C.6 The desired state and Gate v1 (amendment A1)
+
+`config/desired_state.yaml` was regenerated by `make desired-state` (`python -m safeops.environment.desired write`, which
+renders the committed manifests and the topology offline and contacts no cluster) in a contained clone, and only that
+file was copied into the checkout. It differs from `c913ebd` in exactly its four testbed `image:` lines,
+`safeops-testbed:f94176c42488` to `safeops-testbed:53f1d04908d3`; its blob is now
+`36403c952805bd6acae6d183b783597f0b1f05ac` (at `90c6e9d` and `c913ebd`: `f219b43844b81fb5d092b76e5b30cedd2139bcfc`).
+`tests/test_m14_repair_scope.py`'s `GATE_V1_CONFIG_BLOBS` pins the new blob; the pin count stays 23 and every other pin is
+unchanged. No Gate-v1 code file reads `config/desired_state.yaml`. The one container-image read in Gate v1, in
+`rollback_reverts_observed_change` (`safeops/features/evidence.py`), compares the images of two rollout-history revisions
+taken from the agent's trajectory, for equality only, so the tag's value enters no feature, requirement, conflict rule or
+score. The Gate-v1 feature vectors and scores of the fabricated Gate-v1 acceptance corpus and of the M12 feature tests
+are identical, value for value, under the old and the new desired state (proof in this candidate's evidence folder). Run records'
+`desired_state_hash` changes accordingly; every campaign record is written after this change.
+
+### C.7 Tests and mutants (ruling item 3)
+
+`tests/test_m14b4b_final_freeze.py`: the built-image fixtures now have the live shape (each built entry carries a
+manifest digest other than its index digest; in the node listings, kind's import row carries the index digest the pods
+report, and the tag row and the bare config-id row carry the manifest digest, type `image.manifest.v1`), and the
+expected locks hold the manifest digests. New cases: a built entry whose manifest digest is missing, null, not a string,
+empty, equal to its index digest, upper-case, short, long, without its algorithm, of another algorithm, carrying a
+repository or a trailing newline refuses the whole lock; a built image running at its manifest digest instead of its
+index digest refuses it (R-A unchanged); and the live step-3 shape (live step 2's listing, row for row in its shape,
+with synthetic digests, and its observation) gives 7 of 7, where the index-digest lock gives the old 5 of 7. No other
+test needed a change.
+
+`scripts/mutants.toml`: five new mutants, `M14IFX-1` to `M14IFX-5` (the manifest digest not recorded; the equality,
+format, type and whole-value checks removed or weakened), each killed. No existing entry had to move.
+
+### C.8 The re-baseline of the rolling test (ruling item 3)
+
+`tests/test_m14_repair_scope.py`, as LOCKFIX-1 and PLATFIX-1 did it: `BASE` moves to `c913ebd`; the first commit after
+it, and while it is uncommitted the working-tree change against it, must change exactly the seven paths of C.9, each
+status M; then only the image-lock template commit is allowed, and every commit after the image-lock commit fails,
+whatever it contains (OQ-17 (e), unchanged). PLATFIX-1's commit is now closed: `2e82e2e..c913ebd` is pinned to exactly
+its five paths with `2e82e2e` as its only parent and checked under its rule, and its production pin (the Chaos Mesh
+reader and its one constant) now compares those two fixed commits. Every earlier pin (`2850aec`, `72f2605`, `c2dcfae`,
+`2e82e2e`, the repair commit and Decision 0050's commit) is unchanged and stays unskipped in CI. New pins: final_freeze.py
+changes only in `lock_from_observation`; `testbed/Dockerfile` changes only by the one `ARG SOURCE_DATE_EPOCH` line after
+the base stage's `FROM`; `config/desired_state.yaml` changes only in its four testbed `image:` lines, each the testbed
+image's current content tag; and the 22 other Gate-v1 pins equal their `90c6e9d` blobs.
+
+### C.9 The files changed
+
+Exactly these seven paths, each status M: `config/desired_state.yaml`, `docs/decisions/0051-m14-prefreeze-repair.md`,
+`safeops/experiment/campaign/execution/final_freeze.py`, `scripts/mutants.toml`, `testbed/Dockerfile`,
+`tests/test_m14_repair_scope.py` and `tests/test_m14b4b_final_freeze.py`. The frozen classifier marks C1–C4 (the testbed
+application, the desired-state projection and the campaign evidence core); `safeops campaign qualify` requalifies all
+four in any case (step 8 of the remaining sequence).
+
+### C.10 Conditions
+
+Per the ruling, the commit is reviewed independently before it is pushed and needs green exact-SHA CI. Because the
+built images change, live steps 1 (HIST-3), 2 and 3 are repeated after this commit, before the freeze; step 3's
+hand-check must show all seven keys equal, with the built images at their tag-row manifest digests, or it stops.
+`CLAUDE.md`'s "Next, in order" list does not show this commit; on that point it is superseded by this amendment, as by
+B.6, and `CLAUDE.md` is not changed.

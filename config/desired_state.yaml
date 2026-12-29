@@ -27,7 +27,7 @@ resources:
       - name: ORDERS_TIMEOUT_MS
         value: '800'
       envFrom: []
-      image: safeops-testbed:f94176c42488
+      image: safeops-testbed:53f1d04908d3
       imagePullPolicy: IfNotPresent
       livenessProbe:
         failureThreshold: 3
@@ -82,7 +82,7 @@ resources:
       - name: WORK_MS
         value: '5'
       envFrom: []
-      image: safeops-testbed:f94176c42488
+      image: safeops-testbed:53f1d04908d3
       imagePullPolicy: IfNotPresent
       livenessProbe:
         failureThreshold: 3
@@ -165,7 +165,7 @@ resources:
           optional: false
         name: DB_CONNECTION_TIMEOUT_MS
       envFrom: []
-      image: safeops-testbed:f94176c42488
+      image: safeops-testbed:53f1d04908d3
       imagePullPolicy: IfNotPresent
       livenessProbe:
         failureThreshold: 3
@@ -220,7 +220,7 @@ resources:
       - name: WORK_MS
         value: '5'
       envFrom: []
-      image: safeops-testbed:f94176c42488
+      image: safeops-testbed:53f1d04908d3
       imagePullPolicy: IfNotPresent
       livenessProbe:
         failureThreshold: 3

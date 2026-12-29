@@ -3,19 +3,26 @@ OQ-17 and OQ-20 above all; it does not amend Decision 0047):
 
 - the repair inventory, exactly the owner-approved paths, held as data, with the frozen classifier's
   expectation for each (0047 §18-16);
-- the rolling protected-surface test over the first-parent chain 2e82e2e..HEAD plus the working
-  tree (re-baselined by owner ruling PLATFIX-1, decision 0048's PLATFIX-1 amendment): one
-  PLATFIX-1 commit with exactly the PLATFIX-1 paths, then at most the image-lock commit
-  (OQ-17 (a), (b)), and nothing after the image-lock commit, whatever it contains (OQ-17 (e));
+- the rolling protected-surface test over the first-parent chain c913ebd..HEAD plus the working
+  tree (re-baselined by owner ruling IMAGEFIX-1 with amendment A1, decision 0051's IMAGEFIX-1
+  amendment): one IMAGEFIX-1 commit with exactly the IMAGEFIX-1 paths, then at most the
+  image-lock commit (OQ-17 (a), (b)), and nothing after the image-lock commit, whatever it
+  contains (OQ-17 (e));
 - the closed chain 4d5a778..c2dcfae (CI-FIX-1's rolling rule, now closed: the CI-fix commit, the
   Revision-6 commit and the CLAUDE.md commit, each pinned to its parent and its exact paths;
   LOCKFIX-1);
 - the closed LOCKFIX-1 commit c2dcfae..2e82e2e (LOCKFIX-1's rolling rule, now closed: exactly the
   LOCKFIX-1 paths, pinned to its parent; PLATFIX-1);
-- PLATFIX-1's production change: the Chaos Mesh version reader and its one new constant only;
+- the closed PLATFIX-1 commit 2e82e2e..c913ebd (PLATFIX-1's rolling rule, now closed: exactly the
+  PLATFIX-1 paths, pinned to its parent; IMAGEFIX-1), whose production change is the Chaos Mesh
+  version reader and its one new constant only;
+- IMAGEFIX-1's changes: final_freeze.py only in `lock_from_observation`, testbed/Dockerfile only
+  by the one `ARG SOURCE_DATE_EPOCH` line, config/desired_state.yaml only in its four testbed
+  `image:` lines (amendment A1);
 - the closed pin of the repair commit (9cc37b4..4d5a778: exactly the 33 repair paths; CI-FIX-1);
 - the closed pin of Decision 0050's own commit (ffe2b7f..9cc37b4; MF-3);
 - Gate v1 pinned by blob identity to 90c6e9d (0047 §1, §18), with the import closure re-derived;
+  config/desired_state.yaml at its IMAGEFIX-1 blob (amendment A1), every other pin unchanged;
 - component pins of the protected production files the repair touches (closed: 9cc37b4..4d5a778);
 - the `campaign run --help` text names the do-nothing block (item 5).
 
@@ -45,8 +52,10 @@ CI_FIX_COMMIT = "2850aec0a20dc0602fc385703379635257afdee4"  # CI-FIX-1's one com
 REVISION_6_COMMIT = "72f260550cf72d07cdbaa0e72fac7db5cd6bd97c"  # Revision 6 [allow-design-change]
 CLAUDE_MD_COMMIT = "c2dcfaeb96210331da561e0f22ea537e13882210"  # CLAUDE.md before the live steps
 LOCKFIX_COMMIT = "2e82e2e414179ab3faf24a05859f0117ac347c0d"  # LOCKFIX-1's one commit
-# Owner ruling PLATFIX-1: the rolling test's baseline (LOCKFIX-1's: c2dcfae; CI-FIX-1's: 4d5a778).
-BASE = LOCKFIX_COMMIT
+PLATFIX_COMMIT = "c913ebd4d8c1576c8df6eafdd5476b260913d159"  # PLATFIX-1's one commit
+# Owner ruling IMAGEFIX-1: the rolling test's baseline (PLATFIX-1's: 2e82e2e; LOCKFIX-1's: c2dcfae;
+# CI-FIX-1's: 4d5a778).
+BASE = PLATFIX_COMMIT
 FFE2B7F = m14b4b_pin.B4B_CLOSURE  # M14B-4b closed
 DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
 DECISION_0051 = "docs/decisions/0051-m14-prefreeze-repair.md"
@@ -124,6 +133,23 @@ PLATFIX_PATHS: tuple[tuple[str, str], ...] = (
     ("M", "tests/test_m14b4a2_od1.py"),
 )
 
+# --- the IMAGEFIX-1 follow-up (owner ruling IMAGEFIX-1 with amendment A1; decision 0051's
+# IMAGEFIX-1 amendment) -------------------------------------------------------------------------
+# The one commit after the PLATFIX-1 commit, before the image lock: reproducible built images, and
+# the lock records each built image's manifest digest (live step 3); exactly these paths.
+DESIRED_STATE = "config/desired_state.yaml"
+FINAL_FREEZE = "safeops/experiment/campaign/execution/final_freeze.py"
+DOCKERFILE = "testbed/Dockerfile"
+IMAGEFIX_PATHS: tuple[tuple[str, str], ...] = (
+    ("M", DESIRED_STATE),
+    ("M", DECISION_0051),
+    ("M", FINAL_FREEZE),
+    ("M", "scripts/mutants.toml"),
+    ("M", DOCKERFILE),
+    ("M", "tests/test_m14_repair_scope.py"),
+    ("M", "tests/test_m14b4b_final_freeze.py"),
+)
+
 # The frozen classifier's expectation for every approved path (0047 §18-16). cli.py is
 # component-classified; its actual repair diff is checked separately.
 CORE = "shared surface: the M14 campaign evidence core"
@@ -188,6 +214,7 @@ REVISION_5_1_DESIGN_BLOB = "63dfe5ea93e943aa87e13f5444c5f9c637f3e812"  # final_f
 TEMPLATES = ("revision-6", "claude-md", "image-lock")  # OQ-17 (a): exactly this order, one each
 LOCKFIX_START = 2  # LOCKFIX-1: after the LOCKFIX-1 commit, only TEMPLATES[2:] (the image lock)
 PLATFIX_START = LOCKFIX_START  # PLATFIX-1: after the PLATFIX-1 commit, likewise only the image lock
+IMAGEFIX_START = PLATFIX_START  # IMAGEFIX-1: after the IMAGEFIX-1 commit, likewise only the lock
 
 
 @dataclass(frozen=True)
@@ -227,8 +254,10 @@ def rolling_problems(
     CI-FIX-1's rule (after 4d5a778: the CI-fix commit, then TEMPLATES from 0) still holds on the
     closed chain 4d5a778..c2dcfae; LOCKFIX-1's rule (after c2dcfae: the LOCKFIX-1 commit, then
     TEMPLATES from LOCKFIX_START) holds on the closed c2dcfae..2e82e2e; PLATFIX-1's rule (after
-    BASE: the PLATFIX-1 commit, then TEMPLATES from PLATFIX_START) holds on BASE..HEAD; the
-    self-tests of LOCKFIX-1's rule below exercise that same start. `commits` are the baseline's
+    2e82e2e: the PLATFIX-1 commit, then TEMPLATES from PLATFIX_START) holds on the closed
+    2e82e2e..c913ebd; IMAGEFIX-1's rule (after BASE: the IMAGEFIX-1 commit, then TEMPLATES from
+    IMAGEFIX_START) holds on BASE..HEAD; the self-tests of LOCKFIX-1's rule below exercise that
+    same start. `commits` are the baseline's
     first-parent descendants, oldest first; `pending` is the working-tree change against HEAD
     (against the baseline while there is no commit), None when there is none."""
     expected = tuple(sorted(first, key=lambda sp: sp[1]))
@@ -329,10 +358,63 @@ def collect(repo: Path, base: str) -> tuple[list[Change], Change | None, list[st
     return commits, pending, merges
 
 
-def test_the_history_after_2e82e2e_is_platfix_1_then_at_most_the_image_lock_commit() -> None:
+def test_the_history_after_c913ebd_is_imagefix_1_then_at_most_the_image_lock_commit() -> None:
     commits, pending, merges = collect(REPO, BASE)
     assert merges == []
-    assert rolling_problems(PLATFIX_PATHS, commits, pending, PLATFIX_START) == []
+    assert rolling_problems(IMAGEFIX_PATHS, commits, pending, IMAGEFIX_START) == []
+
+
+def test_the_imagefix_paths_are_the_owner_rulings() -> None:
+    """IMAGEFIX-1 with amendment A1 allows exactly these seven paths: the Dockerfile, the lock
+    writer and its tests, the mutants, this test, decision 0051's amendment and, under A1, the
+    regenerated desired state."""
+    assert [p for _, p in IMAGEFIX_PATHS] == sorted(
+        (
+            "config/desired_state.yaml",
+            "docs/decisions/0051-m14-prefreeze-repair.md",
+            "safeops/experiment/campaign/execution/final_freeze.py",
+            "scripts/mutants.toml",
+            "testbed/Dockerfile",
+            "tests/test_m14_repair_scope.py",
+            "tests/test_m14b4b_final_freeze.py",
+        )
+    )
+    assert {s for s, _ in IMAGEFIX_PATHS} == {"M"}
+    assert TEMPLATES[IMAGEFIX_START:] == ("image-lock",)
+
+
+def test_imagefix_1_changes_final_freeze_only_in_the_lock_writer() -> None:
+    """IMAGEFIX-1 changes final_freeze.py only in `lock_from_observation` (with its docstring): the
+    working tree against BASE (before the IMAGEFIX-1 commit, the candidate; after it, the commit,
+    which no later allowed commit may change)."""
+    base = _top_level(m14b4b_pin.history_text(REPO, BASE, FINAL_FREEZE))
+    now = _top_level((REPO / FINAL_FREEZE).read_text())
+    assert {k for k in base.keys() | now.keys() if base.get(k) != now.get(k)} == {
+        "lock_from_observation"
+    }
+
+
+def test_imagefix_1_adds_only_the_source_date_epoch_line_to_the_dockerfile() -> None:
+    """Every RUN step sees the build's SOURCE_DATE_EPOCH through one ARG in the base stage, which
+    the testbed and loadgen stages inherit; nothing else in the Dockerfile changes."""
+    base = m14b4b_pin.history_text(REPO, BASE, DOCKERFILE).splitlines(True)
+    now = (REPO / DOCKERFILE).read_text().splitlines(True)
+    (at,) = [i for i, line in enumerate(base) if re.fullmatch(r"FROM \S+ AS base\n", line)]
+    assert now == base[: at + 1] + ["ARG SOURCE_DATE_EPOCH\n"] + base[at + 1 :]
+
+
+def test_imagefix_1_changes_the_desired_state_only_in_its_four_testbed_image_lines() -> None:
+    """Amendment A1: config/desired_state.yaml differs from BASE in exactly its four testbed
+    `image:` lines, each now the testbed image's current content tag."""
+    from safeops import manifests
+
+    base = m14b4b_pin.history_text(REPO, BASE, DESIRED_STATE).splitlines(True)
+    now = (REPO / DESIRED_STATE).read_text().splitlines(True)
+    assert len(now) == len(base)
+    changed = [(b, n) for b, n in zip(base, now, strict=True) if b != n]
+    assert len(changed) == 4
+    assert {b for b, _ in changed} == {"      image: safeops-testbed:f94176c42488\n"}
+    assert {n for _, n in changed} == {f"      image: {manifests.image_refs()['testbed']}\n"}
 
 
 def test_the_platfix_paths_are_the_owner_rulings() -> None:
@@ -352,12 +434,10 @@ def test_the_platfix_paths_are_the_owner_rulings() -> None:
 
 
 def test_platfix_1_changes_production_only_in_the_chaos_mesh_reader() -> None:
-    """PLATFIX-1 changes production.py only in `running_chaos_mesh_version` and its one new
-    constant, `CHAOS_MESH_UNVERSIONED`: the working tree against BASE (before the PLATFIX-1 commit,
-    the candidate; after it, the commit, which no later allowed commit may change)."""
-    m14b4b_pin.require_commit(REPO, BASE)
-    base = _top_level(m14b4b_pin.history_text(REPO, BASE, PRODUCTION))
-    now = _top_level((REPO / PRODUCTION).read_text())
+    """PLATFIX-1 changed production.py only in `running_chaos_mesh_version` and its one new
+    constant, `CHAOS_MESH_UNVERSIONED` (a closed pin, 2e82e2e..c913ebd; IMAGEFIX-1)."""
+    base = _top_level(m14b4b_pin.history_text(REPO, LOCKFIX_COMMIT, PRODUCTION))
+    now = _top_level(m14b4b_pin.history_text(REPO, PLATFIX_COMMIT, PRODUCTION))
     changed = {k for k in base.keys() | now.keys() if base.get(k) != now.get(k)}
     assert changed == {"CHAOS_MESH_UNVERSIONED", "running_chaos_mesh_version"}
 
@@ -454,11 +534,30 @@ def test_the_lockfix_1_commit_changed_exactly_its_paths() -> None:
 
 
 def test_the_closed_lockfix_1_chain_is_the_lockfix_1_commit_under_lockfix_1() -> None:
-    m14b4b_pin.require_commit(REPO, BASE)
-    assert first_parent_chain(REPO, CLAUDE_MD_COMMIT, BASE) == [LOCKFIX_COMMIT]
-    assert _git("rev-list", "--min-parents=2", f"{CLAUDE_MD_COMMIT}..{BASE}").split() == []
+    m14b4b_pin.require_commit(REPO, LOCKFIX_COMMIT)
+    assert first_parent_chain(REPO, CLAUDE_MD_COMMIT, LOCKFIX_COMMIT) == [LOCKFIX_COMMIT]
+    assert (
+        _git("rev-list", "--min-parents=2", f"{CLAUDE_MD_COMMIT}..{LOCKFIX_COMMIT}").split() == []
+    )
     assert (
         rolling_problems(LOCKFIX_PATHS, [commit_change(REPO, LOCKFIX_COMMIT)], None, LOCKFIX_START)
+        == []
+    )
+
+
+# --- the closed PLATFIX-1 commit 2e82e2e..c913ebd (owner ruling IMAGEFIX-1) -----------------------
+
+
+def test_the_platfix_1_commit_changed_exactly_its_paths() -> None:
+    assert closed_commit_problems(REPO, LOCKFIX_COMMIT, PLATFIX_COMMIT, PLATFIX_PATHS) == []
+
+
+def test_the_closed_platfix_1_chain_is_the_platfix_1_commit_under_platfix_1() -> None:
+    m14b4b_pin.require_commit(REPO, BASE)
+    assert first_parent_chain(REPO, LOCKFIX_COMMIT, BASE) == [PLATFIX_COMMIT]
+    assert _git("rev-list", "--min-parents=2", f"{LOCKFIX_COMMIT}..{BASE}").split() == []
+    assert (
+        rolling_problems(PLATFIX_PATHS, [commit_change(REPO, PLATFIX_COMMIT)], None, PLATFIX_START)
         == []
     )
 
@@ -879,8 +978,12 @@ GATE_V1_CONFIG_BLOBS = {
     "config/evidence_requirements.yaml": "2ff4a135e2218b271e8ae24760fd8cdf1871dc66",
     "config/gate_weights.yaml": "90407ccdd41b34c110e67200c0e279014b58326d",
     "config/topology.yaml": "53be379082d9feff59978c469133a79aa73d924a",
-    "config/desired_state.yaml": "f219b43844b81fb5d092b76e5b30cedd2139bcfc",
+    # owner ruling IMAGEFIX-1, amendment A1 (decision 0051): regenerated by `make desired-state`,
+    # only its four testbed `image:` lines changed from the 90c6e9d blob below
+    "config/desired_state.yaml": "36403c952805bd6acae6d183b783597f0b1f05ac",
 }
+DESIRED_STATE_90C6E9D_BLOB = "f219b43844b81fb5d092b76e5b30cedd2139bcfc"  # its blob at 90c6e9d
+GATE_V1_COMMIT = "90c6e9d0ce65e779707c5dde3b9c193f4db2f8fa"
 
 
 def git_blob_id(data: bytes) -> str:
@@ -900,6 +1003,20 @@ def gate_v1_mismatches(root: Path) -> list[str]:
 def test_every_gate_v1_dependency_is_blob_identical_to_90c6e9d() -> None:
     assert len({**GATE_V1_BLOBS, **GATE_V1_CONFIG_BLOBS}) == 23
     assert gate_v1_mismatches(REPO) == []
+
+
+def test_the_22_other_gate_v1_pins_are_the_90c6e9d_blobs() -> None:
+    """Amendment A1 re-pins config/desired_state.yaml only: every other pin is its 90c6e9d blob,
+    and the desired state's 90c6e9d blob is the one recorded before A1."""
+    m14b4b_pin.require_commit(REPO, GATE_V1_COMMIT)
+    others = {
+        k: v for k, v in {**GATE_V1_BLOBS, **GATE_V1_CONFIG_BLOBS}.items() if k != DESIRED_STATE
+    }
+    assert len(others) == 22
+    for rel, blob in others.items():
+        assert _git("rev-parse", f"{GATE_V1_COMMIT}:{rel}").strip() == blob, rel
+    at_gate_v1 = _git("rev-parse", f"{GATE_V1_COMMIT}:{DESIRED_STATE}").strip()
+    assert at_gate_v1 == DESIRED_STATE_90C6E9D_BLOB != GATE_V1_CONFIG_BLOBS[DESIRED_STATE]
 
 
 def test_the_blob_pin_detects_a_changed_or_missing_dependency(tmp_path) -> None:
