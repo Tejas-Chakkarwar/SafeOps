@@ -13,6 +13,8 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 >
 > **M15 status: not started.** Milestone 14 is complete (see Completed below). Its closure is decision 0052, which lands in the M14 closure commit together with this CLAUDE.md update; the M14 closure SHA is that commit, once its exact-SHA CI is green. M15 starts only on the owner's go-ahead after that commit, and each M15 step needs the owner's go-ahead.
 >
+> **Approved follow-up (decision 0053).** A separately pre-registered second-model study on `claude-haiku-5-5`: M14's frozen method under its own campaign identity, budget, freeze, qualification, population and replay, reported beside the Sonnet results and never pooled. It runs only after M15 on Sonnet, in 0053's order, and changes nothing above.
+>
 > M15 inputs (pointers, not copies; decision 0052 records every hash):
 > - **Population and replay.** `~/SafeOps-backups/m14-final/population.json` (SHA-256 `5557609af7cae0c2c949251e71037c0a25f41ec2d136a307facc06e0399abad8`, the 250 Phase-A records) and `~/SafeOps-backups/m14-final/replay.json` (SHA-256 `c15da09da56014fa70488077516177860dd79fbb4888d8b0112c2cec7311857a`; N = 193; integrity passed for 201 records, 12,663 decision bits). Campaign evidence is read only, never edited, re-run or added to.
 > - **Gates.** 0045 §7 and 0047 §21, unchanged (the list under Carried forward below): the frozen population, integrity passed, `is_pilot_run == false`, and the frozen commit (`ff53152`), Gate, policy provenance, grid and pricing.
