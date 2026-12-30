@@ -11,7 +11,7 @@ AI incident-response system for Kubernetes with a risk-aware safety gate in fron
 > **Milestone 15 — Analysis + curve + funnel.**
 > Done when: "Curve generated over fixed `N`; funnel and all out-of-cohort rates reported" (design §14, verbatim).
 >
-> **M15 status: not started.** Milestone 14 is complete (see Completed below). Its closure is decision 0052, which lands in the M14 closure commit together with this CLAUDE.md update; the M14 closure SHA is that commit, once its exact-SHA CI is green. M15 starts only on the owner's go-ahead after that commit, and each M15 step needs the owner's go-ahead.
+> M15 status: the analysis method is frozen by decision 0054 (M15A); M15B, the implementation, is next; no analysis has run. Milestone 14 is complete (see Completed below). Its closure is decision 0052, which lands in the M14 closure commit together with this CLAUDE.md update; the M14 closure SHA is that commit, once its exact-SHA CI is green. M15 starts only on the owner's go-ahead after that commit, and each M15 step needs the owner's go-ahead.
 >
 > **Approved follow-up (decision 0053).** A separately pre-registered second-model study on `claude-haiku-5-5`: M14's frozen method under its own campaign identity, budget, freeze, qualification, population and replay, reported beside the Sonnet results and never pooled. It runs only after M15 on Sonnet, in 0053's order, and changes nothing above.
 >
