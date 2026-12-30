@@ -3,11 +3,15 @@ OQ-17 and OQ-20 above all; it does not amend Decision 0047):
 
 - the repair inventory, exactly the owner-approved paths, held as data, with the frozen classifier's
   expectation for each (0047 §18-16);
-- the rolling protected-surface test over the first-parent chain c913ebd..HEAD plus the working
-  tree (re-baselined by owner ruling IMAGEFIX-1 with amendment A1, decision 0051's IMAGEFIX-1
-  amendment): one IMAGEFIX-1 commit with exactly the IMAGEFIX-1 paths, then at most the
-  image-lock commit (OQ-17 (a), (b)), and nothing after the image-lock commit, whatever it
-  contains (OQ-17 (e));
+- the M14 closure rebaseline (decision 0052; owner gate CL-1, rules R1-R4; OQ-17 (e)'s "separately
+  reviewed, owner-approved M14 closure change"): the first-parent chain ff53152..HEAD begins with
+  exactly one M14 closure commit, parent ff53152, with exactly the CL-1 paths (while it is
+  uncommitted, the working-tree change against ff53152 matches those paths alone); after the
+  closure commit neither later commits nor the working tree are read, so the rolling repair-scope
+  rule constrains nothing, and M14's repair-scope regime ends;
+- the closed IMAGEFIX-1 chain c913ebd..ff53152 (IMAGEFIX-1's rolling rule, now closed by R1: the
+  IMAGEFIX-1 commit 8f907a1, parent c913ebd, exactly the IMAGEFIX-1 paths; then the image-lock
+  commit ff53152, parent 8f907a1, exactly `A config/campaign-images.json` with valid content);
 - the closed chain 4d5a778..c2dcfae (CI-FIX-1's rolling rule, now closed: the CI-fix commit, the
   Revision-6 commit and the CLAUDE.md commit, each pinned to its parent and its exact paths;
   LOCKFIX-1);
@@ -16,9 +20,10 @@ OQ-17 and OQ-20 above all; it does not amend Decision 0047):
 - the closed PLATFIX-1 commit 2e82e2e..c913ebd (PLATFIX-1's rolling rule, now closed: exactly the
   PLATFIX-1 paths, pinned to its parent; IMAGEFIX-1), whose production change is the Chaos Mesh
   version reader and its one new constant only;
-- IMAGEFIX-1's changes: final_freeze.py only in `lock_from_observation`, testbed/Dockerfile only
-  by the one `ARG SOURCE_DATE_EPOCH` line, config/desired_state.yaml only in its four testbed
-  `image:` lines (amendment A1);
+- IMAGEFIX-1's changes, now compared commit to commit (c913ebd -> 8f907a1; decision 0052):
+  final_freeze.py only in `lock_from_observation`, testbed/Dockerfile only by the one
+  `ARG SOURCE_DATE_EPOCH` line, config/desired_state.yaml only in its four testbed `image:` lines
+  (amendment A1);
 - the closed pin of the repair commit (9cc37b4..4d5a778: exactly the 33 repair paths; CI-FIX-1);
 - the closed pin of Decision 0050's own commit (ffe2b7f..9cc37b4; MF-3);
 - Gate v1 pinned by blob identity to 90c6e9d (0047 §1, §18), with the import closure re-derived;
@@ -53,9 +58,11 @@ REVISION_6_COMMIT = "72f260550cf72d07cdbaa0e72fac7db5cd6bd97c"  # Revision 6 [al
 CLAUDE_MD_COMMIT = "c2dcfaeb96210331da561e0f22ea537e13882210"  # CLAUDE.md before the live steps
 LOCKFIX_COMMIT = "2e82e2e414179ab3faf24a05859f0117ac347c0d"  # LOCKFIX-1's one commit
 PLATFIX_COMMIT = "c913ebd4d8c1576c8df6eafdd5476b260913d159"  # PLATFIX-1's one commit
-# Owner ruling IMAGEFIX-1: the rolling test's baseline (PLATFIX-1's: 2e82e2e; LOCKFIX-1's: c2dcfae;
-# CI-FIX-1's: 4d5a778).
-BASE = PLATFIX_COMMIT
+IMAGEFIX_COMMIT = "8f907a1349b7200a9ed152f9ba88345da6295bcb"  # IMAGEFIX-1's one commit
+IMAGE_LOCK_COMMIT = "ff53152d64352696031ac544b241be4aba1e3314"  # the image-lock commit
+# Decision 0052 (owner gate CL-1): the rolling test's baseline is the image-lock commit
+# (IMAGEFIX-1's: c913ebd; PLATFIX-1's: 2e82e2e; LOCKFIX-1's: c2dcfae; CI-FIX-1's: 4d5a778).
+BASE = IMAGE_LOCK_COMMIT
 FFE2B7F = m14b4b_pin.B4B_CLOSURE  # M14B-4b closed
 DECISION_0050 = "docs/decisions/0050-m14b-owner-rulings.md"
 DECISION_0051 = "docs/decisions/0051-m14-prefreeze-repair.md"
@@ -149,6 +156,19 @@ IMAGEFIX_PATHS: tuple[tuple[str, str], ...] = (
     ("M", "tests/test_m14_repair_scope.py"),
     ("M", "tests/test_m14b4b_final_freeze.py"),
 )
+
+# --- the M14 closure change (decision 0052; owner gate CL-1, rules R1-R4) ------------------------
+# The one commit after the image-lock commit, after the campaign closed through B1's rules (OQ-17
+# (e)): exactly these paths and statuses.
+DECISION_0052 = "docs/decisions/0052-m14-campaign-closure.md"
+CLOSURE_PATHS: tuple[tuple[str, str], ...] = (
+    ("M", "CLAUDE.md"),
+    ("M", "README.md"),
+    ("A", DECISION_0052),
+    ("M", "tests/test_m14_repair_scope.py"),
+)
+# IMAGEFIX-1's testbed content tag, as the IMAGEFIX-1 commit wrote it and the lock records it
+IMAGEFIX_TESTBED_TAG = "safeops-testbed:53f1d04908d3"
 
 # The frozen classifier's expectation for every approved path (0047 §18-16). cli.py is
 # component-classified; its actual repair diff is checked separately.
@@ -255,10 +275,11 @@ def rolling_problems(
     closed chain 4d5a778..c2dcfae; LOCKFIX-1's rule (after c2dcfae: the LOCKFIX-1 commit, then
     TEMPLATES from LOCKFIX_START) holds on the closed c2dcfae..2e82e2e; PLATFIX-1's rule (after
     2e82e2e: the PLATFIX-1 commit, then TEMPLATES from PLATFIX_START) holds on the closed
-    2e82e2e..c913ebd; IMAGEFIX-1's rule (after BASE: the IMAGEFIX-1 commit, then TEMPLATES from
-    IMAGEFIX_START) holds on BASE..HEAD; the self-tests of LOCKFIX-1's rule below exercise that
-    same start. `commits` are the baseline's
-    first-parent descendants, oldest first; `pending` is the working-tree change against HEAD
+    2e82e2e..c913ebd; IMAGEFIX-1's rule (after c913ebd: the IMAGEFIX-1 commit, then TEMPLATES
+    from IMAGEFIX_START) holds on the closed c913ebd..ff53152 (decision 0052, R1; after BASE the
+    M14 closure rule, `closure_problems`, applies instead); the self-tests of LOCKFIX-1's rule
+    below exercise that same start. `commits` are the baseline's first-parent descendants, oldest
+    first; `pending` is the working-tree change against HEAD
     (against the baseline while there is no commit), None when there is none."""
     expected = tuple(sorted(first, key=lambda sp: sp[1]))
     if not commits:
@@ -330,13 +351,25 @@ def first_parent_chain(repo: Path, base: str, head: str) -> list[str]:
     return _git("rev-list", "--reverse", "--first-parent", f"{base}..{head}", repo=repo).split()
 
 
-def collect(repo: Path, base: str) -> tuple[list[Change], Change | None, list[str]]:
+def collect(
+    repo: Path, base: str, stop_at_first: bool = False
+) -> tuple[list[Change], Change | None, list[str]]:
     """The commits after `base` (first parent, oldest first), the pending working-tree change, and
-    the merge commits (which are refused outright)."""
+    the merge commits in `base..HEAD`, which the caller judges (the earlier rolling rules refused
+    any; the M14 closure rule refuses one only as the closure commit itself, by its parent pin).
+    With `stop_at_first` (decision 0052, R3): once a first commit after `base` exists, only that
+    commit is read. No later commit is read, the working tree after it is not read (pending is
+    None), and the merges are those in `base..<that commit>`; only the commit ids of the
+    first-parent chain are listed, to find it. With no commit yet, the pending change is read
+    against `base` as without it."""
     m14b4b_pin.require_commit(repo, base)
     _git("merge-base", "--is-ancestor", base, "HEAD", repo=repo)
+    chain = first_parent_chain(repo, base, "HEAD")
+    if stop_at_first and chain:
+        merges = _git("rev-list", "--min-parents=2", f"{base}..{chain[0]}", repo=repo).split()
+        return [commit_change(repo, chain[0])], None, merges
     merges = _git("rev-list", "--min-parents=2", f"{base}..HEAD", repo=repo).split()
-    commits = [commit_change(repo, c) for c in first_parent_chain(repo, base, "HEAD")]
+    commits = [commit_change(repo, c) for c in chain]
     against = "HEAD" if commits else base
     rows = _name_status(_git("diff", "--name-status", "--no-renames", against, repo=repo))
     untracked = _git("ls-files", "--others", "--exclude-standard", "-z", repo=repo)
@@ -358,10 +391,84 @@ def collect(repo: Path, base: str) -> tuple[list[Change], Change | None, list[st
     return commits, pending, merges
 
 
-def test_the_history_after_c913ebd_is_imagefix_1_then_at_most_the_image_lock_commit() -> None:
-    commits, pending, merges = collect(REPO, BASE)
-    assert merges == []
-    assert rolling_problems(IMAGEFIX_PATHS, commits, pending, IMAGEFIX_START) == []
+def closure_problems(
+    first: tuple[tuple[str, str], ...],
+    commits: list[Change],
+    pending: Change | None,
+) -> list[str]:
+    """The M14 closure rule (decision 0052, R2 and R3), as a pure function of the history after the
+    image-lock commit. Before any commit, the pending working-tree change must be exactly `first`'s
+    (status, path) set; once there is a commit, the first one must be exactly `first`, and nothing
+    after it, committed or pending, is constrained."""
+    expected = tuple(sorted(first, key=lambda sp: sp[1]))
+    if not commits:
+        if pending is None or pending.paths != expected:
+            return ["the uncommitted M14 closure candidate is not exactly the closure paths"]
+        return []
+    if commits[0].paths != expected:
+        return ["commit 1 after the image-lock commit is not exactly the M14 closure paths"]
+    return []
+
+
+def closure_history_problems(
+    repo: Path, base: str, first: tuple[tuple[str, str], ...]
+) -> list[str]:
+    """The M14 closure rule over `repo`'s real history after `base` (decision 0052, R2 and R3): the
+    first commit on the first-parent chain (or, before it, the pending change) is exactly `first`,
+    and that commit's only parent is `base` (which refuses a merge as the closure commit, and a
+    closure-shaped commit reached only through a later merge). Nothing after it is read
+    (`collect(..., stop_at_first=True)`)."""
+    commits, pending, _merges = collect(repo, base, stop_at_first=True)
+    problems = closure_problems(first, commits, pending)
+    if commits:
+        closure = first_parent_chain(repo, base, "HEAD")[0]
+        problems += closed_commit_problems(repo, base, closure, first)
+    return problems
+
+
+def test_the_history_after_ff53152_is_the_m14_closure_commit_then_unconstrained() -> None:
+    """R2 and R3: the first commit after ff53152 is the M14 closure commit, parent ff53152, exactly
+    the CL-1 paths (or, while it is uncommitted, the working-tree change has exactly those paths);
+    nothing after it, committed or pending, is read. A merge is refused only as the closure commit
+    itself (its only parent is ff53152)."""
+    assert closure_history_problems(REPO, BASE, CLOSURE_PATHS) == []
+
+
+def test_the_closure_paths_are_the_owner_rulings() -> None:
+    """Owner gate CL-1 (c) allows exactly these four paths, with these statuses."""
+    assert CLOSURE_PATHS == (
+        ("M", "CLAUDE.md"),
+        ("M", "README.md"),
+        ("A", "docs/decisions/0052-m14-campaign-closure.md"),
+        ("M", "tests/test_m14_repair_scope.py"),
+    )
+    assert list(CLOSURE_PATHS) == sorted(CLOSURE_PATHS, key=lambda sp: sp[1])
+
+
+# --- the closed IMAGEFIX-1 chain c913ebd..ff53152 (decision 0052, R1) -----------------------------
+
+
+def test_the_imagefix_1_commit_changed_exactly_its_paths() -> None:
+    assert closed_commit_problems(REPO, PLATFIX_COMMIT, IMAGEFIX_COMMIT, IMAGEFIX_PATHS) == []
+
+
+def test_the_image_lock_commit_created_exactly_the_lock() -> None:
+    assert closed_commit_problems(REPO, IMAGEFIX_COMMIT, IMAGE_LOCK_COMMIT, (("A", LOCK),)) == []
+    assert commit_change(REPO, IMAGE_LOCK_COMMIT).lock_valid is True
+
+
+def test_the_closed_imagefix_1_chain_is_imagefix_1_then_the_image_lock_under_imagefix_1() -> None:
+    m14b4b_pin.require_commit(REPO, IMAGE_LOCK_COMMIT)
+    assert first_parent_chain(REPO, PLATFIX_COMMIT, IMAGE_LOCK_COMMIT) == [
+        IMAGEFIX_COMMIT,
+        IMAGE_LOCK_COMMIT,
+    ]
+    assert (
+        _git("rev-list", "--min-parents=2", f"{PLATFIX_COMMIT}..{IMAGE_LOCK_COMMIT}").split() == []
+    )
+    changes = [commit_change(REPO, c) for c in (IMAGEFIX_COMMIT, IMAGE_LOCK_COMMIT)]
+    assert template_of(changes[1]) == "image-lock"
+    assert rolling_problems(IMAGEFIX_PATHS, changes, None, IMAGEFIX_START) == []
 
 
 def test_the_imagefix_paths_are_the_owner_rulings() -> None:
@@ -383,38 +490,61 @@ def test_the_imagefix_paths_are_the_owner_rulings() -> None:
     assert TEMPLATES[IMAGEFIX_START:] == ("image-lock",)
 
 
+def imagefix_final_freeze_changes(repo: Path, before: str, after: str) -> set[str]:
+    """The top-level components of final_freeze.py that differ between the two fixed commits
+    `before` and `after` (never the working tree; decision 0052)."""
+    base = _top_level(m14b4b_pin.history_text(repo, before, FINAL_FREEZE))
+    now = _top_level(m14b4b_pin.history_text(repo, after, FINAL_FREEZE))
+    return {k for k in base.keys() | now.keys() if base.get(k) != now.get(k)}
+
+
+def imagefix_dockerfile_problems(repo: Path, before: str, after: str) -> list[str]:
+    """testbed/Dockerfile at `after` against `before` (two fixed commits, never the working tree):
+    a problem unless `after` is `before` plus one `ARG SOURCE_DATE_EPOCH` line right after the
+    one `FROM ... AS base` line."""
+    base = m14b4b_pin.history_text(repo, before, DOCKERFILE).splitlines(True)
+    now = m14b4b_pin.history_text(repo, after, DOCKERFILE).splitlines(True)
+    at = [i for i, line in enumerate(base) if re.fullmatch(r"FROM \S+ AS base\n", line)]
+    if len(at) != 1:
+        return [f"{before[:7]}'s Dockerfile has {len(at)} base stages, not one"]
+    if now != base[: at[0] + 1] + ["ARG SOURCE_DATE_EPOCH\n"] + base[at[0] + 1 :]:
+        return [f"{after[:7]}'s Dockerfile is not {before[:7]}'s plus the SOURCE_DATE_EPOCH line"]
+    return []
+
+
+def imagefix_desired_state_changes(repo: Path, before: str, after: str) -> list[tuple[str, str]]:
+    """The (before, after) line pairs in which config/desired_state.yaml differs between the two
+    fixed commits `before` and `after` (never the working tree); both have the same line count."""
+    base = m14b4b_pin.history_text(repo, before, DESIRED_STATE).splitlines(True)
+    now = m14b4b_pin.history_text(repo, after, DESIRED_STATE).splitlines(True)
+    assert len(now) == len(base)
+    return [(b, n) for b, n in zip(base, now, strict=True) if b != n]
+
+
 def test_imagefix_1_changes_final_freeze_only_in_the_lock_writer() -> None:
-    """IMAGEFIX-1 changes final_freeze.py only in `lock_from_observation` (with its docstring): the
-    working tree against BASE (before the IMAGEFIX-1 commit, the candidate; after it, the commit,
-    which no later allowed commit may change)."""
-    base = _top_level(m14b4b_pin.history_text(REPO, BASE, FINAL_FREEZE))
-    now = _top_level((REPO / FINAL_FREEZE).read_text())
-    assert {k for k in base.keys() | now.keys() if base.get(k) != now.get(k)} == {
-        "lock_from_observation"
-    }
+    """IMAGEFIX-1 changed final_freeze.py only in `lock_from_observation` (with its docstring): a
+    closed pin comparing the two fixed commits c913ebd and 8f907a1 (decision 0052)."""
+    changes = imagefix_final_freeze_changes(REPO, PLATFIX_COMMIT, IMAGEFIX_COMMIT)
+    assert changes == {"lock_from_observation"}
 
 
 def test_imagefix_1_adds_only_the_source_date_epoch_line_to_the_dockerfile() -> None:
     """Every RUN step sees the build's SOURCE_DATE_EPOCH through one ARG in the base stage, which
-    the testbed and loadgen stages inherit; nothing else in the Dockerfile changes."""
-    base = m14b4b_pin.history_text(REPO, BASE, DOCKERFILE).splitlines(True)
-    now = (REPO / DOCKERFILE).read_text().splitlines(True)
-    (at,) = [i for i, line in enumerate(base) if re.fullmatch(r"FROM \S+ AS base\n", line)]
-    assert now == base[: at + 1] + ["ARG SOURCE_DATE_EPOCH\n"] + base[at + 1 :]
+    the testbed and loadgen stages inherit; nothing else in the Dockerfile changed (c913ebd ->
+    8f907a1, a closed pin; decision 0052)."""
+    assert imagefix_dockerfile_problems(REPO, PLATFIX_COMMIT, IMAGEFIX_COMMIT) == []
 
 
 def test_imagefix_1_changes_the_desired_state_only_in_its_four_testbed_image_lines() -> None:
-    """Amendment A1: config/desired_state.yaml differs from BASE in exactly its four testbed
-    `image:` lines, each now the testbed image's current content tag."""
-    from safeops import manifests
-
-    base = m14b4b_pin.history_text(REPO, BASE, DESIRED_STATE).splitlines(True)
-    now = (REPO / DESIRED_STATE).read_text().splitlines(True)
-    assert len(now) == len(base)
-    changed = [(b, n) for b, n in zip(base, now, strict=True) if b != n]
+    """Amendment A1: config/desired_state.yaml at 8f907a1 differs from c913ebd in exactly its four
+    testbed `image:` lines, each IMAGEFIX-1's testbed content tag, which the image-lock commit's
+    lock records (a closed pin; decision 0052)."""
+    changed = imagefix_desired_state_changes(REPO, PLATFIX_COMMIT, IMAGEFIX_COMMIT)
     assert len(changed) == 4
     assert {b for b, _ in changed} == {"      image: safeops-testbed:f94176c42488\n"}
-    assert {n for _, n in changed} == {f"      image: {manifests.image_refs()['testbed']}\n"}
+    assert {n for _, n in changed} == {f"      image: {IMAGEFIX_TESTBED_TAG}\n"}
+    lock = m14b4b_pin.history_text(REPO, IMAGE_LOCK_COMMIT, LOCK)
+    assert f'"docker.io/library/{IMAGEFIX_TESTBED_TAG}":' in lock
 
 
 def test_the_platfix_paths_are_the_owner_rulings() -> None:
@@ -553,9 +683,9 @@ def test_the_platfix_1_commit_changed_exactly_its_paths() -> None:
 
 
 def test_the_closed_platfix_1_chain_is_the_platfix_1_commit_under_platfix_1() -> None:
-    m14b4b_pin.require_commit(REPO, BASE)
-    assert first_parent_chain(REPO, LOCKFIX_COMMIT, BASE) == [PLATFIX_COMMIT]
-    assert _git("rev-list", "--min-parents=2", f"{LOCKFIX_COMMIT}..{BASE}").split() == []
+    m14b4b_pin.require_commit(REPO, PLATFIX_COMMIT)
+    assert first_parent_chain(REPO, LOCKFIX_COMMIT, PLATFIX_COMMIT) == [PLATFIX_COMMIT]
+    assert _git("rev-list", "--min-parents=2", f"{LOCKFIX_COMMIT}..{PLATFIX_COMMIT}").split() == []
     assert (
         rolling_problems(PLATFIX_PATHS, [commit_change(REPO, PLATFIX_COMMIT)], None, PLATFIX_START)
         == []
@@ -929,6 +1059,348 @@ def test_a_missing_baseline_skips_locally_and_fails_in_ci(disposable, monkeypatc
         m14b4b_pin.history_names(repo, missing, missing)
 
 
+# --- the M14 closure rule (decision 0052, R1-R3): self-tests of the pure function ---------------
+
+CLOSUREC = Change(CLOSURE_PATHS, message="docs: close Milestone 14\n")
+
+
+def _closure(commits, pending=None) -> list[str]:
+    return closure_problems(CLOSURE_PATHS, commits, pending)
+
+
+def test_the_closure_commit_passes() -> None:
+    assert _closure([CLOSUREC]) == []
+
+
+def test_a_pending_change_with_exactly_the_closure_paths_passes() -> None:
+    assert _closure([], Change(CLOSURE_PATHS)) == []  # R2: by paths alone, before the commit
+
+
+AFTER_CLOSURE = {
+    **AFTER_LOCK,
+    "the-closure-paths-again": CLOSUREC,
+    "the-design": REV6,
+    "gate-v1": Change((("M", "safeops/gate/shadow.py"),)),
+}
+
+
+@pytest.mark.parametrize("name", sorted(AFTER_CLOSURE))
+def test_nothing_after_the_closure_commit_is_constrained(name) -> None:
+    """R3: after the closure commit the rolling repair-scope rule constrains no later commit and no
+    pending change (Gate v1 stays pinned by blob identity elsewhere in this file, R4)."""
+    later = AFTER_CLOSURE[name]
+    assert _closure([CLOSUREC, later]) == [], name
+    assert _closure([CLOSUREC, later, later]) == [], name
+    assert _closure([CLOSUREC], Change(later.paths, None, "1" * 40, True)) == [], name
+
+
+CLOSURE_FORBIDDEN = {
+    "nothing-yet": ([], None),
+    "pending-missing-path": ([], Change(CLOSURE_PATHS[:3])),
+    "pending-extra-path": ([], Change(CLOSURE_PATHS + (("M", "safeops/cli.py"),))),
+    "pending-wrong-status": ([], Change(tuple(("M", p) for _, p in CLOSURE_PATHS))),
+    "pending-lock-shaped": ([], LOCKC),
+    "commit-missing-path": ([Change(CLOSURE_PATHS[1:])], None),
+    "commit-extra-path": ([Change(CLOSURE_PATHS + (("M", LOCK),))], None),
+    "empty-commit-first": ([Change(())], None),
+    "a-second-lock-commit-first": ([LOCKC], None),
+    "another-commit-before-the-closure": ([CLAUDE, CLOSUREC], None),
+    "a-decision-before-the-closure": ([PA, CLOSUREC], None),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CLOSURE_FORBIDDEN))
+def test_every_history_not_starting_with_the_closure_commit_fails(name) -> None:
+    """R2: the first commit after ff53152 (or, before it, the pending change) is exactly the closure
+    paths; any other commit first, or a closure candidate with other paths, fails."""
+    assert _closure(*CLOSURE_FORBIDDEN[name]), name
+
+
+def _closure_repo(repo: Path) -> str:
+    """`repo` with the four closure paths' pre-closure files committed; returns that commit."""
+    for rel in ("README.md", "tests/test_m14_repair_scope.py"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(f"{rel}\n")
+    (repo / "docs/decisions").mkdir(parents=True, exist_ok=True)
+    _git("add", "-A", repo=repo)
+    _commit(repo, "config: the image lock stand-in")
+    return _git("rev-parse", "HEAD", repo=repo).strip()
+
+
+def _write_closure(repo: Path) -> None:
+    for rel in ("CLAUDE.md", "README.md", "tests/test_m14_repair_scope.py"):
+        (repo / rel).write_text("closed\n")
+    (repo / DECISION_0052).write_text("# 0052\n")
+
+
+def test_the_plumbing_reads_the_closure_then_leaves_later_commits_alone(neutral_disposable) -> None:
+    repo, _ = neutral_disposable
+    base = _closure_repo(repo)
+    commits, pending, _ = collect(repo, base)
+    assert not commits and pending is None and _closure(commits, pending)  # nothing yet
+    _write_closure(repo)
+    commits, pending, _ = collect(repo, base)
+    assert not commits and pending.paths == CLOSURE_PATHS and _closure(commits, pending) == []
+    _git("add", "-A", repo=repo)
+    _commit(repo, "docs: close Milestone 14")
+    closure = _git("rev-parse", "HEAD", repo=repo).strip()
+    commits, pending, _ = collect(repo, base)
+    assert len(commits) == 1 and pending is None and _closure(commits, pending) == []
+    assert closed_commit_problems(repo, base, closure, CLOSURE_PATHS) == []
+    _commit(repo, "an empty commit after the closure")
+    (repo / "a.py").write_text("a production change\n")
+    _git("add", "-A", repo=repo)
+    _commit(repo, "a production change after the closure")
+    _git("checkout", "-q", "-b", "side", repo=repo)
+    _commit(repo, "side")
+    _git("checkout", "-q", "main", repo=repo)
+    _commit(repo, "main")
+    _git("-c", "user.name=t", "-c", "user.email=t@localhost", "merge", "-q", "--no-edit",
+         "--no-ff", "side", repo=repo)  # fmt: skip
+    (repo / "CLAUDE.md").write_text("pending after the closure\n")
+    commits, pending, merges = collect(repo, base, stop_at_first=True)
+    assert len(commits) == 1 and pending is None and merges == []  # R3: nothing later is read
+    assert commits[0].paths == CLOSURE_PATHS and _closure(commits, pending) == []
+    assert first_parent_chain(repo, base, "HEAD")[0] == closure
+    assert closure_history_problems(repo, base, CLOSURE_PATHS) == []
+
+
+def test_the_plumbing_refuses_another_commit_before_the_closure(neutral_disposable) -> None:
+    repo, _ = neutral_disposable
+    base = _closure_repo(repo)
+    (repo / "CLAUDE.md").write_text("a different first commit\n")
+    _git("add", "-A", repo=repo)
+    _commit(repo, "docs: not the closure")
+    _write_closure(repo)
+    commits, pending, _ = collect(repo, base)
+    assert _closure(commits, pending) == [
+        "commit 1 after the image-lock commit is not exactly the M14 closure paths"
+    ]
+    _git("add", "-A", repo=repo)
+    _commit(repo, "docs: close Milestone 14, second")
+    commits, pending, _ = collect(repo, base)
+    assert _closure(commits, pending)
+    second = _git("rev-parse", "HEAD", repo=repo).strip()
+    assert closed_commit_problems(repo, base, second, CLOSURE_PATHS)  # not ff53152's child
+
+
+def test_a_merge_as_the_closure_commit_fails_its_parent_pin(neutral_disposable) -> None:
+    repo, _ = neutral_disposable
+    base = _closure_repo(repo)
+    _git("checkout", "-q", "-b", "side", repo=repo)
+    _commit(repo, "side")
+    _git("checkout", "-q", "main", repo=repo)
+    _git("-c", "user.name=t", "-c", "user.email=t@localhost", "merge", "-q", "--no-ff",
+         "--no-commit", "side", repo=repo)  # fmt: skip
+    _write_closure(repo)
+    _git("add", "-A", repo=repo)
+    _commit(repo, "docs: close Milestone 14 as a merge")
+    merge = _git("rev-parse", "HEAD", repo=repo).strip()
+    assert len(_git("rev-list", "--parents", "-n", "1", merge, repo=repo).split()) == 3
+    assert closed_commit_problems(repo, base, merge, CLOSURE_PATHS)
+
+
+# --- R3 and R4 after the closure commit, in disposable repositories (decision 0052's review repair)
+
+
+def _closed_repo(repo: Path) -> tuple[str, str]:
+    """`repo` after `_closure_repo` and a committed closure: returns (base, the closure commit)."""
+    base = _closure_repo(repo)
+    _write_closure(repo)
+    _git("add", "-A", repo=repo)
+    _commit(repo, "docs: close Milestone 14")
+    return base, _git("rev-parse", "HEAD", repo=repo).strip()
+
+
+def _later_design_deletion(repo: Path) -> None:
+    _git("rm", "-q", DESIGN, repo=repo)
+    _commit(repo, "a later deletion of the design")
+
+
+def _later_design_rename(repo: Path) -> None:
+    _git("mv", DESIGN, "docs/renamed-design.md", repo=repo)
+    _commit(repo, "a later rename of the design")
+
+
+def _later_merge(repo: Path) -> None:
+    _git("checkout", "-q", "-b", "side", repo=repo)
+    _commit(repo, "side")
+    _git("checkout", "-q", "main", repo=repo)
+    _git("-c", "user.name=t", "-c", "user.email=t@localhost", "merge", "-q", "--no-edit",
+         "--no-ff", "side", repo=repo)  # fmt: skip
+
+
+def _later_non_utf8_message(repo: Path) -> None:
+    """A later commit whose stored message is not UTF-8 and has no encoding header. It is written
+    as a raw object, because `git commit` would convert such a message (reading it as Latin-1)."""
+    tree, head = _git("rev-parse", "HEAD^{tree}", "HEAD", repo=repo).split()
+    ident = b"t <t@localhost> 1767052800 +0000"
+    raw = b"tree %s\nparent %s\nauthor %s\ncommitter %s\n\na later commit: caf\xe9 \xff\xfe\n" % (
+        tree.encode(),
+        head.encode(),
+        ident,
+        ident,
+    )
+    git = ["git", *NEUTRAL_GIT_OPTIONS]
+    made = subprocess.run(
+        [*git, "hash-object", "-t", "commit", "-w", "--stdin"],
+        cwd=repo, input=raw, capture_output=True, timeout=60, check=False,
+    )  # fmt: skip
+    assert made.returncode == 0, made.stderr
+    _git("update-ref", "HEAD", made.stdout.decode().strip(), repo=repo)
+    stored = subprocess.run(
+        [*git, "cat-file", "commit", "HEAD"], cwd=repo, capture_output=True, timeout=60, check=True
+    ).stdout
+    assert stored.endswith(b"caf\xe9 \xff\xfe\n")  # the message is stored as written
+
+
+def _pending_design_deletion(repo: Path) -> None:
+    (repo / DESIGN).unlink()
+
+
+AFTER_THE_CLOSURE_COMMIT = {
+    "commit-deleting-the-design": _later_design_deletion,
+    "commit-renaming-the-design": _later_design_rename,
+    "merge": _later_merge,
+    "commit-with-a-non-utf-8-message": _later_non_utf8_message,
+    "pending-deletion-of-the-design": _pending_design_deletion,
+}
+
+
+@pytest.mark.parametrize("name", sorted(AFTER_THE_CLOSURE_COMMIT))
+def test_nothing_after_the_closure_commit_is_read(neutral_disposable, name) -> None:
+    """R3: after the closure commit, no later commit (a deletion or a rename of the design, a merge,
+    a message that is not UTF-8) and no working-tree change is read, so none can fail the rule."""
+    repo, _ = neutral_disposable
+    base, closure = _closed_repo(repo)
+    AFTER_THE_CLOSURE_COMMIT[name](repo)
+    commits, pending, merges = collect(repo, base, stop_at_first=True)
+    assert [c.paths for c in commits] == [CLOSURE_PATHS] and pending is None and merges == []
+    assert first_parent_chain(repo, base, "HEAD")[0] == closure
+    assert closure_history_problems(repo, base, CLOSURE_PATHS) == []
+
+
+def test_a_closure_shaped_commit_off_the_first_parent_line_fails_its_parent_pin(
+    neutral_disposable,
+) -> None:
+    """A closure-shaped commit made on the image-lock commit's parent, with the image-lock commit
+    merged in afterwards as a second parent: the image-lock commit is an ancestor of HEAD and the
+    first commit on the first-parent chain has exactly the closure paths, so only the closure
+    commit's parent pin refuses it."""
+    repo, _ = neutral_disposable
+    before_lock = _closure_repo(repo)
+    (repo / LOCK).write_bytes(_lock_bytes())
+    _git("add", "-A", repo=repo)
+    _commit(repo, "config: the image lock stand-in, on top")
+    base = _git("rev-parse", "HEAD", repo=repo).strip()
+    _git("checkout", "-q", "-b", "off-line", before_lock, repo=repo)
+    _write_closure(repo)
+    _git("add", "-A", repo=repo)
+    _commit(repo, "docs: close Milestone 14, on the image-lock commit's parent")
+    shaped = _git("rev-parse", "HEAD", repo=repo).strip()
+    _git("-c", "user.name=t", "-c", "user.email=t@localhost", "merge", "-q", "--no-edit",
+         "--no-ff", base, repo=repo)  # fmt: skip
+    assert first_parent_chain(repo, base, "HEAD")[0] == shaped
+    commits, pending, _ = collect(repo, base, stop_at_first=True)
+    assert _closure(commits, pending) == []  # the paths alone would pass
+    assert closure_history_problems(repo, base, CLOSURE_PATHS) == [
+        f"{shaped[:7]}'s parents are {[before_lock[:7]]}, not {base[:7]}",
+        f"{base[:7]}..{shaped[:7]} does not change exactly the expected paths",  # the lock removed
+    ]
+
+
+def test_the_gate_v1_pins_still_fail_on_a_later_commit_after_the_closure(
+    neutral_disposable,
+) -> None:
+    """R4: after the closure commit the rolling rule constrains nothing, but a later commit that
+    changes any Gate-v1 dependency (config/desired_state.yaml's IMAGEFIX-1 blob included), or
+    deletes one, still fails the blob pin."""
+    repo, _ = neutral_disposable
+    pinned = {**GATE_V1_BLOBS, **GATE_V1_CONFIG_BLOBS}
+    for rel in pinned:
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_bytes((REPO / rel).read_bytes())
+    base, closure = _closed_repo(repo)
+    assert gate_v1_mismatches(repo) == []
+    for rel in sorted(pinned):
+        (repo / rel).write_bytes((repo / rel).read_bytes() + b"\n")
+        _git("add", "-A", repo=repo)
+        _commit(repo, f"a later change to {rel}")
+        assert gate_v1_mismatches(repo) == [rel], rel
+        assert closure_history_problems(repo, base, CLOSURE_PATHS) == [], rel
+        _git("reset", "-q", "--hard", closure, repo=repo)
+    _git("rm", "-q", DESIRED_STATE, repo=repo)
+    _commit(repo, "a later deletion of the desired state")
+    assert gate_v1_mismatches(repo) == [DESIRED_STATE]
+    assert closure_history_problems(repo, base, CLOSURE_PATHS) == []
+
+
+def _imagefix_repo(repo: Path) -> tuple[str, str]:
+    """`repo` with two real commits: IMAGEFIX-1's three pinned files as c913ebd has them, then as
+    8f907a1 has them. Returns the two commits."""
+    made = []
+    for rev in (PLATFIX_COMMIT, IMAGEFIX_COMMIT):
+        for rel in (FINAL_FREEZE, DOCKERFILE, DESIRED_STATE):
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(m14b4b_pin.history_text(REPO, rev, rel))
+        _git("add", "-A", repo=repo)
+        _commit(repo, f"IMAGEFIX-1's pinned files as at {rev[:7]}")
+        made.append(_git("rev-parse", "HEAD", repo=repo).strip())
+    return made[0], made[1]
+
+
+def _a_later_helper(text: str) -> str:
+    return text + "\n\ndef a_later_helper() -> None:\n    pass\n"  # outside lock_from_observation
+
+
+def _a_later_dockerfile_step(text: str) -> str:
+    return text + "RUN true\n"
+
+
+def _another_testbed_image(text: str) -> str:
+    assert f"image: {IMAGEFIX_TESTBED_TAG}\n" in text
+    return text.replace(IMAGEFIX_TESTBED_TAG, "safeops-testbed:000000000000", 1)
+
+
+IMAGEFIX_PINS = {  # name -> (the pin, the pinned file, a later change to it)
+    "final-freeze-outside-the-lock-writer": (
+        imagefix_final_freeze_changes,
+        FINAL_FREEZE,
+        _a_later_helper,
+    ),
+    "dockerfile-another-step": (imagefix_dockerfile_problems, DOCKERFILE, _a_later_dockerfile_step),
+    "desired-state-another-testbed-image": (
+        imagefix_desired_state_changes,
+        DESIRED_STATE,
+        _another_testbed_image,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(IMAGEFIX_PINS))
+def test_imagefix_1_pins_read_neither_the_working_tree_nor_a_later_commit(
+    neutral_disposable, monkeypatch, name
+) -> None:
+    """R3's IMAGEFIX-1 adjustment: each of IMAGEFIX-1's three pins compares the two fixed commits
+    of its `repo` argument only, so neither a working-tree change to its file nor a later commit
+    changes its result. While the pin runs here, the module's `REPO` names no repository, so a pin
+    that read `REPO` (its working tree, HEAD or any commit) instead of `repo` fails (decision
+    0052)."""
+    pin, rel, change = IMAGEFIX_PINS[name]
+    repo, _ = neutral_disposable
+    before, after = _imagefix_repo(repo)
+    expected = pin(REPO, PLATFIX_COMMIT, IMAGEFIX_COMMIT)
+    monkeypatch.setitem(globals(), "REPO", repo.parent / "no-such-repository")
+    assert not REPO.exists()
+    assert pin(repo, before, after) == expected
+    (repo / rel).write_text(change((repo / rel).read_text()))
+    assert (repo / rel).read_text() != m14b4b_pin.history_text(repo, after, rel)
+    assert pin(repo, before, after) == expected  # a working-tree change
+    _git("add", "-A", repo=repo)
+    _commit(repo, f"a later change to {rel}")
+    assert pin(repo, before, after) == expected  # a later commit
+
+
 # --- the closed pin of Decision 0050's commit (MF-3) ----------------------------------------------
 
 
@@ -948,7 +1420,7 @@ def test_decision_0050s_commit_changed_exactly_0050_and_the_six_scope_tests() ->
 
 def test_the_first_parent_chain_since_3a890ec_has_no_merge() -> None:
     m14b4b_pin.require_commit(REPO, "3a890ec")
-    assert _git("rev-list", "--min-parents=2", f"3a890ec..{BASE}").split() == []
+    assert _git("rev-list", "--min-parents=2", f"3a890ec..{IMAGE_LOCK_COMMIT}").split() == []
 
 
 # --- Gate v1 by blob identity (0047 §1, §18: unchanged from 90c6e9d) ------------------------------

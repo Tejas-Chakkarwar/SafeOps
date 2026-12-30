@@ -10,13 +10,13 @@ The research question is how much autonomous remediation can be safely allowed a
 
 It's an MS Computer Science project at San José State University (CS297, Fall 2026 → CS298, Spring 2027), advised by Prof. Robert Chun.
 
-> **Status:** under active development. Milestones 1–13 of 17 are complete. Milestone 14 (freeze, then the Phase-A campaign) is current: its methodology freeze (decision 0047) comes before any live run, and no live M14 measurement has begun.
+> **Status:** under active development. Milestones 1–14 of 17 are complete. Milestone 14 froze the methodology (decision 0047) and ran the Phase-A campaign: 250 of 250 units completed with no discards, plus a separate 50-unit do-nothing block, on one model (decision 0052). Milestone 15 (analysis, the curve and the funnel) is next.
 >
 > The pipeline runs end to end against a live model: a reproducible testbed, a verified environment lifecycle, symptom-only alerts, an LLM agent with bounded read-only tools, the proposal parser, the Gate-v1 feature extractor and an always-act gate, the executor, the effectiveness and harm verifiers, and a validated, immutable run record.
 >
 > **Pilot results exist; final results do not.** Milestone 10's measurement pilot was one fault, one seed and five completed runs plus a qualification run. It chose the repeat count `k = 5` and measured cost, tokens and runtime. Those numbers exist to plan the campaign. They are not study conclusions.
 >
-> Gate v1 is frozen (decisions 0043 and 0044). Offline replay is implemented to decision 0045 and independently closed (decision 0046). Production replay is Gate-v1-only and has run only on fabricated Gate-v1 acceptance records, never on a campaign. No M14 campaign evidence exists yet. The retained pilot and smoke records are Gate version 0, so production replay refuses them; a separate script checks them as historical compatibility evidence only. The final campaign, the final analysis and the risk-automation curve are still to come. A post-pilot audit (decision 0032) records the methodology corrections made before Milestone 11. See [Roadmap](#roadmap).
+> Gate v1 is frozen (decisions 0043 and 0044). Offline replay is implemented to decision 0045 and independently closed (decision 0046). Production replay is Gate-v1-only. It has run over the M14 campaign population, and its bit-for-bit integrity phase passed (decision 0052). The retained pilot and smoke records are Gate version 0, so production replay refuses them; a separate script checks them as historical compatibility evidence only. The final analysis and the risk-automation curve are still to come. A post-pilot audit (decision 0032) records the methodology corrections made before Milestone 11. See [Roadmap](#roadmap).
 
 ---
 
@@ -145,7 +145,7 @@ It needs a provider API key in the environment and makes real, billed model requ
 | 11 | Fault catalog to 8–10 faults | ✅ |
 | 12 | Gate v1: weights, conflict rules, evidence requirements | ✅ |
 | 13 | Cohort builder and offline replay | ✅ |
-| 14 | Freeze, then the Phase-A campaign and do-nothing runs | current (methodology freeze; no live runs) |
+| 14 | Freeze, then the Phase-A campaign and do-nothing runs | ✅ |
 | 15–17 | Analysis, Helm packaging, demo | |
 
 ## License
