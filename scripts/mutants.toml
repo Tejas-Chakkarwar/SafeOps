@@ -27404,3 +27404,858 @@ old = '''
 new = '''
             or not _BARE_IMAGE_ID.match(manifest_digest)  # exactly sha256:<64 lowercase hex>
 '''
+
+# --- M15B pass 1: safeops analyze inputs, gates, rates and funnel (decision 0054; owner gate B-0) ---
+
+[[mutant]]
+id = "M15B1-1"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/rates.py"
+guard = "the lower bound's bisection moves up while the upper tail is below 1/40"
+kills = [
+    "tests/test_m15b1_rates.py::test_three_of_eleven_against_the_independent_exact_computation",
+]
+old = '''
+        if _upper_tail(x, n, mid) < ALPHA_HALF:
+'''
+new = '''
+        if _upper_tail(x, n, mid) > ALPHA_HALF:
+'''
+
+[[mutant]]
+id = "M15B1-2"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/rates.py"
+guard = "the upper bound's bisection moves up while the lower tail is above 1/40"
+kills = [
+    "tests/test_m15b1_rates.py::test_three_of_eleven_against_the_independent_exact_computation",
+]
+old = '''
+        if _lower_tail(x, n, mid) > ALPHA_HALF:
+'''
+new = '''
+        if _lower_tail(x, n, mid) < ALPHA_HALF:
+'''
+
+[[mutant]]
+id = "M15B1-3"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/rates.py"
+guard = "exactly 50 bisection steps"
+kills = [
+    "tests/test_m15b1_rates.py::test_a_stored_bound_is_the_dyadic_midpoint_with_denominator_2_to_the_51[3-11]",
+]
+old = '''
+BISECTION_STEPS = 50
+'''
+new = '''
+BISECTION_STEPS = 49
+'''
+
+[[mutant]]
+id = "M15B1-4"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/rates.py"
+guard = "the stored lower bound is the final midpoint, not the bracket's end"
+kills = [
+    "tests/test_m15b1_rates.py::test_three_of_eleven_against_the_independent_exact_computation",
+]
+old = '''
+        else:
+            hi = mid
+    return float((lo + hi) / 2)
+
+
+def _upper('''
+new = '''
+        else:
+            hi = mid
+    return float(lo)
+
+
+def _upper('''
+
+[[mutant]]
+id = "M15B1-5"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/rates.py"
+guard = "x = 0 has lower bound exactly 0"
+kills = [
+    "tests/test_m15b1_rates.py::test_x_zero_has_lower_bound_exactly_zero_and_the_closed_form_upper[11]",
+]
+old = '''
+    lower = 0.0 if x == 0 else _lower(x, n)
+'''
+new = '''
+    lower = _lower(max(x, 1), n) if x == 0 else _lower(x, n)
+'''
+
+[[mutant]]
+id = "M15B1-6"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/rates.py"
+guard = "x = n has upper bound exactly 1"
+kills = [
+    "tests/test_m15b1_rates.py::test_x_equal_n_has_upper_bound_exactly_one_and_the_closed_form_lower[11]",
+]
+old = '''
+    upper = 1.0 if x == n else _upper(x, n)
+'''
+new = '''
+    upper = _upper(min(x, n - 1), n) if x == n else _upper(x, n)
+'''
+
+[[mutant]]
+id = "M15B1-7"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/rates.py"
+guard = "the value is Python's division, never rounded"
+kills = [
+    "tests/test_m15b1_rates.py::test_the_value_is_python_division_never_rounded",
+]
+old = '''
+        "value": x / n,
+'''
+new = '''
+        "value": round(x / n, 6),
+'''
+
+[[mutant]]
+id = "M15B1-8"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/rates.py"
+guard = "denominator 0 gives a null value, never 0"
+kills = [
+    "tests/test_m15b1_rates.py::test_denominator_zero_is_null_value_and_null_interval",
+]
+old = '''
+        return {"numerator": x, "denominator": n, "value": None, "ci95": None}
+'''
+new = '''
+        return {"numerator": x, "denominator": n, "value": 0.0, "ci95": None}
+'''
+
+[[mutant]]
+id = "M15B1-9"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/rates.py"
+guard = "the upper tail sums i >= x"
+kills = [
+    "tests/test_m15b1_rates.py::test_three_of_eleven_against_the_independent_exact_computation",
+]
+old = '''
+    return _tail(n, p, range(x, n + 1))
+'''
+new = '''
+    return _tail(n, p, range(x + 1, n + 1))
+'''
+
+[[mutant]]
+id = "M15B1-10"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/rates.py"
+guard = "the lower tail sums i <= x"
+kills = [
+    "tests/test_m15b1_rates.py::test_three_of_eleven_against_the_independent_exact_computation",
+]
+old = '''
+    return _tail(n, p, range(0, x + 1))
+'''
+new = '''
+    return _tail(n, p, range(0, x))
+'''
+
+[[mutant]]
+id = "M15B1-11"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/rates.py"
+guard = "a count is an int, never a bool or a float"
+kills = [
+    "tests/test_m15b1_rates.py::test_a_rate_needs_integer_counts_with_0_le_x_le_n[True-3]",
+    "tests/test_m15b1_rates.py::test_a_rate_needs_integer_counts_with_0_le_x_le_n[1.0-3]",
+]
+old = '''
+    if type(value) is not int or value < 0:
+'''
+new = '''
+    if not isinstance(value, int | float) or value < 0:
+'''
+
+[[mutant]]
+id = "M15B1-12"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/funnel.py"
+guard = "S1 removes step_limit and model_refusal"
+kills = [
+    "tests/test_m15b1_analyze.py::test_funnel_every_stage_removes_its_own_bucket",
+]
+old = '''
+    ("S1", "proposal produced", ("step_limit", "model_refusal")),
+'''
+new = '''
+    ("S1", "proposal produced", ("step_limit",)),
+'''
+
+[[mutant]]
+id = "M15B1-13"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/funnel.py"
+guard = "each stage subtracts what it removed"
+kills = [
+    "tests/test_m15b1_analyze.py::test_funnel_every_stage_removes_its_own_bucket",
+]
+old = '''
+        current -= sum(removed.values()) if removed else 0
+'''
+new = '''
+        current -= len(removed) if removed else 0
+'''
+
+[[mutant]]
+id = "M15B1-14"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/funnel.py"
+guard = "a record in no §5.5 bucket is unclassified, never applied"
+kills = [
+    "tests/test_m15b1_analyze.py::test_funnel_buckets",
+]
+old = '''
+    return "unclassified"
+'''
+new = '''
+    return "applied"
+'''
+
+[[mutant]]
+id = "M15B1-15"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/funnel.py"
+guard = "each share is the stage's count over S0"
+kills = [
+    "tests/test_m15b1_analyze.py::test_funnel_every_stage_removes_its_own_bucket",
+]
+old = '''
+                "share_of_s0": rate(current, s0),
+'''
+new = '''
+                "share_of_s0": rate(s0 - current, s0),
+'''
+
+[[mutant]]
+id = "M15B1-16"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/funnel.py"
+guard = "S6 must equal the stored cohort G as well as the artifact's N"
+kills = [
+    "tests/test_m15b1_analyze.py::test_s6_must_equal_the_cohort_and_the_replay_n",
+]
+old = '''
+    if not s6 == cohort == artifact_n:
+'''
+new = '''
+    if not s6 == artifact_n:
+'''
+
+[[mutant]]
+id = "M15B1-17"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/campaigns.py"
+guard = "the pinned m14 replay hash is 0052's"
+kills = [
+    "tests/test_m15b1_analyze.py::test_the_identity_table_is_m14_only_with_the_0052_values",
+]
+old = '''
+            replay_sha256="c15da09da56014fa70488077516177860dd79fbb4888d8b0112c2cec7311857a",
+'''
+new = '''
+            replay_sha256="c15da09da56014fa70488077516177860dd79fbb4888d8b0112c2cec7311857b",
+'''
+
+[[mutant]]
+id = "M15B1-18"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/campaigns.py"
+guard = "an identity hash is exactly 64 lowercase hex characters"
+kills = [
+    "tests/test_m15b1_analyze.py::test_an_identity_hash_must_be_64_lowercase_hex[freeze_sha256]",
+]
+old = '''
+            if type(value) is not str or _HEX64.fullmatch(value) is None:
+'''
+new = '''
+            if type(value) is not str or _HEX64.match(value) is None:
+'''
+
+[[mutant]]
+id = "M15B1-19"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/inputs.py"
+guard = "a dangling link at --out already exists"
+kills = [
+    "tests/test_m15b1_analyze.py::test_out_that_exists_is_refused",
+]
+old = '''
+    if os.path.lexists(out):
+'''
+new = '''
+    if out.exists():
+'''
+
+[[mutant]]
+id = "M15B1-20"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/inputs.py"
+guard = "a case alias of data/ is data/"
+kills = [
+    "tests/test_m15b1_analyze.py::test_out_under_a_case_alias_of_data_is_refused",
+]
+old = '''
+    return here is not None and here == _identity(d.parent / "data")
+'''
+new = '''
+    return False
+'''
+
+[[mutant]]
+id = "M15B1-21"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/inputs.py"
+guard = "the repository's data/ is refused by identity, however it is reached"
+kills = [
+    "tests/test_m15b1_analyze.py::test_out_under_the_repository_data_by_identity_is_refused",
+]
+old = '''
+    if _inside(chain, REPOSITORY_DATA):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M15B1-22"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/inputs.py"
+guard = "--out inside --do-nothing is refused"
+kills = [
+    "tests/test_m15b1_analyze.py::test_out_inside_an_input_directory_is_refused[do_nothing-(--do-nothing)]",
+]
+old = '''
+        "--do-nothing": Path(inputs.do_nothing),
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M15B1-23"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/inputs.py"
+guard = "--out inside the directory holding --replay is refused"
+kills = [
+    "tests/test_m15b1_analyze.py::test_out_beside_an_input_file_is_refused[replay]",
+]
+old = '''
+        "the --replay directory": Path(os.path.abspath(inputs.replay)).parent,
+'''
+new = '''
+'''
+
+[[mutant]]
+id = "M15B1-24"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/inputs.py"
+guard = "--out whose parent is missing is refused as such"
+kills = [
+    "tests/test_m15b1_analyze.py::test_out_whose_parent_is_missing_is_refused",
+]
+old = '''
+    if not chain[0].is_dir():
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M15B1-25"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/output.py"
+guard = "analysis.json is mode 0644"
+kills = [
+    "tests/test_m15b1_analyze.py::test_analysis_json_is_deterministic_sorted_and_relative",
+]
+old = '''
+FILE_MODE = 0o644
+'''
+new = '''
+FILE_MODE = 0o600
+'''
+
+[[mutant]]
+id = "M15B1-26"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/output.py"
+guard = "analysis.json has sorted keys"
+kills = [
+    "tests/test_m15b1_analyze.py::test_analysis_json_is_deterministic_sorted_and_relative",
+]
+old = '''
+            sort_keys=True,
+'''
+new = '''
+            sort_keys=False,
+'''
+
+[[mutant]]
+id = "M15B1-27"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 1: the freeze must be the pinned one"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_1_freeze_hash_not_the_pinned_one",
+]
+old = '''
+    digest = sha256(raw)
+    if digest != pinned:
+        raise GateFailure(
+            1,
+'''
+new = '''
+    digest = sha256(raw)
+    if False:
+        raise GateFailure(
+            1,
+'''
+
+[[mutant]]
+id = "M15B1-28"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 1: the manifest's anchor must be the freeze"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_1_manifest_anchor_not_the_freeze",
+]
+old = '''
+    if anchor != digest:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M15B1-29"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 2: the campaign must be closed"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_2_open_manifest",
+]
+old = '''
+    if state.closed is None:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M15B1-30"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 3: the population must be the pinned one"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_3_population_not_the_pinned_one",
+]
+old = '''
+    digest = sha256(raw)
+    if digest != pinned:
+        raise GateFailure(
+            3,
+'''
+new = '''
+    digest = sha256(raw)
+    if False:
+        raise GateFailure(
+            3,
+'''
+
+[[mutant]]
+id = "M15B1-31"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 3: the population must be the production rebuild, byte for byte"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_3_population_not_the_production_rebuild",
+]
+old = '''
+    if built.data != raw:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M15B1-32"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 4: the replay artifact must be the pinned one"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_4_replay_not_the_pinned_one",
+]
+old = '''
+    digest = sha256(raw)
+    if digest != pinned:
+        raise GateFailure(
+            4,
+'''
+new = '''
+    digest = sha256(raw)
+    if False:
+        raise GateFailure(
+            4,
+'''
+
+[[mutant]]
+id = "M15B1-33"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 4: the grid is compared by float.hex"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_4_the_grid_is_compared_by_float_hex",
+]
+old = '''
+        same = _grid_equal(got) if key == "grid" else _same(want, got)
+'''
+new = '''
+        same = want == got
+'''
+
+[[mutant]]
+id = "M15B1-34"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 4: records_checked is the population records storing shadow_gates"
+kills = [
+    "tests/test_m15b1_analyze.py::test_the_standard_corpus_passes_every_gate_and_reports_the_funnel",
+]
+old = '''
+        "records_checked": _shadow_count(4, population_raw, runs),
+'''
+new = '''
+        "records_checked": len(rp.parse_population(population_raw)),
+'''
+
+[[mutant]]
+id = "M15B1-35"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 4: hashes compare with the sha256: prefix removed"
+kills = [
+    "tests/test_m15b1_analyze.py::test_the_standard_corpus_passes_every_gate_and_reports_the_funnel",
+]
+old = '''
+        return digest[len("sha256:") :]
+'''
+new = '''
+        return digest
+'''
+
+[[mutant]]
+id = "M15B1-36"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 5: every model_id is the freeze's"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_5_alone",
+]
+old = '''
+    if models != [frozen.model_id]:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M15B1-37"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 6: the artifact's cohort run ids are G"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_6_cohort_ids_differ",
+]
+old = '''
+    if a_ids != ids:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M15B1-38"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 6: the strategy order is the frozen one"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_6_strategy_order_differs",
+]
+old = '''
+    if names != list(rp.STRATEGIES):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M15B1-39"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 6: every point is the canonical grid point"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_6_point_identity_differs",
+]
+old = '''
+            if not _canonical_point(k, t, got_k, got_t):
+'''
+new = '''
+            if False:
+'''
+
+[[mutant]]
+id = "M15B1-40"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 6: every count is compared"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_6_one_count_differs[executed]",
+    "tests/test_m15b1_analyze.py::test_gate_6_one_count_differs[executed_without_recovery_time]",
+]
+old = '''
+                if not _same(value, point.get(field)):
+'''
+new = '''
+                if False:
+'''
+
+[[mutant]]
+id = "M15B1-41"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 6: an executed record without a recovery time is counted"
+kills = [
+    "tests/test_m15b1_analyze.py::test_the_standard_corpus_passes_every_gate_and_reports_the_funnel",
+]
+old = '''
+            c["executed_without_recovery_time"] += o.time_to_recovery_s is None
+'''
+new = '''
+            c["executed_without_recovery_time"] += 0
+'''
+
+[[mutant]]
+id = "M15B1-42"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gates 7 and 9: a do-nothing record's bytes are the manifest's"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_7_do_nothing_bytes_differ",
+]
+old = '''
+    digest = sha256(raw)
+    if digest != r.outcome["record_sha256"]:
+        raise GateFailure(
+            number,
+'''
+new = '''
+    digest = sha256(raw)
+    if False:
+        raise GateFailure(
+            number,
+'''
+
+[[mutant]]
+id = "M15B1-43"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 7: a canonical do-nothing record is on the freeze's commit"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_7_do_nothing_record_refused[commit]",
+]
+old = '''
+        if rec.provenance.safeops_commit != frozen.campaign_commit:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M15B1-44"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 8: every configuration file hashes to the carried value"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_8_a_configuration_file_differs[config/topology.yaml]",
+]
+old = '''
+        if values != [actual]:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M15B1-45"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 8: the freeze's surface hashes are checked too"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_8_a_configuration_file_differs[config/pricing.yaml]",
+    "tests/test_m15b1_analyze.py::test_gate_8_a_configuration_file_differs[config/gate_weights.yaml]",
+]
+old = '''
+        if path in frozen.surface:
+'''
+new = '''
+        if False:
+'''
+
+[[mutant]]
+id = "M15B1-46"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 9: a Phase-A attempt record's bytes are the manifest's"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_9_a_discarded_record_differs[phase_a]",
+]
+old = '''
+    digest = sha256(raw)
+    if digest != r.outcome["record_sha256"]:
+        raise GateFailure(
+            9,
+'''
+new = '''
+    digest = sha256(raw)
+    if False:
+        raise GateFailure(
+            9,
+'''
+
+[[mutant]]
+id = "M15B1-47"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 9: a Phase-A attempt record is version 4"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_9_an_attempt_record_refused[phase_a-version]",
+]
+old = '''
+    if record.schema_version != PHASE_A_SCHEMA_VERSION:
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M15B1-48"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 9: a Phase-A attempt record's unit is its reservation's"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_9_an_attempt_record_refused[phase_a-unit]",
+]
+old = '''
+    if unit != tuple(r.unit):
+'''
+new = '''
+    if False:
+'''
+
+[[mutant]]
+id = "M15B1-49"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 9: a do-nothing attempt record's pair is its reservation's"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_9_an_attempt_record_refused[do_nothing-unit]",
+]
+old = '''
+            if pair != tuple(r.unit[:2]):
+'''
+new = '''
+            if False:
+'''
+
+[[mutant]]
+id = "M15B1-50"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gate 9: discarded attempts' records are checked, not only completed ones"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gate_9_a_discarded_record_differs[do_nothing]",
+    "tests/test_m15b1_analyze.py::test_the_standard_corpus_passes_every_gate_and_reports_the_funnel",
+]
+old = '''
+        in (OutcomeStatus.COMPLETED.value, OutcomeStatus.DISCARDED.value)
+'''
+new = '''
+        in (OutcomeStatus.COMPLETED.value,)
+'''
+
+[[mutant]]
+id = "M15B1-51"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/report.py"
+guard = "--out is checked before anything is read"
+kills = [
+    "tests/test_m15b1_analyze.py::test_the_out_check_comes_before_any_gate",
+]
+old = '''
+    out = check_out(where)
+'''
+new = '''
+    out = where.out
+'''
+
+[[mutant]]
+id = "M15B1-52"
+source = "0054 M15B pass 1"
+target = "safeops/cli.py"
+guard = "an unknown campaign identity is a clean refusal"
+kills = [
+    "tests/test_m15b1_analyze.py::test_an_unknown_campaign_is_refused",
+]
+old = '''
+    except (campaigns.UnknownCampaign, report.AnalysisError, PolicyError) as exc:
+'''
+new = '''
+    except (report.AnalysisError, PolicyError) as exc:
+'''
+
+[[mutant]]
+id = "M15B1-53"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/funnel.py"
+guard = "gates.py is the only analysis module that imports the campaign package (owner gate B-1)"
+kills = [
+    "tests/test_m14b1_hygiene.py::test_nothing_in_safeops_imports_the_campaign_package",
+    "tests/test_m15b1_analyze.py::test_gates_uses_only_read_only_campaign_and_replay_names",
+]
+old = '''
+from safeops.analysis.rates import rate
+'''
+new = '''
+from safeops.analysis.rates import rate
+from safeops.experiment.campaign.schedule import Role  # noqa: F401
+'''
+
+[[mutant]]
+id = "M15B1-54"
+source = "0054 M15B pass 1"
+target = "safeops/analysis/gates.py"
+guard = "gates.py uses no campaign function that writes, appends or locks (owner gate B-1)"
+kills = [
+    "tests/test_m15b1_analyze.py::test_gates_uses_only_read_only_campaign_and_replay_names",
+]
+old = '''
+from safeops.experiment.campaign.schedule import Role
+'''
+new = '''
+from safeops.experiment.campaign.schedule import Role
+from safeops.experiment.campaign.state import append  # noqa: F401
+'''

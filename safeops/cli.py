@@ -230,11 +230,52 @@ def replay(
 
 
 @app.command()
-def analyze() -> None:
-    """Metrics, funnel, and risk-automation curves."""
-    from safeops.analysis.report import analyze as analyze_runs
+def analyze(
+    campaign: Annotated[
+        str, typer.Option("--campaign", help="Pinned campaign identity, e.g. m14; no default.")
+    ],
+    population: Annotated[
+        str, typer.Option("--population", help="The frozen replay population file.")
+    ],
+    replay: Annotated[str, typer.Option("--replay", help="The frozen replay artifact.")],
+    runs: Annotated[
+        str, typer.Option("--runs", help="Directory holding Phase-A <run_id>.json; never scanned.")
+    ],
+    do_nothing: Annotated[
+        str,
+        typer.Option(
+            "--do-nothing", help="Directory holding do-nothing <run_id>.json; never scanned."
+        ),
+    ],
+    manifest: Annotated[str, typer.Option("--manifest", help="The closed campaign manifest.")],
+    freeze: Annotated[str, typer.Option("--freeze", help="The campaign's freeze.json.")],
+    out: Annotated[
+        str, typer.Option("--out", help="New directory for analysis.json; never overwritten.")
+    ],
+) -> None:
+    """The M15 analysis (decision 0054): nine gates, then the funnel and the rates. Any failure
+    writes nothing. Offline: no provider, no cluster."""
+    from pathlib import Path
 
-    _run_stage("analyze", analyze_runs)
+    from safeops.analysis import campaigns, report
+    from safeops.policy import PolicyError
+
+    try:
+        identity = campaigns.identity(campaign)
+        result = report.analyze(
+            identity,
+            population=Path(population),
+            replay=Path(replay),
+            runs=Path(runs),
+            do_nothing=Path(do_nothing),
+            manifest=Path(manifest),
+            freeze=Path(freeze),
+            out=Path(out),
+        )
+    except (campaigns.UnknownCampaign, report.AnalysisError, PolicyError) as exc:
+        kind = "policy configuration: " if isinstance(exc, PolicyError) else ""
+        _fail("analyze", f"{kind}{exc}. Nothing was written.", EXIT_RECORD)
+    typer.echo(f"safeops analyze: wrote {out}: {report.summary(result)}")
 
 
 def _cluster_errors():

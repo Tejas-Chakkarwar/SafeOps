@@ -123,19 +123,13 @@ def test_dry_run_takes_no_experiment_arguments(extra: list[str]) -> None:
     assert "--dry-run takes no experiment arguments" in result.stderr
 
 
-# `safeops replay` is implemented at Milestone 13B (tests/test_m13b_replay.py).
-@pytest.mark.parametrize(
-    ("command", "stage", "milestone"),
-    [
-        ("analyze", "analyze", 15),
-    ],
-)
-def test_unimplemented_commands_fail_readably(command: str, stage: str, milestone: int) -> None:
-    result = cli.invoke(app, [command])
-    assert result.exit_code == EXIT_NOT_IMPLEMENTED
-    assert result.stderr.strip() == (
-        f"safeops {command}: {stage} is not implemented yet (Milestone {milestone})."
-    )
+# `safeops replay` is implemented at Milestone 13B (tests/test_m13b_replay.py) and `safeops
+# analyze` at Milestone 15B (tests/test_m15b1_analyze.py): no command is a stub any more. A stage
+# that hits a stub still fails readably (test_dry_run_* above, tests/test_stubs.py).
+def test_analyze_is_no_longer_the_milestone_15_stub() -> None:
+    result = cli.invoke(app, ["analyze"])
+    assert result.exit_code == EXIT_USAGE  # its required options, not EXIT_NOT_IMPLEMENTED
+    assert "not implemented yet" not in result.output
 
 
 def test_steady_state_without_harness_credential_fails_loudly(

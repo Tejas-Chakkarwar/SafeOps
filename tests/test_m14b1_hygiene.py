@@ -185,6 +185,30 @@ def _cli_allowed(name: str) -> bool:
     )
 
 
+# M15B-1 (decision 0054 §9 item 4; owner gate B-1): the analysis gates reuse the production
+# manifest fold, population builder, freeze parser and do-nothing validator, read only. They are
+# the one analysis module that imports the campaign package, and only these modules of it.
+ANALYSIS_GATES = REPO_ROOT / "safeops/analysis/gates.py"
+ANALYSIS_GATES_CAMPAIGN_IMPORTS = (
+    "safeops.experiment.campaign.do_nothing_record",
+    "safeops.experiment.campaign.freeze",
+    "safeops.experiment.campaign.manifest",
+    "safeops.experiment.campaign.population",
+    "safeops.experiment.campaign.schedule",
+    "safeops.experiment.campaign.state",
+)
+
+
+def _analysis_gates_module(name: str) -> str | None:
+    """The listed module `name` is or lies in; '' for the bare package name."""
+    if name == "safeops.experiment.campaign":
+        return ""
+    for m in ANALYSIS_GATES_CAMPAIGN_IMPORTS:
+        if name == m or name.startswith(m + "."):
+            return m
+    return None
+
+
 def test_nothing_in_safeops_imports_the_campaign_package() -> None:
     for path in (REPO_ROOT / "safeops").rglob("*.py"):
         if CAMPAIGN in path.parents:
@@ -192,6 +216,9 @@ def test_nothing_in_safeops_imports_the_campaign_package() -> None:
         names = {n for n in _imports(path) if n.startswith("safeops.experiment.campaign")}
         if path == REPO_ROOT / "safeops/cli.py":
             assert all(_cli_allowed(n) for n in names), names
+        elif path == ANALYSIS_GATES:
+            modules = {_analysis_gates_module(n) for n in names} - {""}
+            assert modules == set(ANALYSIS_GATES_CAMPAIGN_IMPORTS), names
         else:
             assert not names, (path, names)
     cli = (REPO_ROOT / "safeops/cli.py").read_text()
@@ -222,7 +249,9 @@ def test_no_code_writes_is_pilot_run_false() -> None:
         n = text.count("is_pilot_run=False") + text.count('"is_pilot_run":False')
         if n:
             sites.append((path, n))
-    assert sites == [(FINAL_PATH_WIRING, 1)]
+    # M15B-1 (owner gate B-1): the analysis gates hold `is_pilot_run` false as the expected and
+    # observed values of gates 4, 5 and 7 in analysis.json; they never write a run record.
+    assert sites == [(ANALYSIS_GATES, 7), (FINAL_PATH_WIRING, 1)]
 
 
 def test_campaign_roles_and_statuses_stay_out_of_gate_v1_enums() -> None:

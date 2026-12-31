@@ -148,13 +148,14 @@ def test_analyze_pilot_names_missing_records(world) -> None:
         pilot.analyze_pilot(m.summary(), {}, load_rate_cards(), load_policy(), None, None)
 
 
-def test_report_py_is_still_the_milestone_15_stub() -> None:
+def test_report_py_is_implemented_at_milestone_15_and_is_not_the_pilot_analysis() -> None:
     import inspect
 
     from safeops.analysis import report
 
-    assert "Implemented at Milestone 15" in inspect.getsource(report)
-    assert "stub(milestone=15)" in inspect.getsource(report)
+    source = inspect.getsource(report)
+    assert "stub(" not in source and "safeops.stubs" not in source  # M15B implements it
+    assert "pilot" not in source  # the M10 pilot analysis stays separate (pilot.py)
 
 
 # --- the operator entry point ------------------------------------------------------------------

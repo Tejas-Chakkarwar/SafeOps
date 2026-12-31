@@ -1214,7 +1214,9 @@ def test_no_runtime_module_imports_replay() -> None:
                 names = [a.name for a in node.names]
             if any(n == "safeops.experiment.replay" for n in names):
                 importers.append(path.relative_to(REPO_ROOT).as_posix())
-    assert sorted(set(importers)) == ["safeops/cli.py"]
+    # M15B-1 (decision 0054 §9 item 4; owner gate B-1): the analysis gates reuse replay's loader,
+    # homogeneity check, cohort builder and decision rule; nothing else in safeops imports replay.
+    assert sorted(set(importers)) == ["safeops/analysis/gates.py", "safeops/cli.py"]
 
 
 # --- the CLI ------------------------------------------------------------------------------------
